@@ -6,8 +6,26 @@ Reliability comes first, then the feel of aura, then the rest of a desktop.
 
 ## Next
 
-- Daily use on a real desktop. Done after a week without a restart, a lost window or a key that
-  stops working.
+In this order:
+
+1. The mouse on a real desktop: dragging and resizing tiles, also next to a window that cannot
+   get small. Done when a tile always ends up where it was dropped, and an edge where it was
+   let go or where there is no more room.
+2. Starting when the user signs in. Done when one command turns that on and another one off,
+   and all windows are tiles after signing in without anybody doing anything.
+3. Sleep, a locked screen, and monitors that are plugged in and out, on a real computer. Done
+   when every window is on its workspace again after each of them.
+4. Daily use. Done after a week without a restart, a lost window or a key that stops working.
+
+To be decided:
+
+- Windows of an administrator, which are left alone. Either those programs run without these
+  rights, or aura-win gets them, which [VISION.md](VISION.md) rules out so far.
+
+At any time:
+
+- Smaller files: `shell/mod.rs`, `physics/body.rs` and `layout.rs` have more than 800 lines
+  without their tests. Done when none has, in commits that change no behavior.
 
 ## Later
 
