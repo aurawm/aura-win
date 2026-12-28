@@ -18,6 +18,7 @@
 | --- | --- |
 | `geom`, `layout`, `physics`, `shell` | Aura's core: where windows belong. Knows nothing of Windows. |
 | `config`, `rules`, `keys` | What the user can choose. |
+| `guide` | What the page about the keys says, and where on it. |
 | `manager` | Compares what there is with what should be, and closes the gap. |
 | `manager::os` | The trait `Os`: all that the manager can see and do. |
 | `win32` | The only place with system calls. |
@@ -100,6 +101,12 @@ watchdog, or `aura-win rescue`.
 register need a keyboard hook, which is put in place again every 30 seconds. While a window has the
 focus that is to get all keys, aura-win gives back all of them but the one for `take-keys`.
 `manager::keys` knows these windows, and `run` compares that with the focus after every look.
+
+**The page about the keys.** `guide` makes it from the configuration and says where on it everything
+goes, without knowing Windows. `win32::guide` draws it, on a thread of its own. The page never has
+the focus, so that does not have to go back anywhere. It closes with any key and any click, because
+while it is open, and only then, that thread asks Windows every 15 ms what is held down. Escape is
+registered meanwhile, so that the window with the focus does not hear it.
 
 ## Constraints
 

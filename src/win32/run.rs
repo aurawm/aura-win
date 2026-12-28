@@ -19,12 +19,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::BOOL;
 
 use super::away::{Away, Presence};
+use super::guide::{Contents, Guide};
 use super::keyboard::Keyboard;
 use super::listener::{Bell, listen};
 use super::mouse::Mouse;
 use super::pipe::{self, ERROR, OK};
 use super::{Win32, home, process, wide};
-use crate::config::{Action, Config, explain};
+use crate::config::{ACCENT, Action, Config, explain};
+use crate::guide::entries;
 use crate::manager::{Manager, Request};
 
 /// Something that the manager should know.
@@ -165,6 +167,7 @@ pub fn run(options: Options) -> Result<()> {
         away: Away::new(),
         is_locked: false,
         gives_all_keys: false,
+        guide: None,
     };
     state.bind_keys();
     state.work(&messages);
@@ -194,6 +197,8 @@ struct State {
     is_locked: bool,
     /// Whether the window with the focus gets the keys that something is bound to.
     gives_all_keys: bool,
+    /// Only there once somebody has asked for it.
+    guide: Option<Guide>,
 }
 
 impl State {
@@ -309,6 +314,7 @@ impl State {
         let now = self.now();
         match self.manager.perform(action, now)? {
             Request::Nothing => self.share_keys(),
+            Request::ShowKeys => self.show_keys()?,
             Request::Quit => return Ok(false),
             Request::Reload => self.reload()?,
         }
@@ -322,6 +328,25 @@ impl State {
         self.manager.reconfigure(config);
         self.bind_keys();
         info!("the configuration is in use");
+        Ok(())
+    }
+
+    /// Shows what the keys do, or stops doing so.
+    fn show_keys(&mut self) -> Result<()> {
+        let config = self.manager.config();
+        let bound = (self.keyboard.iter()).flat_map(|_| self.manager.bindings(self.gives_all_keys));
+        let own = bound.filter(|binding| binding.action == Action::ShowKeys);
+        let contents = Contents {
+            entries: entries(config),
+            area: self.manager.usable_area().context("there is no screen")?,
+            accent: config.border_focused.unwrap_or(ACCENT),
+            own: own.map(|binding| (binding.held, binding.key)).collect(),
+        };
+        let guide = match self.guide.take() {
+            Some(guide) => guide,
+            None => Guide::new()?,
+        };
+        self.guide.insert(guide).toggle(contents);
         Ok(())
     }
 

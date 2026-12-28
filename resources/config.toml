@@ -153,5 +153,7 @@ fullscreen = "pseudo"
 # they are back as long as another window has the focus.
 "mod+shift+g" = "take-keys"
 
+# Shows what all of these keys do, until you press any key.
+"mod+shift+slash" = "show-keys"
 "mod+shift+c" = "reload"
 "mod+shift+e" = "quit"

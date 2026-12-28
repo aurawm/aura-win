@@ -7,6 +7,7 @@
 mod autostart;
 mod away;
 mod desktop;
+mod guide;
 mod hands;
 mod home;
 mod keyboard;
@@ -31,6 +32,7 @@ use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 
+use crate::config::Color;
 use crate::geom::Rect;
 use crate::manager::Handle;
 
@@ -71,6 +73,11 @@ fn to_rect(rect: RECT) -> Rect {
         (rect.right - rect.left).into(),
         (rect.bottom - rect.top).into(),
     )
+}
+
+/// Windows has blue first.
+fn color_ref(Color([r, g, b]): Color) -> u32 {
+    u32::from_be_bytes([0, b, g, r])
 }
 
 /// Left, top, width and height in whole pixels.

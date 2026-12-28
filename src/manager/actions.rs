@@ -11,6 +11,7 @@ use crate::shell::KEY_STEP;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
     Nothing,
+    ShowKeys,
     Reload,
     Quit,
 }
@@ -19,6 +20,7 @@ impl<O: Os> Manager<O> {
     pub fn perform(&mut self, action: &Action, now: f64) -> Result<Request> {
         self.now = now;
         match action {
+            Action::ShowKeys => return Ok(Request::ShowKeys),
             Action::Reload => return Ok(Request::Reload),
             Action::Quit => return Ok(Request::Quit),
             Action::Spawn(command) => self.os.run(command),
@@ -112,6 +114,7 @@ impl<O: Os> Manager<O> {
             | Action::Spawn(_)
             | Action::Close
             | Action::TakeKeys
+            | Action::ShowKeys
             | Action::Reload
             | Action::Quit
             | Action::None => {}

@@ -45,7 +45,7 @@ const RENEW_EVERY: u32 = 30_000;
 /// said that it came up, for example because the screen was locked meanwhile.
 const LONGEST_REPEAT: u32 = 2_000;
 /// A key that no keyboard has and no program knows.
-const NOBODYS_KEY: u16 = 0xE8;
+pub(super) const NOBODYS_KEY: u16 = 0xE8;
 
 /// Tells the thread with the keys about new ones.
 pub struct Keyboard {
@@ -289,7 +289,7 @@ fn press_nobodys_key() {
 
 /// Asks Windows each time instead of counting along. So no modifier can get stuck, not even
 /// if it comes up while the screen is locked.
-fn held_modifiers() -> Modifiers {
+pub(super) fn held_modifiers() -> Modifiers {
     let is_held = |key: u16| {
         // SAFETY: this only takes a number.
         unsafe { GetAsyncKeyState(key.into()) < 0 }

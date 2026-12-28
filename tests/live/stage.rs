@@ -266,6 +266,15 @@ impl Stage {
         (!hwnd.is_null()).then_some(Handle(hwnd as isize))
     }
 
+    /// The page that says what the keys do.
+    pub fn page(&self) -> Option<Handle> {
+        let class = wide("aura-win keys");
+        // SAFETY: the text ends with a zero.
+        let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+        let page = (!hwnd.is_null()).then_some(Handle(hwnd as isize));
+        page.filter(|page| self.os.look(*page).is_some_and(|look| look.is_shown))
+    }
+
     pub fn window(&self, title: &str) -> Handle {
         self.find(title)
             .unwrap_or_else(|| panic!("there is no window {title}"))

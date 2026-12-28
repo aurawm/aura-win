@@ -139,6 +139,16 @@ impl<O: Os> Manager<O> {
         }
     }
 
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// What bars leave of the screen that the user is looking at.
+    pub fn usable_area(&self) -> Option<Rect> {
+        let screen = self.shell.screens().get(self.shell.active_screen());
+        screen.map(|screen| screen.usable)
+    }
+
     pub fn reconfigure(&mut self, config: Config) {
         self.shell.reconfigure(&config.settings());
         self.config = config;

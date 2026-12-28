@@ -29,7 +29,7 @@ use windows_sys::core::BOOL;
 
 use super::hands::Hands;
 use super::monitors::Monitors;
-use super::{home, narrow, process, to_pixels, to_rect};
+use super::{color_ref, home, narrow, process, to_pixels, to_rect};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::manager::{Handle, Look, Monitor, Os};
@@ -329,9 +329,7 @@ impl Os for Win32 {
     }
 
     fn set_border(&mut self, window: Handle, color: Option<Color>) {
-        // Windows has blue first.
-        let color = color.map(|Color([r, g, b])| u32::from_be_bytes([0, b, g, r]));
-        home::set_border(window, color);
+        home::set_border(window, color.map(color_ref));
     }
 
     fn close(&mut self, window: Handle) {

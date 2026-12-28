@@ -27,6 +27,8 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 - With 30 windows and nothing to do, it used no measurable processor time in 10 s.
 - What `autostart on` has Windows run starts aura-win, and no console shows up.
 - `start`, `stop`, `do`, `state`, reloading, and mistakes in the configuration.
+- The page about the keys shows up in the middle of the screen, takes no room from the tiles, stays
+  until it is asked to go or clicked, and leaves nothing behind.
 
 On a real desktop:
 
@@ -84,6 +86,8 @@ With a desktop that only exists in tests:
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.
 - `take-keys` with a real game or remote desktop. Tests only show that Windows gives the keys back.
+- That any key closes the page about the keys, and that the window with the focus keeps it. Windows
+  gives neither to a desktop that nobody sees.
 - Signing in after `autostart on`. The list in the registry was only tested with a copy.
 - Running for a whole day.
 - Windows 11 before 24H2, where a console shows up for a moment at sign-in.

@@ -39,6 +39,7 @@ ends that. It starts the program from where it is now, so do that again if you m
 | alt+f, alt+shift+f | fullscreen inside the margin, or on the whole screen |
 | alt+shift+space | let the window float |
 | alt+shift+g | give all keys to a game or a remote desktop, or take them back |
+| alt+shift+/ | show what all the keys do, until you press any key |
 | alt+shift+c | use the changed configuration |
 | alt+shift+e | quit |
 

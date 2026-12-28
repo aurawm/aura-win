@@ -43,7 +43,7 @@ impl Default for Config {
             terminal: "wt".into(),
             focus_follows_mouse: true,
             cursor_follows_focus: true,
-            border_focused: Some(Color([0x7d, 0xcf, 0xff])),
+            border_focused: Some(ACCENT),
             layout: Layout::default(),
             rule: Vec::new(),
             binds: Binds::default(),
@@ -78,6 +78,9 @@ pub enum FullscreenKind {
     /// A window has the whole screen to itself.
     Real,
 }
+
+/// The colour of what aura-win itself has to say, unless somebody has chosen another one.
+pub const ACCENT: Color = Color([0x7d, 0xcf, 0xff]);
 
 /// Red, green and blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +171,8 @@ pub enum Action {
     ShowWindow(u32),
     /// Gives all keys to the window with the focus, or takes them back.
     TakeKeys,
+    /// Shows what all the keys do.
+    ShowKeys,
     Reload,
     Quit,
     None,
@@ -247,6 +252,7 @@ impl FromStr for Action {
             ("previous-tab", _) => Self::PreviousTab,
             ("scratchpad", _) => Self::Scratchpad,
             ("take-keys", _) => Self::TakeKeys,
+            ("show-keys", _) => Self::ShowKeys,
             ("reload", _) => Self::Reload,
             ("quit", _) => Self::Quit,
             ("none", _) => Self::None,

@@ -96,3 +96,25 @@ fn programs_can_ask_who_has_them() {
     let has = |index: usize| report["windows"][index]["has_all_keys"].clone();
     assert_eq!([has(0), has(1)], [true, false]);
 }
+
+#[test]
+fn the_page_about_the_keys_belongs_on_the_screen_in_use() {
+    let mut room = Room::with("", |desktop| {
+        desktop.monitors.push(monitor("B", 1920.0));
+    });
+    let here = room.open("here");
+    room.act("workspace 2");
+    let there = room.open("there");
+    let areas = [here, there].map(|window| {
+        room.desktop().activate(window);
+        room.wait(0.5);
+        let request = room.try_to(Action::ShowKeys).unwrap();
+        assert_eq!(request, Request::ShowKeys);
+        let area = room.manager.usable_area().unwrap();
+        assert!(area.contains(room.frame(window).center()), "{area:?}");
+        area
+    });
+    // Without the taskbar.
+    let left = Rect::new(0.0, 0.0, 1920.0, 1040.0);
+    assert_eq!(areas, [left, Rect { x: 1920.0, ..left }]);
+}
