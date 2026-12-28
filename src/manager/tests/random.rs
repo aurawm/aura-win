@@ -2,6 +2,8 @@
 //! Whatever it was, once it is calm everything has to be in its place, and nobody may go on
 //! asking for anything.
 
+use super::away::{HABITS, small};
+use super::fake::FakeWindow;
 use super::*;
 
 /// How many lives to go through. Each has some 500 things happen.
@@ -79,7 +81,7 @@ impl Room {
         };
         let look = desktop.window(handle).look.clone();
         let is_usable = look.is_shown && !look.is_minimised && !look.is_cloaked;
-        match dice.roll(17) {
+        match dice.roll(20) {
             0 | 1 => desktop.close(handle),
             2 => desktop.change(handle, |look| look.is_shown = !look.is_shown),
             3 => desktop.change(handle, |look| look.is_minimised = !look.is_minimised),
@@ -106,6 +108,27 @@ impl Room {
             16 if look.is_in_hand => desktop
                 .window(handle)
                 .set_frame(Rect::from_min_size(look.frame.min(), place.size())),
+            17 => {
+                let all = [monitor("A", 0.0), monitor("B", 1920.0), small("none")];
+                let left = match dice.roll(3) {
+                    0 => all[..2].to_vec(),
+                    1 => all[..1].to_vec(),
+                    _ => all[2..].to_vec(),
+                };
+                let habit = dice.pick(&HABITS).unwrap();
+                let places = desktop.change_monitors(left, habit);
+                if dice.roll(2) == 0 {
+                    desktop.put_back(&places);
+                }
+            }
+            18 => {
+                drop(desktop);
+                self.is_locked = true;
+            }
+            19 => {
+                drop(desktop);
+                self.unlock();
+            }
             12 => match desktop.monitors.len() {
                 0 | 1 => desktop.monitors = vec![monitor("A", 0.0), monitor("B", 1920.0)],
                 _ => desktop.monitors.truncate(dice.roll(2)),
@@ -116,6 +139,7 @@ impl Room {
 
     /// Everybody lets go, and all programs go on.
     fn calm_down(&mut self) {
+        self.unlock();
         {
             let mut desktop = self.desktop();
             if desktop.monitors.is_empty() {
@@ -145,14 +169,34 @@ impl Room {
             if !shell.window(*id).unwrap().is_visible() {
                 assert!(!self.is_on_screen(window.handle), "{window:?}");
             } else if !look.is_maximised {
-                let slot = shell.contents(*id).unwrap();
-                assert!(os::is_same(look.frame, slot), "{window:?} for {slot:?}");
+                let slots = self.slots_for(*id, window);
+                let is_there = slots.iter().any(|slot| os::is_same(look.frame, *slot));
+                assert!(is_there, "{window:?} for {slots:?}");
             }
         }
         let apps = &self.manager.apps;
         assert_eq!(apps.len(), self.manager.ids.len());
         assert!(apps.values().all(|app| self.desktop().has(app.handle)));
         self.check_focus();
+    }
+
+    /// Where a window may be. No room is made for one that fills the screen, or is behind one
+    /// that does, or next to one that is a tile because somebody wants that. So there it may be
+    /// too large.
+    fn slots_for(&self, id: WindowId, window: &FakeWindow) -> Vec<Rect> {
+        let shell = &self.manager.shell;
+        let slot = shell.contents(id).unwrap();
+        let cell = shell.window(id).unwrap().cell();
+        let is_tight = (self.manager.apps.keys())
+            .filter(|id| shell.window(**id).unwrap().cell() == cell)
+            .any(|id| shell.is_fullscreen(*id) || shell.is_tile_anyway(*id));
+        match window.mood {
+            Mood::Stubborn(least) if is_tight => {
+                let too_large = Rect::from_min_size(slot.min(), slot.size().max(least));
+                vec![slot, too_large]
+            }
+            _ => vec![slot],
+        }
     }
 
     fn check_focus(&self) {

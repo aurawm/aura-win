@@ -18,6 +18,7 @@ mod screens;
 mod sizes;
 #[cfg(test)]
 mod tests;
+mod upheaval;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -32,6 +33,7 @@ use focus::{Focus, Front, Turn};
 use hand::{Hand, Large};
 use screens::{Change, Screens};
 use sizes::Sizing;
+use upheaval::Retreat;
 
 pub use actions::Request;
 pub use judge::{Verdict, judge};
@@ -61,6 +63,8 @@ struct App {
     since: f64,
     /// Since when it has been hidden.
     missing: Option<f64>,
+    /// If Windows has minimised it, and not its user.
+    retreat: Option<Retreat>,
     errand: Errand,
     hand: Option<Hand>,
     large: Large,
@@ -98,6 +102,8 @@ pub struct Manager<O> {
     /// Up to when time has passed there as well.
     ticked_at: f64,
     now: f64,
+    /// When windows only change because somebody wants that, as far as anybody knows.
+    calm_at: f64,
 }
 
 impl<O: Os> Manager<O> {
@@ -120,6 +126,7 @@ impl<O: Os> Manager<O> {
             marked: None,
             clock: 0.0,
             ticked_at: 0.0,
+            calm_at: f64::NEG_INFINITY,
             now: 0.0,
         }
     }
@@ -167,10 +174,15 @@ impl<O: Os> Manager<O> {
     pub fn due(&self) -> Option<f64> {
         // Nothing is moved while monitors come and go.
         let apps = self.apps.values().filter(|_| !self.is_unsettled);
-        let errands = apps.filter_map(|app| app.errand.due());
+        let is_away = |app: &&App| app.missing.is_some() || app.retreat.is_some();
+        let errands = (apps.clone().filter(|app| !is_away(app))).filter_map(|app| app.errand.due());
+        let retreats = apps.filter_map(|app| Some(app.retreat?.due()));
         let missing = self.apps.values().filter_map(|app| app.missing);
+        // Until then, nobody counts how long they have been missing.
+        let calm_at = self.is_upheaval().then_some(self.calm_at);
         errands
-            .chain(missing.map(|since| since + GRACE))
+            .chain(retreats)
+            .chain(missing.map(|since| calm_at.unwrap_or(since + GRACE)))
             .chain(self.focus.due())
             .chain(self.screens.due())
             .chain(self.stacking.1.due())
@@ -211,6 +223,9 @@ impl<O: Os> Manager<O> {
     fn look_at_screens(&mut self) {
         let change = self.screens.look(self.os.monitors(), self.now);
         self.is_unsettled = change == Change::Unsettled;
+        if self.is_unsettled {
+            self.feel_monitors_change();
+        }
         let Change::Settled(monitors) = change else {
             return;
         };
@@ -223,7 +238,10 @@ impl<O: Os> Manager<O> {
             info!("screen {name} is gone");
             self.shell.remove_screen(&name);
         }
-        for Monitor { name, area, usable } in monitors {
+        for monitor in monitors {
+            let Monitor {
+                name, area, usable, ..
+            } = monitor;
             if self.shell.screen_named(&name).is_none() {
                 info!("screen {name} at {area:?}");
                 self.shell.add_screen(name.clone(), area);
@@ -247,8 +265,13 @@ impl<O: Os> Manager<O> {
                 continue;
             };
             if look.is_minimised {
-                self.drop(id, "minimised");
-            } else if look.is_shown && !look.is_cloaked {
+                if !self.bring_back(id) {
+                    self.drop(id, "minimised");
+                }
+                continue;
+            }
+            self.welcome_back(id);
+            if look.is_shown && !look.is_cloaked {
                 self.look_at_app(id, look);
             } else {
                 self.miss(id, &look);
@@ -264,11 +287,15 @@ impl<O: Os> Manager<O> {
     /// A window that cannot be seen may be back in a moment.
     fn miss(&mut self, id: WindowId, look: &Look) {
         let (now, foreground) = (self.now, self.os.foreground());
+        let is_upheaval = self.is_upheaval();
         let Some(app) = self.apps.get_mut(&id) else {
             return;
         };
         let handle = app.handle;
         let since = *app.missing.get_or_insert(now);
+        if is_upheaval {
+            return;
+        }
         // If it was only for a moment the window would keep the focus.
         let has_lost_focus = self.focus.seen() == Some(handle) && foreground != Some(handle);
         if now - since < GRACE && !has_lost_focus {
@@ -395,6 +422,7 @@ impl<O: Os> Manager<O> {
             look,
             since: self.now,
             missing: None,
+            retreat: None,
             errand: Errand::new(Goal::Parked),
             hand: None,
             large: Large::No,
@@ -460,6 +488,9 @@ impl<O: Os> Manager<O> {
     }
 
     fn follow_focus(&mut self) {
+        if self.is_focused_away() {
+            return;
+        }
         let foreground = self.os.foreground();
         let front = foreground.map(|window| Front {
             window,
@@ -474,7 +505,8 @@ impl<O: Os> Manager<O> {
         if let Some(id) = self.ids.get(&window).copied() {
             let (now, is_seen) = (self.now, self.is_seen(id));
             let app = &self.apps[&id];
-            let has_lost = now - self.lost_at < AFTERMATH;
+            // Windows also passes it on when it minimises a window by itself.
+            let has_lost = now - self.lost_at < AFTERMATH || self.is_upheaval();
             let is_unasked = app.is_elsewhere && now - app.since < AFTERMATH;
             if !is_seen && (has_lost || is_unasked) {
                 return self.wish_for_focus(true);
@@ -491,6 +523,9 @@ impl<O: Os> Manager<O> {
     /// Not only the user changes who has the focus. When a screen goes away, for example, the
     /// shell has the user look at another one, but Windows knows nothing about that.
     fn agree_on_focus(&mut self) {
+        if self.is_focused_away() {
+            return;
+        }
         let Some(handle) = self.os.foreground().filter(|_| !self.focus.is_open()) else {
             return;
         };

@@ -61,6 +61,9 @@ impl Look {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Monitor {
+    /// What Windows calls it as long as it is there. One that was gone in between has another
+    /// one.
+    pub handle: isize,
     /// The same whenever the monitor comes back.
     pub name: String,
     pub area: Rect,
@@ -88,8 +91,8 @@ pub trait Os {
     fn place(&mut self, window: Handle, outer: Rect);
     /// Moves a window as it is, even if it is maximised.
     fn move_to(&mut self, window: Handle, corner: Vec2);
-    /// Places a window that is maximised, which it no longer is then.
-    fn unmaximise(&mut self, window: Handle, outer: Rect);
+    /// Has a window that is minimised be as it was before, and one that is maximised be neither.
+    fn restore(&mut self, window: Handle);
     fn put_below(&mut self, window: Handle, above: Handle);
     /// Gives the focus to a window, or to the desktop.
     fn give_focus(&mut self, window: Option<Handle>);

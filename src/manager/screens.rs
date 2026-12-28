@@ -25,6 +25,12 @@ pub struct Screens {
     next: Option<(Vec<Monitor>, f64)>,
 }
 
+/// They are where they were, but at least one was gone in between.
+fn is_replaced(a: &[Monitor], b: &[Monitor]) -> bool {
+    let handles = |all: &[Monitor]| all.iter().map(|m| m.handle).collect::<Vec<_>>();
+    is_same_place(a, b) && handles(a) != handles(b)
+}
+
 fn is_same_place(a: &[Monitor], b: &[Monitor]) -> bool {
     let place = |m: &Monitor| (m.name.clone(), m.area);
     a.iter().map(place).eq(b.iter().map(place))
@@ -39,6 +45,13 @@ impl Screens {
                 true => Change::Unsettled,
                 false => Change::Nothing,
             };
+        }
+        if is_replaced(&self.known, &found) {
+            self.next = None;
+            for (known, found) in self.known.iter_mut().zip(&found) {
+                known.handle = found.handle;
+            }
+            return Change::Unsettled;
         }
         // Only a bar has come or gone.
         if self.known.is_empty() || is_same_place(&found, &self.known) {
@@ -73,6 +86,7 @@ mod tests {
     fn monitor(name: &str, x: f64) -> Monitor {
         let area = Rect::new(x, 0.0, 1920.0, 1080.0);
         Monitor {
+            handle: 1,
             name: name.into(),
             area,
             usable: area,
@@ -110,6 +124,19 @@ mod tests {
         assert_eq!(screens.due(), Some(2.0));
         assert_eq!(screens.look(one.clone(), 2.1), Change::Settled(one));
         assert_eq!(screens.due(), None);
+    }
+
+    #[test]
+    fn somebody_may_have_missed_that_a_monitor_was_gone() {
+        let mut screens = Screens::default();
+        screens.look(two(), 0.0);
+        let mut again = two();
+        again[1].handle = 2;
+        again[0].usable = Rect::new(0.0, 30.0, 1920.0, 1050.0);
+        assert_eq!(screens.look(again.clone(), 1.0), Change::Unsettled);
+        let change = screens.look(again.clone(), 1.1);
+        assert_eq!(change, Change::Settled(again.clone()));
+        assert_eq!(screens.look(again, 1.2), Change::Nothing);
     }
 
     #[test]

@@ -269,10 +269,9 @@ impl Os for Win32 {
         set_position(window.hwnd(), std::ptr::null_mut(), [x, y, 0, 0], flags);
     }
 
-    fn unmaximise(&mut self, window: Handle, outer: Rect) {
+    fn restore(&mut self, window: Handle) {
         // SAFETY: Windows checks the handle, and does not wait for the program.
         unsafe { ShowWindowAsync(window.hwnd(), SW_SHOWNOACTIVATE) };
-        place(window.hwnd(), outer);
     }
 
     fn put_below(&mut self, window: Handle, above: Handle) {

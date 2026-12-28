@@ -185,6 +185,10 @@ impl<O: Os> Manager<O> {
         };
         app.missing = None;
         let before = std::mem::replace(&mut app.look, look);
+        if before.is_maximised && !app.look.is_maximised {
+            // Only now one can see how wide its edges are, so its place was a guess.
+            app.errand.renew();
+        }
         let frame = app.look.frame;
         let is_held = app.look.is_in_hand;
         let Some(hand) = &mut app.hand else {

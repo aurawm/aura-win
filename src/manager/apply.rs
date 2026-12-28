@@ -29,7 +29,7 @@ impl<O: Os> Manager<O> {
         self.mark_focused();
     }
 
-    fn goal(&self, id: WindowId) -> Option<Goal> {
+    pub(super) fn goal(&self, id: WindowId) -> Option<Goal> {
         match self.is_seen(id) {
             true => self.shell.contents(id).map(|rect| Goal::At(rect.round())),
             false => Some(Goal::Parked),
@@ -62,8 +62,8 @@ impl<O: Os> Manager<O> {
     }
 
     fn apply_to(&mut self, id: WindowId) {
-        let App { hand, missing, .. } = &self.apps[&id];
-        if hand.is_some() || missing.is_some() {
+        let app = &self.apps[&id];
+        if app.hand.is_some() || app.missing.is_some() || app.retreat.is_some() {
             return;
         }
         let Some(goal) = self.goal(id) else { return };
@@ -112,7 +112,7 @@ impl<O: Os> Manager<O> {
     fn can_choose(&self, id: WindowId, goal: Goal) -> bool {
         let is_floating = self.shell.window(id).is_some_and(|w| w.is_floating());
         let is_usual = !self.shell.is_fullscreen(id) && !self.apps[&id].look.is_maximised;
-        is_floating && is_usual && goal != Goal::Parked
+        is_floating && is_usual && goal != Goal::Parked && !self.is_upheaval()
     }
 
     fn give_in(&mut self, id: WindowId, goal: Goal) {
@@ -130,7 +130,7 @@ impl<O: Os> Manager<O> {
         }
     }
 
-    fn send(&mut self, id: WindowId, goal: Goal) {
+    pub(super) fn send(&mut self, id: WindowId, goal: Goal) {
         let maximised = self.maximised(id);
         let App { handle, look, .. } = &self.apps[&id];
         let handle = *handle;
@@ -141,10 +141,10 @@ impl<O: Os> Manager<O> {
         };
         let asked = self.request(id, rect);
         let (outer, is_maximised) = (look.outer_for(asked), look.is_maximised);
-        match is_maximised {
-            true => self.os.unmaximise(handle, outer),
-            false => self.os.place(handle, outer),
+        if is_maximised {
+            self.os.restore(handle);
         }
+        self.os.place(handle, outer);
         if let Some(app) = self.apps.get_mut(&id) {
             app.sizing.asked = asked;
         }

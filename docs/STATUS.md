@@ -13,6 +13,7 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 
 - Tiles, workspaces, dialogs, and windows that are hidden, minimised, maximised or without a
   title bar.
+- Windows that were minimised come back to where they are sent, and maximised ones maximised.
 - Windows that cannot get small: they get more room from the others, or float until there is
   enough. A program that is busy for 3 s is not mistaken for one of them.
 - Dragging and resizing in the loop in which Windows does that, but without a real mouse: the other
@@ -40,9 +41,14 @@ On a real desktop:
 - `aura-win windows` recognises Alacritty, Apple Music, Discord, LM Studio, Thunderbird, Waterfox
   and WezTerm as tiles.
 
-With a desktop that only exists in tests: monitors that come and go, lost events, windows that
-refuse to move, to get smaller or to stay, windows that are dragged and resized, focus that is
-stolen or denied, and random mixtures of these.
+With a desktop that only exists in tests:
+
+- Monitors that come and go, lost events, windows that refuse to move, to get smaller or to stay,
+  windows that are dragged and resized, focus that is stolen or denied, and random mixtures of
+  these.
+- A monitor that is off for a moment or for long, a screen that is locked meanwhile, and a smaller
+  one that Windows makes do with. Windows minimises or moves all windows then, some of them only
+  seconds later. Afterwards every window is where it was, on the same workspace.
 
 ## Partial or Missing
 
@@ -51,6 +57,8 @@ stolen or denied, and random mixtures of these.
 - Windows with neither a title bar nor edges are left alone, and no rule can change that.
 - A program that drags its window by itself, without that loop of Windows, cannot move a tile: it
   goes back to its place.
+- A window that somebody minimises within 3 s after the monitors have changed, or 1 s after
+  unlocking the screen, comes back once.
 - Windows on another virtual desktop of Windows lose their exact place in the layout.
 - ctrl+alt is the same as AltGr, and super+l always locks the screen.
 
@@ -60,7 +68,8 @@ stolen or denied, and random mixtures of these.
   when it was to get wider. That is fixed, but only tests have shown it.
 - Dragging or resizing a window with a real mouse, and what Windows does itself with one that is
   dropped at an edge of the screen.
-- Real sleep, a real locked screen, and plugging in real monitors, also with different scales.
+- Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
+  Windows does to windows then is only known from what others have written about it.
 - Signing in after `autostart on`. The list in the registry was only tested with a copy.
 - Running for a whole day.
 - Windows 11 before 24H2, where a console shows up for a moment at sign-in.

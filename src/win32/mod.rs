@@ -5,6 +5,7 @@
 //! and whatever cannot be done that way happens on a thread of its own.
 
 mod autostart;
+mod away;
 mod desktop;
 mod hands;
 mod home;

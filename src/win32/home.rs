@@ -308,6 +308,7 @@ mod tests {
     #[test]
     fn a_window_from_a_monitor_that_is_gone_goes_to_another_one() {
         let monitor = Monitor {
+            handle: 1,
             name: "a".into(),
             area: Rect::new(0.0, 0.0, 1920.0, 1080.0),
             usable: Rect::new(0.0, 0.0, 1920.0, 1040.0),

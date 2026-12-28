@@ -17,7 +17,7 @@ use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use aura_win::geom::Rect;
+use aura_win::geom::{Rect, vec2};
 use aura_win::manager::Os;
 use stage::{Stage, is_close, until, wait};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -428,4 +428,43 @@ fn a_program_that_was_only_busy_gets_no_more_room() {
         let [a, b] = both.map(|title| stage.frame(title).w);
         (a - b).abs() < 3.0 && stage.is_settled(&both)
     });
+}
+
+/// This is how windows come back that Windows itself has minimised, as it does when a monitor
+/// is gone. No monitor can come or go here.
+#[test]
+fn minimised_windows_come_back_to_where_they_are_sent() {
+    let mut stage = Stage::new("");
+    stage.open("app", 3);
+    let [maximised, tile, parked] = ["app 0", "app 1", "app 2"];
+    stage.tell(maximised, program::SHOW, SW_MAXIMIZE as usize);
+    // Windows says so a moment before it is as large as the screen.
+    let whole = stage.os.monitors()[0].usable;
+    until("it is maximised", || {
+        let look = stage.look(maximised);
+        look.is_maximised && look.outer.w >= whole.w
+    });
+    let before = [maximised, tile, parked].map(|title| stage.look(title).outer);
+    let slot = Rect::new(300.0, 200.0, 500.0, 400.0);
+    for title in [maximised, tile, parked] {
+        stage.tell(title, program::SHOW, SW_MINIMIZE as usize);
+        until("it is minimised", || stage.look(title).is_minimised);
+        let window = stage.window(title);
+        stage.os.restore(window);
+    }
+    let windows = [tile, parked].map(|title| stage.window(title));
+    stage.os.place(windows[0], slot);
+    stage.os.move_to(windows[1], vec2(0.0, 5000.0));
+    until("they are back", || {
+        [maximised, tile, parked]
+            .iter()
+            .all(|title| !stage.look(title).is_minimised)
+    });
+    wait(0.1);
+    assert!(stage.look(maximised).is_maximised);
+    assert_eq!(stage.look(maximised).outer, before[0]);
+    assert_eq!(stage.look(tile).outer, slot);
+    let corner = vec2(0.0, 5000.0);
+    let expected = Rect::from_min_size(corner, before[2].size());
+    assert_eq!(stage.look(parked).outer, expected);
 }

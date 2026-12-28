@@ -72,6 +72,18 @@ says that it wants none unless it is started from one.
 **Workspaces.** Windows of other workspaces are moved below all screens and are not hidden, so
 the taskbar still knows them.
 
+**Upheaval.** When a monitor goes, Windows moves windows, makes them smaller or minimises them, and
+passes on the focus. Some of that comes seconds later, or while nobody can look because the screen
+is locked. `manager::upheaval` says how long this may go on: until 3 s after the monitors last
+changed, and 1 s after somebody is back. Whatever happens to a window until then was not up to its
+user. So one that gets minimised keeps its place and is asked to come back for 5 s, a floating one
+goes back to where it was, and the focus does not lead to another workspace. Whoever minimises a
+window in that time gets it back.
+
+`win32::away` finds out whether somebody was away by looking, like everything else: Windows says
+whether the session is locked, and of two clocks only one goes on while the computer sleeps. A
+monitor that was gone between two looks has another handle.
+
 **Coming back.** Before aura-win first moves a window it attaches a note to it that says where
 it was. When aura-win ends for any reason, whoever is left reads the notes: aura-win itself, the
 watchdog, or `aura-win rescue`.

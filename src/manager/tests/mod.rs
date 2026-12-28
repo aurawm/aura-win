@@ -1,5 +1,6 @@
 //! The manager on a desktop that only exists in memory.
 
+mod away;
 mod crowd;
 mod fake;
 mod mouse;
@@ -24,6 +25,8 @@ struct Room {
     manager: Manager<FakeOs>,
     /// Whether aura-win hears when something happens.
     has_events: bool,
+    /// Whether the screen is locked, so that nobody looks.
+    is_locked: bool,
     looked_at: f64,
 }
 
@@ -43,6 +46,7 @@ impl Room {
             manager: Manager::new(os.clone(), config),
             os,
             has_events: true,
+            is_locked: false,
             looked_at: f64::NEG_INFINITY,
         };
         room.wait(0.5);
@@ -62,6 +66,9 @@ impl Room {
             self.desktop().advance(FRAME);
             let now = self.desktop().now;
             let is_due = self.manager.due().is_some_and(|due| due <= now);
+            if self.is_locked {
+                continue;
+            }
             if self.has_events || is_due || now - self.looked_at >= RESYNC {
                 self.looked_at = now;
                 self.manager.reconcile(now);

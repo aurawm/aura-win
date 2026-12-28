@@ -29,18 +29,18 @@ unsafe extern "system" fn collect(monitor: HMONITOR, _: HDC, _: *mut RECT, found
     // SAFETY: `found` is the vector that `all_infos` passes on, and nobody else uses it
     // while the monitors are counted. The size tells Windows which structure this is.
     unsafe {
-        let found = &mut *(found as *mut Vec<MONITORINFOEXW>);
+        let found = &mut *(found as *mut Vec<(HMONITOR, MONITORINFOEXW)>);
         let mut info: MONITORINFOEXW = zeroed();
         info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
         if GetMonitorInfoW(monitor, (&raw mut info).cast()) != 0 {
-            found.push(info);
+            found.push((monitor, info));
         }
     }
     1
 }
 
-fn all_infos() -> Vec<MONITORINFOEXW> {
-    let mut found: Vec<MONITORINFOEXW> = Vec::new();
+fn all_infos() -> Vec<(HMONITOR, MONITORINFOEXW)> {
+    let mut found: Vec<(HMONITOR, MONITORINFOEXW)> = Vec::new();
     // SAFETY: `collect` only runs during this call, for which the vector lives.
     unsafe {
         let to = (&raw mut found) as LPARAM;
@@ -52,19 +52,26 @@ fn all_infos() -> Vec<MONITORINFOEXW> {
 impl Monitors {
     pub fn all(&self) -> Vec<Monitor> {
         let mut infos = all_infos();
-        infos.sort_by_key(|info| {
+        infos.sort_by_key(|(_, info)| {
             let area = info.monitorInfo.rcMonitor;
             (area.left, area.top)
         });
         let devices: Vec<Device> = (infos.iter())
-            .map(|info| (info.szDevice, to_rect(info.monitorInfo.rcMonitor)))
+            .map(|(_, info)| (info.szDevice, to_rect(info.monitorInfo.rcMonitor)))
             .collect();
         let mut names = self.names.borrow_mut();
-        if !names.iter().map(|(device, _)| device).eq(&devices) {
+        let is_known = names.iter().map(|(device, _)| device).eq(&devices);
+        // Right after a change, Windows may not know yet what a monitor is called.
+        if !is_known
+            || names
+                .iter()
+                .any(|(device, name)| is_makeshift(device, name))
+        {
             *names = named(devices);
         }
         let all = infos.iter().zip(names.iter());
-        let all = all.map(|(info, ((_, area), name))| Monitor {
+        let all = all.map(|((handle, info), ((_, area), name))| Monitor {
+            handle: *handle as isize,
             name: name.clone(),
             area: *area,
             usable: to_rect(info.monitorInfo.rcWork),
@@ -89,6 +96,11 @@ fn named(devices: Vec<Device>) -> Vec<(Device, String)> {
         all.push((device, name));
     }
     all
+}
+
+/// Whether this is only what the device is called.
+fn is_makeshift(device: &Device, name: &str) -> bool {
+    name.starts_with(&narrow(&device.0))
 }
 
 /// "DISPLAY1" may be another monitor tomorrow. This name says which kind of monitor it is
@@ -124,6 +136,16 @@ mod tests {
         assert_eq!(shortened(id).unwrap(), "GSM5B09#5&2c0e9c7&0&UID4352");
         assert_eq!(shortened(""), None);
         assert_eq!(shortened("a#b"), None);
+    }
+
+    #[test]
+    fn a_name_that_is_only_that_of_the_device_does_not_last() {
+        let mut device: Device = ([0; 32], Rect::default());
+        for (to, from) in device.0.iter_mut().zip(r"\\.\DISPLAY1".encode_utf16()) {
+            *to = from;
+        }
+        assert!(is_makeshift(&device, r"\\.\DISPLAY1"));
+        assert!(!is_makeshift(&device, "GSM5B09#5&2c0e9c7&0&UID4352"));
     }
 
     #[test]

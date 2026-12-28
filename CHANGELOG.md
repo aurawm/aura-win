@@ -22,5 +22,7 @@ headings that have no entries for a release.
 - `aura-win autostart on` and `off`: whether it starts when the user signs in.
 - Windows that cannot be as small as their tile get more room from the others. If there is not
   enough, they float until there is.
+- Windows stay on their workspace when a monitor is switched off or unplugged, the screen is locked
+  or the computer sleeps, even if Windows minimises or moves them.
 - Windows go back to where they were when aura-win stops or crashes.
 - The commands `start`, `run`, `stop`, `do`, `state`, `windows` and `rescue`.

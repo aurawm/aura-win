@@ -13,8 +13,9 @@ In this order:
    edge where it was let go or where there is no more room.
 2. Starting at sign-in on a real computer, with `aura-win autostart on`. Done when all windows
    are tiles after signing in without anybody doing anything, and no console shows up.
-3. Sleep, a locked screen, and monitors that are plugged in and out, on a real computer. Done
-   when every window is on its workspace again after each of them.
+3. Trying sleep, a locked screen, and monitors that are plugged in and out on a real computer. So
+   far only tests have shown it. Done when every window is on its workspace again after each of
+   them.
 4. Daily use. Done after a week without a restart, a lost window or a key that stops working.
 
 To be decided:

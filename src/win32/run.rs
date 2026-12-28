@@ -13,14 +13,12 @@ use anyhow::{Context, Result, bail};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-use windows_sys::Win32::System::RemoteDesktop::{
-    WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
 };
 use windows_sys::core::BOOL;
 
+use super::away::{Away, Presence};
 use super::keyboard::Keyboard;
 use super::listener::{Bell, listen};
 use super::pipe::{self, ERROR, OK};
@@ -55,8 +53,6 @@ const FAREWELL: Duration = Duration::from_millis(1500);
 const LARGEST_LOG: u64 = 1024 * 1024;
 /// What to log unless $AURA_WIN_LOG says otherwise.
 const LOG: &str = "info";
-/// What Windows says about a session that is locked.
-const IS_LOCKED: i32 = 0;
 
 pub fn log_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
@@ -87,26 +83,6 @@ fn start_log(is_in_background: bool) -> Result<()> {
     }
     std::panic::set_hook(Box::new(|panic| error!("{panic}")));
     Ok(())
-}
-
-/// Whether the screen is locked. Windows moves neither windows nor the focus for us then.
-fn is_locked() -> bool {
-    let (mut info, mut size) = (std::ptr::null_mut::<u16>(), 0);
-    // SAFETY: Windows allocates a structure of this kind, which is freed after it was read.
-    unsafe {
-        let server = std::ptr::null_mut();
-        let (to, kind) = (&raw mut info, WTSSessionInfoEx);
-        if WTSQuerySessionInformationW(server, WTS_CURRENT_SESSION, kind, to, &raw mut size) == 0 {
-            return false;
-        }
-        let is_whole = size as usize >= size_of::<WTSINFOEXW>();
-        let is_locked = is_whole && {
-            let info = &*info.cast::<WTSINFOEXW>();
-            info.Level == 1 && info.Data.WTSInfoExLevel1.SessionFlags == IS_LOCKED
-        };
-        WTSFreeMemory(info.cast());
-        is_locked
-    }
 }
 
 /// Shows a message, and does not wait for anybody to read it.
@@ -183,6 +159,7 @@ pub fn run(options: Options) -> Result<()> {
         saw_all_at: f64::NEG_INFINITY,
         pause: LEAST_PAUSE,
         is_due: true,
+        away: Away::new(),
         is_locked: false,
     };
     state.work(&messages);
@@ -207,6 +184,7 @@ struct State {
     pause: f64,
     /// Whether something has happened since then.
     is_due: bool,
+    away: Away,
     is_locked: bool,
 }
 
@@ -246,7 +224,12 @@ impl State {
 
     fn look(&mut self) {
         let start = self.now();
-        self.is_locked = is_locked();
+        let presence = self.away.look();
+        self.is_locked = presence == Presence::Locked;
+        if presence == Presence::Back {
+            self.is_due = true;
+            self.manager.wake(start);
+        }
         let is_recent = !self.is_due && start - self.saw_all_at < RESYNC;
         self.is_due = false;
         // Before it looks, so that it hears of what happens meanwhile.

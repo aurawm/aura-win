@@ -57,6 +57,8 @@ pub struct Errand {
     strays: (u32, f64),
     /// Where the window was when it was asked first.
     from: Rect,
+    /// The same for the last time. What it was asked in between may have been a test.
+    last_from: Rect,
 }
 
 impl Errand {
@@ -66,6 +68,7 @@ impl Errand {
             state: State::Due,
             strays: (0, f64::NEG_INFINITY),
             from: Rect::default(),
+            last_from: Rect::default(),
         }
     }
 
@@ -93,7 +96,7 @@ impl Errand {
                 self.state = State::Sent { tries, again_at };
                 Step::Nothing
             }
-            State::Sent { tries, .. } if tries < TRIES => self.send(tries + 1, now),
+            State::Sent { tries, .. } if tries < TRIES => self.send(tries + 1, at, now),
             State::Sent { .. } => {
                 self.state = State::Refused { at, since: now };
                 Step::Refused
@@ -119,7 +122,7 @@ impl Errand {
         self.is_open(at) && (is_hung || now < again_at)
     }
 
-    /// Whether the window has done something since it was asked, and has had its time. If it
+    /// Whether the window has done something since it was asked last, and has had its time. If it
     /// is not where it should be then, that is its answer. If it has not done anything, its
     /// program may only be slow.
     pub fn is_answered(&self, at: Rect, now: f64) -> bool {
@@ -128,7 +131,7 @@ impl Errand {
             State::Refused { .. } => true,
             State::Due | State::Done => false,
         };
-        is_over && !is_same(at, self.from)
+        is_over && !is_same(at, self.last_from)
     }
 
     /// Whether the request that is about to be sent may ask for something else, to find out
@@ -139,10 +142,11 @@ impl Errand {
 
     fn send_first(&mut self, at: Rect, now: f64) -> Step {
         self.from = at;
-        self.send(1, now)
+        self.send(1, at, now)
     }
 
-    fn send(&mut self, tries: u32, now: f64) -> Step {
+    fn send(&mut self, tries: u32, at: Rect, now: f64) -> Step {
+        self.last_from = at;
         let again_at = now + PATIENCE * f64::from(1 << (tries - 1));
         self.state = State::Sent { tries, again_at };
         Step::Send
@@ -160,6 +164,15 @@ impl Errand {
             return Step::Refused;
         }
         self.send_first(at, now)
+    }
+
+    /// Starts over, whatever the window has done so far. One that is where it belongs is only
+    /// asked again if it does not stay there.
+    pub fn renew(&mut self) {
+        self.strays = (0, f64::NEG_INFINITY);
+        if !self.is_done() {
+            self.state = State::Due;
+        }
     }
 
     /// The window has got its will, and that is where it belongs now.

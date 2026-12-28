@@ -33,7 +33,7 @@ pub enum Mood {
 enum Order {
     Place(Rect),
     MoveTo(Vec2),
-    Unmaximise(Rect),
+    Restore,
 }
 
 #[derive(Debug, Clone)]
@@ -61,7 +61,7 @@ impl FakeWindow {
         };
     }
 
-    fn set_outer(&mut self, outer: Rect) {
+    pub fn set_outer(&mut self, outer: Rect) {
         let frame = match self.look.is_maximised {
             true => outer.inset(EDGE),
             false => Rect::from_min_size(
@@ -83,10 +83,9 @@ impl FakeWindow {
             Order::MoveTo(corner) => {
                 self.set_outer(Rect::from_min_size(corner, self.look.outer.size()));
             }
-            Order::Unmaximise(outer) => {
-                self.look.is_maximised = false;
-                self.set_outer(outer);
-            }
+            // One that was maximised before it was minimised is maximised again.
+            Order::Restore if self.look.is_minimised => self.look.is_minimised = false,
+            Order::Restore => self.look.is_maximised = false,
         }
     }
 }
@@ -109,6 +108,7 @@ pub struct Desktop {
 
 pub fn monitor(name: &str, x: f64) -> Monitor {
     Monitor {
+        handle: 1,
         name: name.into(),
         area: Rect::new(x, 0.0, 1920.0, 1080.0),
         usable: Rect::new(x, 0.0, 1920.0, 1040.0),
@@ -292,9 +292,8 @@ impl Os for FakeOs {
         self.0.borrow_mut().enqueue(window, Order::MoveTo(corner));
     }
 
-    fn unmaximise(&mut self, window: Handle, outer: Rect) {
-        let order = Order::Unmaximise(outer);
-        self.0.borrow_mut().enqueue(window, order);
+    fn restore(&mut self, window: Handle) {
+        self.0.borrow_mut().enqueue(window, Order::Restore);
     }
 
     fn put_below(&mut self, window: Handle, above: Handle) {
