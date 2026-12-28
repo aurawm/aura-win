@@ -595,6 +595,24 @@ fn the_focused_window_has_the_border() {
     assert_eq!(marked(&room), [true, false]);
 }
 
+/// Also without any window or monitor, because one may have to get away from the computer then.
+#[test]
+fn the_screen_can_be_locked_and_switched_off() {
+    let mut room = Room::new();
+    let a = room.open("a");
+    room.wait(1.0);
+    let before = room.frame(a);
+    for _ in 0..2 {
+        room.desktop().requests.clear();
+        room.act("lock");
+        room.act("screens-off");
+        assert_eq!(room.desktop().requests, ["lock", "screens off"]);
+        assert_eq!(room.frame(a), before);
+        room.desktop().monitors.clear();
+        room.wait(1.0);
+    }
+}
+
 #[test]
 fn tabs_take_turns() {
     let mut room = Room::new();

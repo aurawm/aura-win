@@ -4,6 +4,8 @@
 //! hold up the manager, so every change is only a request, and whoever makes one has to
 //! look later whether it has come true.
 
+use anyhow::Result;
+
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::rules::Names;
@@ -107,6 +109,9 @@ pub trait Os {
     fn close(&mut self, window: Handle);
     fn move_cursor(&mut self, to: Vec2);
     fn run(&mut self, command: &str);
+    fn lock(&mut self) -> Result<()>;
+    /// Until somebody touches a key or the mouse.
+    fn switch_screens_off(&mut self) -> Result<()>;
 }
 
 /// Whether two rectangles are the same, up to rounding.

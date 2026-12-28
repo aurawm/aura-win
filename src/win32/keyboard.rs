@@ -302,6 +302,13 @@ pub(super) fn held_modifiers() -> Modifiers {
     }
 }
 
+/// Everything that is held down now, also the buttons of the mouse.
+pub(super) fn keys_down() -> Vec<Key> {
+    // SAFETY: this only takes a number.
+    let is_down = |key: &Key| unsafe { GetAsyncKeyState((*key).into()) < 0 };
+    (1..=0xFE).filter(is_down).collect()
+}
+
 unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         // SAFETY: for this code Windows passes on such a structure.

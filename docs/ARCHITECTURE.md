@@ -108,6 +108,12 @@ the focus, so that does not have to go back anywhere. It closes with any key and
 while it is open, and only then, that thread asks Windows every 15 ms what is held down. Escape is
 registered meanwhile, so that the window with the focus does not hear it.
 
+**Dark screens.** Any input switches the screens on again, also when a program makes it up. So
+`screens-off` waits until nobody holds a key any more. And before it gives the focus to a window,
+aura-win makes up a movement of the mouse by nothing, because Windows only listens to the program
+that had the last input. It does without that while the screens are off. `win32::screens` has
+Windows say whether they are, whoever has switched them off.
+
 ## Constraints
 
 - Windows of an administrator cannot be moved by a program without those rights.

@@ -27,6 +27,8 @@ impl<O: Os> Manager<O> {
             Action::Terminal => self.os.run(&self.config.terminal),
             Action::Close => self.close_focused()?,
             Action::TakeKeys => self.take_keys()?,
+            Action::Lock => self.os.lock()?,
+            Action::ScreensOff => self.os.switch_screens_off()?,
             Action::None => {}
             _ => {
                 ensure!(!self.shell.screens().is_empty(), "there is no screen");
@@ -115,6 +117,8 @@ impl<O: Os> Manager<O> {
             | Action::Close
             | Action::TakeKeys
             | Action::ShowKeys
+            | Action::Lock
+            | Action::ScreensOff
             | Action::Reload
             | Action::Quit
             | Action::None => {}

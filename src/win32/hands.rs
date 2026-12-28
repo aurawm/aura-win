@@ -16,6 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetLastActivePopup, GetShellWindow, SetForegroundWindow,
 };
 
+use super::screens;
 use crate::manager::Handle;
 
 pub struct Hands(Sender<Option<Handle>>);
@@ -59,10 +60,13 @@ fn activate(hwnd: HWND) {
             0 => GetLastActivePopup(hwnd),
             _ => hwnd,
         };
-        // Windows only listens to the program that had the last input.
-        let mut input: INPUT = zeroed();
-        input.r#type = INPUT_MOUSE;
-        SendInput(1, &raw const input, size_of::<INPUT>() as i32);
+        // Windows only listens to the program that had the last input. But that would also
+        // switch the screens on.
+        if !screens::are_dark() {
+            let mut input: INPUT = zeroed();
+            input.r#type = INPUT_MOUSE;
+            SendInput(1, &raw const input, size_of::<INPUT>() as i32);
+        }
         SetForegroundWindow(target);
     }
 }

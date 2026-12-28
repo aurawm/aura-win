@@ -88,6 +88,8 @@ With a desktop that only exists in tests:
 - `take-keys` with a real game or remote desktop. Tests only show that Windows gives the keys back.
 - That any key closes the page about the keys, and that the window with the focus keeps it. Windows
   gives neither to a desktop that nobody sees.
+- `lock` and `screens-off`. No test does either, because that would happen to whoever runs it. What
+  is not known: whether all screens go off, and whether they stay off while windows come and go.
 - Signing in after `autostart on`. The list in the registry was only tested with a copy.
 - Running for a whole day.
 - Windows 11 before 24H2, where a console shows up for a moment at sign-in.

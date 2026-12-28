@@ -3,6 +3,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use anyhow::Result;
+
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::manager::{Handle, Look, Monitor, Os};
@@ -366,5 +368,15 @@ impl Os for FakeOs {
 
     fn run(&mut self, command: &str) {
         self.0.borrow_mut().commands.push(command.into());
+    }
+
+    fn lock(&mut self) -> Result<()> {
+        self.0.borrow_mut().requests.push("lock".into());
+        Ok(())
+    }
+
+    fn switch_screens_off(&mut self) -> Result<()> {
+        self.0.borrow_mut().requests.push("screens off".into());
+        Ok(())
     }
 }

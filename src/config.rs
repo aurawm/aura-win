@@ -173,6 +173,8 @@ pub enum Action {
     TakeKeys,
     /// Shows what all the keys do.
     ShowKeys,
+    Lock,
+    ScreensOff,
     Reload,
     Quit,
     None,
@@ -253,6 +255,8 @@ impl FromStr for Action {
             ("scratchpad", _) => Self::Scratchpad,
             ("take-keys", _) => Self::TakeKeys,
             ("show-keys", _) => Self::ShowKeys,
+            ("lock", _) => Self::Lock,
+            ("screens-off", _) => Self::ScreensOff,
             ("reload", _) => Self::Reload,
             ("quit", _) => Self::Quit,
             ("none", _) => Self::None,

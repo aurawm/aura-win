@@ -17,6 +17,7 @@ mod mouse;
 mod pipe;
 mod process;
 mod run;
+mod screens;
 
 pub use autostart::{Autostart, Status, command as autostart_command};
 pub use desktop::Win32;

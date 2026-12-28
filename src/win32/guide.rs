@@ -27,7 +27,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
+    MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
@@ -38,7 +38,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST, WS_POPUP,
 };
 
-use super::keyboard::{NOBODYS_KEY, held_modifiers};
+use super::keyboard::{NOBODYS_KEY, held_modifiers, keys_down};
 use super::{color_ref, to_pixels, wide};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2};
@@ -230,7 +230,7 @@ impl Board {
             SetWindowPos(window, HWND_TOPMOST, x, y, w, h, flags);
             SetTimer(window, 1, LOOK_EVERY, None);
             // Whoever has the focus would hear this one, and might close something as well.
-            // Nobody has it on the desktops of tests, and there this would take the key from everybody.
+            // Nobody has it on the desktops of tests, where this would take the key from everybody.
             if !GetForegroundWindow().is_null() {
                 RegisterHotKey(null_mut(), ESCAPE, MOD_NOREPEAT, VK_ESCAPE.into());
             }
@@ -270,13 +270,6 @@ fn is_meant(pressed: &[Key], held: Modifiers, own: &[(Modifiers, Key)]) -> bool 
     let is_modifier = |key: Key| matches!(key, 0x10..=0x12 | 0xA0..=0xA5 | 0x5B | 0x5C);
     let counts = |key: Key| !is_modifier(key) && !is_own(key) && key != NOBODYS_KEY;
     pressed.iter().any(|key| counts(*key))
-}
-
-/// Everything that is held down now, also the buttons of the mouse.
-fn keys_down() -> Vec<Key> {
-    // SAFETY: this only takes a number.
-    let is_down = |key: &Key| unsafe { GetAsyncKeyState((*key).into()) < 0 };
-    (1..=0xFE).filter(is_down).collect()
 }
 
 /// An empty window that nobody can see yet, on the screen at `point`.

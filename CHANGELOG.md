@@ -24,6 +24,8 @@ headings that have no entries for a release.
 - `take-keys` gives all keys to a game or a remote desktop while it has the focus, and takes them
   back.
 - `show-keys` shows what all the keys do, just as they are configured, until you press any key.
+- `lock` locks the screen, and `screens-off` switches all screens off until you touch a key or the
+  mouse.
 - `aura-win autostart on` and `off`: whether it starts when the user signs in.
 - Windows that cannot be as small as their tile get more room from the others. If there is not
   enough, they float until there is.

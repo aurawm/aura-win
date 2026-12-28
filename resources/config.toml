@@ -153,6 +153,11 @@ fullscreen = "pseudo"
 # they are back as long as another window has the focus.
 "mod+shift+g" = "take-keys"
 
+# Locks the screen, as super+l does. The other one switches all screens off once you have let go
+# of the keys, until you touch a key or the mouse.
+"mod+shift+escape" = "lock"
+"mod+shift+p" = "screens-off"
+
 # Shows what all of these keys do, until you press any key.
 "mod+shift+slash" = "show-keys"
 "mod+shift+c" = "reload"

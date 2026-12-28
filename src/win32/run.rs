@@ -150,6 +150,7 @@ pub fn run(options: Options) -> Result<()> {
         true => None,
         false => Some(Keyboard::new(sender.clone())?),
     };
+    super::screens::watch();
     let mouse = Mouse::new(sender)?;
     mouse.listen(config.focus_follows_mouse);
     let mut state = State {

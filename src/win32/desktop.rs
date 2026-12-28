@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::{size_of, zeroed};
 
+use anyhow::Result;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
@@ -29,7 +30,7 @@ use windows_sys::core::BOOL;
 
 use super::hands::Hands;
 use super::monitors::Monitors;
-use super::{color_ref, home, narrow, process, to_pixels, to_rect};
+use super::{color_ref, home, narrow, process, screens, to_pixels, to_rect};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::manager::{Handle, Look, Monitor, Os};
@@ -344,5 +345,13 @@ impl Os for Win32 {
 
     fn run(&mut self, command: &str) {
         process::run(command);
+    }
+
+    fn lock(&mut self) -> Result<()> {
+        screens::lock()
+    }
+
+    fn switch_screens_off(&mut self) -> Result<()> {
+        screens::switch_off()
     }
 }

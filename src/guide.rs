@@ -164,8 +164,10 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
         Action::Spawn(command) => return Some((21, command.clone())),
         Action::ShowKeys => (22, "show this page"),
         Action::TakeKeys => (23, "give all keys to the window, or take them back"),
-        Action::Reload => (24, "read the configuration again"),
-        Action::Quit => (25, "end aura-win"),
+        Action::Lock => (24, "lock the screen"),
+        Action::ScreensOff => (25, "switch the screens off"),
+        Action::Reload => (26, "read the configuration again"),
+        Action::Quit => (27, "end aura-win"),
         Action::None => return None,
     };
     Some((place, purpose.into()))
