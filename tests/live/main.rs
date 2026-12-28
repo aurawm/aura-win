@@ -141,7 +141,12 @@ fn everything_is_as_before_once_it_has_stopped() {
     stage.open("app", 3);
     let titles = ["app 0", "app 1", "app 2"];
     stage.tell("app 1", program::SHOW, SW_MAXIMIZE as usize);
-    until("it is maximised", || stage.look("app 1").is_maximised);
+    let screen = stage.os.monitors()[0].usable;
+    until("it is maximised", || {
+        let look = stage.look("app 1");
+        // Windows calls it that a moment before it gets any larger.
+        look.is_maximised && look.outer.w >= screen.w
+    });
     let before = titles.map(|title| stage.look(title));
     stage.start();
     until("they are tiles", || stage.is_settled(&titles));
