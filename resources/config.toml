@@ -33,6 +33,10 @@ border-focused = "#7dcfff"
 # Space between tiles, and between tiles and the screen edges, in px.
 gap = 10
 margin = 10
+# Windows that share a slot have tabs with their titles above them, this many px high. The
+# letters grow with it. A click on a tab shows its window. 0 is for no tabs: then nothing
+# shows that there are other windows, and a tile does not become a tab by dragging it.
+tab-height = 26
 # What the key for fullscreen does if it does not say which kind. "pseudo" makes a window
 # as large as if it was the only tile: the margin and the taskbar stay. "real" gives it
 # the whole screen.

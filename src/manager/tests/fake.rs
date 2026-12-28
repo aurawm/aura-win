@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Handle, Look, Monitor, Os};
+use crate::manager::{Handle, Look, Monitor, Os, TabBar};
 use crate::rules::Names;
 
 pub const DESKTOP: Handle = Handle(1);
@@ -108,6 +108,7 @@ pub struct Desktop {
     /// Everything that aura-win has asked for.
     pub requests: Vec<String>,
     pub commands: Vec<String>,
+    pub bars: Vec<TabBar>,
     last: isize,
 }
 
@@ -303,7 +304,12 @@ impl Os for FakeOs {
             let is_there = w.look.is_shown && !w.look.is_minimised && !w.look.is_cloaked;
             is_there && w.look.outer.contains(desktop.cursor)
         });
-        Some(window.map_or(DESKTOP, |window| window.handle))
+        let bar = desktop
+            .bars
+            .iter()
+            .find(|b| b.place.contains(desktop.cursor));
+        let window = window.map(|window| window.handle);
+        Some(window.or(bar.map(|bar| bar.window)).unwrap_or(DESKTOP))
     }
 
     fn claim(&mut self, window: Handle, look: &Look) -> bool {
@@ -356,6 +362,10 @@ impl Os for FakeOs {
         if desktop.has(window) {
             desktop.window(window).has_border = color.is_some();
         }
+    }
+
+    fn show_tab_bars(&mut self, bars: Vec<TabBar>) {
+        self.0.borrow_mut().bars = bars;
     }
 
     fn close(&mut self, window: Handle) {

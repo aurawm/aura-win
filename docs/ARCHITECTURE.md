@@ -8,7 +8,7 @@
  listener ──┼─ messages ─▶ run (one thread) ─▶ manager ─▶ shell, layout, physics
  pipe ──────┘                                    │
                                                  ▼ trait Os
-                                    win32::desktop ─▶ hands (thread)
+                                    win32::desktop ─▶ hands, tabs (threads)
  watchdog: a second process that waits for the first one to end
 ```
 
@@ -107,6 +107,14 @@ goes, without knowing Windows. `win32::guide` draws it, on a thread of its own. 
 the focus, so that does not have to go back anywhere. It closes with any key and any click, because
 while it is open, and only then, that thread asks Windows every 15 ms what is held down. Escape is
 registered meanwhile, so that the window with the focus does not hear it.
+
+**Tabs.** After every look `manager::tabs` says which bars there are to be: where, for which window,
+and with which titles. `win32::tabs` draws them, on a thread of its own, and only does something
+about what has changed. Each bar is a window that comes right behind the one that it belongs to, so
+whatever covers that covers the bar as well. Windows puts a window on top when somebody clicks it,
+but not its bar, so that thread also compares the order each time. A click arrives as a message like
+a key does. A bar never has the focus, and pointing at it counts as pointing at its window.
+`win32::panel` is what the bars and the page about the keys have in common.
 
 **Dark screens.** Any input switches the screens on again, also when a program makes it up. So
 `screens-off` waits until nobody holds a key any more. And before it gives the focus to a window,

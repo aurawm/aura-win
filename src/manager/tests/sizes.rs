@@ -4,7 +4,7 @@ use super::*;
 
 impl Room {
     /// Opens a window that never gets smaller than this.
-    fn open_stubborn(&mut self, name: &str, least: Vec2) -> Handle {
+    pub fn open_stubborn(&mut self, name: &str, least: Vec2) -> Handle {
         let handle = self.desktop().open(name);
         self.desktop().window(handle).mood = Mood::Stubborn(least);
         self.wait(1.0);

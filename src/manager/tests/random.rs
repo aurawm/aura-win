@@ -178,6 +178,34 @@ impl Room {
         assert_eq!(apps.len(), self.manager.ids.len());
         assert!(apps.values().all(|app| self.desktop().has(app.handle)));
         self.check_focus();
+        self.check_tab_bars();
+    }
+
+    /// Every window that shares its slot and can be seen has a bar, and that covers no tile.
+    fn check_tab_bars(&self) {
+        let shell = &self.manager.shell;
+        let is_there = |id: &WindowId| {
+            let window = shell.window(*id).unwrap();
+            window.is_visible() && window.tabs().len() > 1 && !shell.covers_screen(*id)
+        };
+        let with_tabs: Vec<_> = self.manager.apps.keys().copied().filter(is_there).collect();
+        let bars = self.desktop().bars.clone();
+        assert_eq!(bars.len(), with_tabs.len());
+        for (bar, id) in bars.iter().zip(with_tabs) {
+            assert_eq!(bar.window, self.manager.apps[&id].handle);
+            assert_eq!(bar.tabs.len(), shell.window(id).unwrap().tabs().len());
+            let mut shown = bar.tabs.iter().filter(|tab| tab.look != TabLook::Hidden);
+            assert_eq!(shown.next().map(|tab| tab.window), Some(bar.window));
+            assert_eq!(shown.next(), None);
+            let tiles = (self.manager.apps.keys()).filter(|other| {
+                let is_tile = !shell.is_raised(**other) && !shell.is_raised(id);
+                is_tile && self.manager.is_seen(**other)
+            });
+            for tile in tiles {
+                let contents = shell.contents(*tile).unwrap().round();
+                assert!(!bar.place.overlaps(contents), "{bar:?} and {contents:?}");
+            }
+        }
     }
 
     /// Where a window may be. No room is made for one that fills the screen, or is behind one

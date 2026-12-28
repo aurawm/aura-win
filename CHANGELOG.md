@@ -21,6 +21,9 @@ headings that have no entries for a release.
   meanwhile, and a tile lands exactly where that room was.
 - A window gets the focus when the mouse points at it, and the cursor goes along when a key takes
   you to another window or screen. `focus-follows-mouse` and `cursor-follows-focus` turn that off.
+- Windows that share a slot have tabs with their titles above them. A click on a tab shows its
+  window, and a tile that you hold on the middle of another one becomes a tab. `tab-height` in the
+  configuration says how high the tabs are, and 0 turns them off.
 - `take-keys` gives all keys to a game or a remote desktop while it has the focus, and takes them
   back. A rule with `all-keys = true` gives them to every window of a program.
 - `show-keys` shows what all the keys do, just as they are configured, until you press any key.

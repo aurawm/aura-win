@@ -1,17 +1,23 @@
 //! A desktop that nobody sees, with aura-win and other programs on it.
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::mem::{size_of, zeroed};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
+use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use aura_win::geom::Rect;
+use aura_win::geom::{Rect, Vec2};
 use aura_win::manager::{Handle, Look, Os};
 use aura_win::win32::{self, Win32};
 use windows_sys::Win32::Foundation::{
     CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HWND, SetHandleInformation,
+};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel, HDC,
+    ReleaseDC, SelectObject,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -26,9 +32,16 @@ use windows_sys::Win32::System::Threading::{
     GetProcessTimes, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, ResumeThread,
     STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW, PostMessageW};
 
 use crate::program;
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    /// Has a window draw itself somewhere else. The other bindings only have it with those for
+    /// printers.
+    fn PrintWindow(hwnd: HWND, dc: HDC, flags: u32) -> i32;
+}
 
 const GENERIC_ALL: u32 = 0x1000_0000;
 static COUNT: AtomicU32 = AtomicU32::new(0);
@@ -275,6 +288,20 @@ impl Stage {
         page.filter(|page| self.os.look(*page).is_some_and(|look| look.is_shown))
     }
 
+    /// The bars with tabs that can be seen.
+    pub fn bars(&self) -> Vec<Handle> {
+        let class = wide("aura-win tabs");
+        // SAFETY: the text ends with a zero.
+        let next = |last: HWND| unsafe {
+            FindWindowExW(null_mut(), last, class.as_ptr(), std::ptr::null())
+        };
+        std::iter::successors(Some(next(null_mut())), |last| Some(next(*last)))
+            .take_while(|hwnd| !hwnd.is_null())
+            .map(|hwnd| Handle(hwnd as isize))
+            .filter(|bar| self.os.look(*bar).is_some_and(|look| look.is_shown))
+            .collect()
+    }
+
     pub fn window(&self, title: &str) -> Handle {
         self.find(title)
             .unwrap_or_else(|| panic!("there is no window {title}"))
@@ -398,4 +425,24 @@ pub fn until(what: &str, mut is_so: impl FnMut() -> bool) {
 
 pub fn wait(seconds: f64) {
     std::thread::sleep(Duration::from_secs_f64(seconds));
+}
+
+/// All the colours that a window has.
+pub fn colors(window: Handle, size: Vec2) -> HashSet<u32> {
+    let (w, h) = (size.x as i32, size.y as i32);
+    // SAFETY: everything that this makes is ours, and goes away in the right order.
+    unsafe {
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let before = SelectObject(dc, bitmap);
+        assert_ne!(PrintWindow(window.0 as HWND, dc, 0), 0);
+        let all = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+        let colors = all.map(|(x, y)| GetPixel(dc, x, y)).collect();
+        SelectObject(dc, before);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+        colors
+    }
 }

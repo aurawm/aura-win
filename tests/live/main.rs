@@ -11,6 +11,7 @@ mod guide;
 mod mouse;
 mod program;
 mod stage;
+mod tabs;
 
 use std::fs::File;
 use std::io::Read;

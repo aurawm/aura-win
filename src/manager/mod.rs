@@ -18,6 +18,7 @@ mod pointing;
 mod report;
 mod screens;
 mod sizes;
+mod tabs;
 #[cfg(test)]
 mod tests;
 mod upheaval;
@@ -40,6 +41,7 @@ use upheaval::Retreat;
 pub use actions::Request;
 pub use judge::{Verdict, judge};
 pub use os::{Handle, Look, Monitor, Os};
+pub use tabs::{Tab, TabBar, TabLook};
 
 /// How long a window may be hidden before it counts as closed, in seconds. Some programs
 /// hide theirs for a moment while they draw.

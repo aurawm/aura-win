@@ -1,45 +1,11 @@
 //! The page that says what the keys do.
 
-use std::collections::HashSet;
-use std::ptr::null_mut;
-
-use aura_win::geom::{Rect, Vec2};
+use aura_win::geom::Rect;
 use aura_win::manager::{Handle, Os};
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel, HDC,
-    ReleaseDC, SelectObject,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_LBUTTONDOWN};
 
-use crate::stage::{Stage, until, wait};
-
-#[link(name = "user32")]
-unsafe extern "system" {
-    /// Has a window draw itself somewhere else. The other bindings only have it with those for
-    /// printers.
-    fn PrintWindow(hwnd: HWND, dc: HDC, flags: u32) -> i32;
-}
-
-/// All the colours that a window has.
-fn colors(window: Handle, size: Vec2) -> HashSet<u32> {
-    let (w, h) = (size.x as i32, size.y as i32);
-    // SAFETY: everything that this makes is ours, and goes away in the right order.
-    unsafe {
-        let screen = GetDC(null_mut());
-        let dc = CreateCompatibleDC(screen);
-        let bitmap = CreateCompatibleBitmap(screen, w, h);
-        let before = SelectObject(dc, bitmap);
-        assert_ne!(PrintWindow(window.0 as HWND, dc, 0), 0);
-        let all = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
-        let colors = all.map(|(x, y)| GetPixel(dc, x, y)).collect();
-        SelectObject(dc, before);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-        ReleaseDC(null_mut(), screen);
-        colors
-    }
-}
+use crate::stage::{Stage, colors, until, wait};
 
 fn open(stage: &Stage) -> (Handle, Rect) {
     stage.act("show-keys");

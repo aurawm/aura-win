@@ -27,7 +27,7 @@ use super::pipe::{self, ERROR, OK};
 use super::{Win32, home, process, wide};
 use crate::config::{ACCENT, Action, Config, explain};
 use crate::guide::entries;
-use crate::manager::{Manager, Request};
+use crate::manager::{Handle, Manager, Request};
 
 /// Something that the manager should know.
 pub enum Message {
@@ -35,6 +35,8 @@ pub enum Message {
     Look,
     /// Something has happened to the mouse.
     Point,
+    /// Somebody has clicked the tab of this window.
+    Tab(Handle),
     Act(Action),
     Ask {
         request: String,
@@ -151,10 +153,10 @@ pub fn run(options: Options) -> Result<()> {
         false => Some(Keyboard::new(sender.clone())?),
     };
     super::screens::watch();
-    let mouse = Mouse::new(sender)?;
+    let mouse = Mouse::new(sender.clone())?;
     mouse.listen(config.focus_follows_mouse);
     let mut state = State {
-        manager: Manager::new(Win32::new(), config),
+        manager: Manager::new(Win32::with_tabs(sender), config),
         config_path,
         keyboard,
         mouse,
@@ -273,6 +275,12 @@ impl State {
             Message::Look => self.is_due = true,
             Message::Point if self.is_locked => {}
             Message::Point => self.manager.point(self.now()),
+            Message::Tab(_) if self.is_locked => {}
+            Message::Tab(window) => {
+                self.is_due = true;
+                self.manager.show_tab(window, self.now());
+                self.share_keys();
+            }
             Message::Quit => return false,
             Message::Act(action) => match self.perform(&action) {
                 Ok(goes_on) => return goes_on,

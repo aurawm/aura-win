@@ -385,7 +385,7 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(settings: &Settings) -> Self {
-        Self {
+        let mut shell = Self {
             windows: BTreeMap::new(),
             stack: Vec::new(),
             cells: Cells::new(),
@@ -408,6 +408,14 @@ impl Shell {
             drop_preview: settings.drop_preview,
             rest_shares: settings.rest_shares,
             last_id: LANDING_SPOT.0,
+        };
+        shell.tell_tab_height();
+        shell
+    }
+
+    fn tell_tab_height(&mut self) {
+        for cell in self.cells.iter_mut() {
+            cell.tree.set_tab_height(self.tab_height);
         }
     }
 
@@ -418,6 +426,7 @@ impl Shell {
         self.tab_height = settings.tab_height;
         self.drop_preview = settings.drop_preview;
         self.rest_shares = settings.rest_shares;
+        self.tell_tab_height();
         self.world.set_params(settings.physics.clone());
         self.arrange();
     }
@@ -772,10 +781,19 @@ impl Shell {
 
     /// Where the contents of a window belong on screen.
     pub fn contents(&self, id: WindowId) -> Option<Rect> {
+        self.contents_of(id, self.windows.get(&id)?.slot)
+    }
+
+    /// The same, but where they are while its cell is shown.
+    pub fn contents_in_cell(&self, id: WindowId) -> Option<Rect> {
+        self.contents_of(id, self.place_in_cell(id))
+    }
+
+    fn contents_of(&self, id: WindowId, slot: Rect) -> Option<Rect> {
         let window = self.windows.get(&id)?;
         Some(match self.covers_screen(id) {
-            true => window.slot,
-            false => self.inside(window.slot, !window.tabs.is_empty()),
+            true => slot,
+            false => self.inside(slot, !window.tabs.is_empty()),
         })
     }
 
@@ -829,6 +847,15 @@ impl Shell {
     pub fn tab_height(&self, id: WindowId) -> f64 {
         let window = self.windows.get(&id).filter(|w| !w.tabs.is_empty());
         window.map_or(0.0, |window| self.tab_height_in(window.slot))
+    }
+
+    /// Where the tabs above a window belong that can be seen, if there are any.
+    pub fn tab_bar(&self, id: WindowId) -> Option<Rect> {
+        let window = self.windows.get(&id).filter(|window| window.visible)?;
+        let height = self.tab_height(id);
+        let is_there = height > 0.0 && !self.covers_screen(id);
+        let inside = window.slot.inset(self.border);
+        is_there.then(|| Rect::new(inside.x, inside.y, inside.w, height))
     }
 
     fn tab_height_in(&self, slot: Rect) -> f64 {

@@ -231,6 +231,8 @@ pub struct Tree<Id> {
     root: Option<Node<Id>>,
     /// Windows that cannot be smaller than this. They need not be in the tree.
     needs: Vec<(Id, Vec2)>,
+    /// How much of a slot the tabs take from its windows, if there are several, in px.
+    tab_height: f64,
 }
 
 /// A part of the screen.
@@ -247,6 +249,7 @@ impl<Id> Default for Tree<Id> {
         Self {
             root: None,
             needs: Vec::new(),
+            tab_height: 0.0,
         }
     }
 }
@@ -465,10 +468,22 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         }
     }
 
-    /// What the windows of a slot need.
+    pub fn set_tab_height(&mut self, height: f64) {
+        self.tab_height = height;
+    }
+
+    /// What the windows of a slot need, together with their tabs.
     fn need(&self, ids: &[Id]) -> Vec2 {
         let needs = self.needs.iter().filter(|(id, _)| ids.contains(id));
-        needs.fold(Vec2::ZERO, |all, (_, need)| all.max(*need))
+        let need = needs.fold(Vec2::ZERO, |all, (_, need)| all.max(*need));
+        match need.y > 0.0 {
+            true => need + vec2(0.0, self.tabs_of(ids)),
+            false => need,
+        }
+    }
+
+    fn tabs_of(&self, ids: &[Id]) -> f64 {
+        if ids.len() > 1 { self.tab_height } else { 0.0 }
     }
 
     /// How small a part of the tree can be that would be at `plain` otherwise.
@@ -522,11 +537,12 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         }
         let content = Self {
             root: self.root.clone(),
-            needs: Vec::new(),
+            ..Self::default()
         };
         let lack = |(ids, slot): (&[Id], Rect)| {
             let needs = self.needs.iter().filter(|(id, _)| ids.contains(id));
-            let lacks = needs.map(|(id, need)| (*id, (need.x / slot.w).max(need.y / slot.h)));
+            let height = (slot.h - self.tabs_of(ids)).max(1.0);
+            let lacks = needs.map(|(id, need)| (*id, (need.x / slot.w).max(need.y / height)));
             lacks.max_by(|a, b| a.1.total_cmp(&b.1))
         };
         let slots = content.arrange(area, gap);
@@ -1511,6 +1527,18 @@ mod tests {
         tree.remove(3);
         assert_eq!(tree.misfit(AREA, GAP), None);
         assert_eq!(rect_of(&tree, 0).w, 800.0);
+    }
+
+    #[test]
+    fn what_a_window_needs_is_what_its_tabs_leave() {
+        let mut tree = Tree::default();
+        tree.set_tab_height(26.0);
+        tree.set_need(0, vec2(0.0, 700.0));
+        assert_eq!(tree.need(&[0]), vec2(0.0, 700.0));
+        assert_eq!(tree.need(&[1, 0]), vec2(0.0, 726.0));
+        // Whoever is content with any height does not need more for that.
+        tree.set_need(0, vec2(500.0, 0.0));
+        assert_eq!(tree.need(&[1, 0]), vec2(500.0, 0.0));
     }
 
     #[test]

@@ -56,6 +56,8 @@ impl Default for Config {
 pub struct Layout {
     pub gap: u16,
     pub margin: u16,
+    /// Zero for no tabs.
+    pub tab_height: u16,
     pub fullscreen: FullscreenKind,
 }
 
@@ -64,6 +66,7 @@ impl Default for Layout {
         Self {
             gap: 10,
             margin: 10,
+            tab_height: 26,
             fullscreen: FullscreenKind::Pseudo,
         }
     }
@@ -419,16 +422,16 @@ impl Config {
         self.binds.all(self.modifier)
     }
 
-    /// Windows draws borders itself, and nobody draws tabs yet, so neither takes up room.
+    /// Windows draws borders itself, so they take up no room.
     pub fn settings(&self) -> Settings {
         Settings {
             gap: self.layout.gap.into(),
             margin: self.layout.margin.into(),
             border: 0.0,
-            tab_height: 0.0,
+            tab_height: self.layout.tab_height.into(),
             drop_preview: true,
-            // Nothing would show that there is another window behind it.
-            rest_shares: false,
+            // Otherwise nothing would show that there is another window behind it.
+            rest_shares: self.layout.tab_height > 0,
             ..Settings::default()
         }
     }

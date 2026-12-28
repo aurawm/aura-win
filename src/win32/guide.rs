@@ -6,40 +6,32 @@
 
 use std::cell::RefCell;
 use std::mem::zeroed;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use tracing::{error, info};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMWINDOWATTRIBUTE,
-    DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CLEARTYPE_QUALITY, CreateFontW, CreateSolidBrush, DT_END_ELLIPSIS, DT_NOPREFIX,
-    DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FW_NORMAL, FillRect, GetDC,
-    GetTextExtentPoint32W, HDC, HFONT, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
-    TRANSPARENT,
+    BeginPaint, DT_LEFT, EndPaint, GetDC, GetTextExtentPoint32W, HDC, ReleaseDC,
 };
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
-    GetMessageW, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, MSG, PM_NOREMOVE,
-    PeekMessageW, PostMessageW, PostThreadMessageW, RegisterClassW, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SetTimer, SetWindowPos, WM_APP, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_HOTKEY, WM_LBUTTONDOWN,
-    WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetMessageW,
+    HWND_TOPMOST, MA_NOACTIVATE, MSG, PostMessageW, PostThreadMessageW, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SetTimer, SetWindowPos, WM_APP, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_HOTKEY,
+    WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WS_EX_TOPMOST,
 };
 
 use super::keyboard::{NOBODYS_KEY, held_modifiers, keys_down};
-use super::{color_ref, to_pixels, wide};
+use super::panel::{self, BACKGROUND, Font, TEXT};
+use super::{color_ref, to_pixels};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2};
 use crate::guide::{Entry, Page, arrange};
@@ -54,13 +46,10 @@ const CLOSE: u32 = WM_APP + 2;
 const LOOK_EVERY: u32 = 15;
 const ESCAPE: i32 = 1;
 
-const FONT: &str = "Segoe UI";
 /// In px, on a screen with the usual scale.
 const FONT_SIZE: f64 = 14.0;
 /// How many pixels per inch such a screen has, as far as Windows is concerned.
 const USUAL_DPI: f64 = 96.0;
-const BACKGROUND: Color = Color([0x14, 0x15, 0x1f]);
-const TEXT: Color = Color([0xc0, 0xca, 0xf5]);
 
 /// What to show, and where.
 pub struct Contents {
@@ -82,23 +71,10 @@ pub struct Guide {
 impl Guide {
     pub fn new() -> Result<Self> {
         let (contents, new_contents) = channel();
-        let (ready, is_ready) = channel();
-        let work = move || {
-            // SAFETY: looking for a message has Windows create a queue, so that nothing that
-            // somebody posts from now on gets lost.
-            unsafe {
-                let mut message: MSG = zeroed();
-                PeekMessageW(&raw mut message, null_mut(), 0, 0, PM_NOREMOVE);
-                let _ = ready.send(register_class().then(|| GetCurrentThreadId()));
-            }
-            Board::default().work(&new_contents);
-        };
-        let thread = thread::Builder::new().name("guide".into());
-        thread.spawn(work).context("cannot show the keys")?;
-        match is_ready.recv().context("cannot show the keys")? {
-            Some(thread) => Ok(Self { thread, contents }),
-            None => bail!("Windows does not know this kind of window"),
-        }
+        let work = move || Board::default().work(&new_contents);
+        let thread = panel::start("guide", CLASS, Some(procedure), work);
+        let thread = thread.context("cannot show the keys")?;
+        Ok(Self { thread, contents })
     }
 
     /// Opens the page, or closes it if it is open.
@@ -108,56 +84,6 @@ impl Guide {
         if !is_there || unsafe { PostThreadMessageW(self.thread, TOGGLE, 0, 0) } == 0 {
             error!("nobody shows the keys any more");
         }
-    }
-}
-
-fn register_class() -> bool {
-    let name = wide(CLASS);
-    // SAFETY: the class is complete, and its name ends with a zero. The callback lives as long as
-    // the program.
-    unsafe {
-        let mut class: WNDCLASSW = zeroed();
-        class.lpfnWndProc = Some(procedure);
-        class.hInstance = GetModuleHandleW(null());
-        class.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
-        class.lpszClassName = name.as_ptr();
-        RegisterClassW(&raw const class) != 0
-    }
-}
-
-/// A font that goes away with this.
-struct Font(HFONT);
-
-impl Font {
-    fn new(scale: f64) -> Self {
-        let (name, height) = (wide(FONT), -(FONT_SIZE * scale).round() as i32);
-        let (weight, quality) = (FW_NORMAL as i32, CLEARTYPE_QUALITY.into());
-        // SAFETY: the name ends with a zero. If there is no such font, Windows takes another.
-        Self(unsafe {
-            CreateFontW(
-                height,
-                0,
-                0,
-                0,
-                weight,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                quality,
-                0,
-                name.as_ptr(),
-            )
-        })
-    }
-}
-
-impl Drop for Font {
-    fn drop(&mut self) {
-        // SAFETY: this is ours, and nothing draws with it any more.
-        unsafe { DeleteObject(self.0) };
     }
 }
 
@@ -208,21 +134,21 @@ impl Board {
 
     fn open(&mut self, contents: Contents) {
         let area = contents.area;
-        let window = new_window(area.center());
+        let window = panel::new_window(CLASS, WS_EX_TOPMOST, area.center());
         if window.is_null() {
             return error!("Windows does not open a window for the keys");
         }
         // SAFETY: this only asks for a number.
         let scale = f64::from(unsafe { GetDpiForWindow(window) }) / USUAL_DPI;
-        let font = Font::new(scale);
+        let font = Font::new(FONT_SIZE * scale);
         let page = measure(window, &font, |width_of| {
             arrange(&contents.entries, area.size(), scale, width_of)
         });
         let place = Rect::from_min_size(area.center() - page.size * 0.5, page.size);
         let accent = contents.accent;
         SHOWN.set(Some(Sheet { page, font, accent }));
-        set(window, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND as u32);
-        set(window, DWMWA_BORDER_COLOR, color_ref(accent));
+        panel::set(window, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND as u32);
+        panel::set(window, DWMWA_BORDER_COLOR, color_ref(accent));
         let [x, y, w, h] = to_pixels(place);
         // SAFETY: this is a window of this thread. The timer goes away with it.
         unsafe {
@@ -272,54 +198,13 @@ fn is_meant(pressed: &[Key], held: Modifiers, own: &[(Modifiers, Key)]) -> bool 
     pressed.iter().any(|key| counts(*key))
 }
 
-/// An empty window that nobody can see yet, on the screen at `point`.
-fn new_window(point: Vec2) -> HWND {
-    let (class, title) = (wide(CLASS), wide("aura-win"));
-    let kind = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    let [x, y, w, h] = to_pixels(Rect::new(point.x, point.y, 1.0, 1.0));
-    let nobody = null_mut();
-    // SAFETY: both texts end with a zero, and this program has registered the class.
-    unsafe {
-        let program = GetModuleHandleW(null());
-        let (class, title) = (class.as_ptr(), title.as_ptr());
-        CreateWindowExW(
-            kind,
-            class,
-            title,
-            WS_POPUP,
-            x,
-            y,
-            w,
-            h,
-            nobody,
-            null_mut(),
-            program,
-            null(),
-        )
-    }
-}
-
-fn set(window: HWND, attribute: DWMWINDOWATTRIBUTE, value: u32) {
-    // SAFETY: Windows reads as many bytes as the value has. Older versions do not know these.
-    unsafe {
-        let size = size_of::<u32>() as u32;
-        DwmSetWindowAttribute(window, attribute as u32, (&raw const value).cast(), size);
-    }
-}
-
 /// Calls something with a function that says how wide a text is in this font.
 fn measure<T>(window: HWND, font: &Font, then: impl FnOnce(&dyn Fn(&str) -> f64) -> T) -> T {
-    // SAFETY: the device context is given back below, and the font outlives that.
-    let (dc, before) = unsafe {
-        let dc = GetDC(window);
-        (dc, SelectObject(dc, font.0))
-    };
-    let result = then(&|text| width_of(dc, text));
+    // SAFETY: the device context is given back below.
+    let dc = unsafe { GetDC(window) };
+    let result = font.using(dc, || then(&|text| width_of(dc, text)));
     // SAFETY: as above.
-    unsafe {
-        SelectObject(dc, before);
-        ReleaseDC(window, dc);
-    }
+    unsafe { ReleaseDC(window, dc) };
     result
 }
 
@@ -338,35 +223,14 @@ fn width_of(dc: HDC, text: &str) -> f64 {
 }
 
 fn draw(dc: HDC, sheet: &Sheet) {
-    let corners = |rect: Rect| {
-        let [left, top, w, h] = to_pixels(rect);
-        RECT {
-            left,
-            top,
-            right: left + w,
-            bottom: top + h,
-        }
-    };
-    let whole = corners(Rect::from_min_size(Vec2::ZERO, sheet.page.size));
-    let how = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
-    // SAFETY: the brush goes away after its only use, and the font is not in use any more at the
-    // end. Windows gets the length of every text.
-    unsafe {
-        let brush = CreateSolidBrush(color_ref(BACKGROUND));
-        FillRect(dc, &raw const whole, brush);
-        DeleteObject(brush);
-        let before = SelectObject(dc, sheet.font.0);
-        SetBkMode(dc, TRANSPARENT as i32);
+    let whole = Rect::from_min_size(Vec2::ZERO, sheet.page.size);
+    panel::fill(dc, whole, BACKGROUND);
+    sheet.font.using(dc, || {
         for text in &sheet.page.texts {
             let color = if text.is_keys { sheet.accent } else { TEXT };
-            SetTextColor(dc, color_ref(color));
-            let (mut place, letters) = (corners(text.place), text.text.encode_utf16());
-            let letters: Vec<u16> = letters.collect();
-            let length = letters.len() as i32;
-            DrawTextW(dc, letters.as_ptr(), length, &raw mut place, how);
+            panel::write(dc, &text.text, text.place, color, DT_LEFT);
         }
-        SelectObject(dc, before);
-    }
+    });
 }
 
 unsafe extern "system" fn procedure(
@@ -399,10 +263,6 @@ unsafe extern "system" fn procedure(
 
 #[cfg(test)]
 mod tests {
-    use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, GetPixel,
-    };
-
     use super::*;
     use crate::config::Config;
     use crate::geom::vec2;
@@ -433,7 +293,7 @@ mod tests {
 
     /// What the page looks like, from the left to the right and from the top to the bottom.
     fn picture(scale: f64, accent: Color) -> (Vec2, Vec<u32>) {
-        let font = Font::new(scale);
+        let font = Font::new(FONT_SIZE * scale);
         let entries = entries(&Config::default());
         let room = vec2(1920.0, 1040.0) * scale;
         let page = measure(null_mut(), &font, |width_of| {
@@ -441,24 +301,7 @@ mod tests {
         });
         let size = page.size;
         let sheet = Sheet { page, font, accent };
-        let [.., w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));
-        // SAFETY: everything is ours, and goes away in the right order.
-        unsafe {
-            let screen = GetDC(null_mut());
-            let (dc, bitmap) = (
-                CreateCompatibleDC(screen),
-                CreateCompatibleBitmap(screen, w, h),
-            );
-            let before = SelectObject(dc, bitmap);
-            draw(dc, &sheet);
-            let all = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
-            let pixels = all.map(|(x, y)| GetPixel(dc, x, y)).collect();
-            SelectObject(dc, before);
-            DeleteObject(bitmap);
-            DeleteDC(dc);
-            ReleaseDC(null_mut(), screen);
-            (size, pixels)
-        }
+        (size, panel::picture(size, |dc| draw(dc, &sheet)))
     }
 
     #[test]

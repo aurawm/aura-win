@@ -26,6 +26,7 @@ impl<O: Os> Manager<O> {
         for id in ids {
             self.apply_to(id);
         }
+        self.show_tab_bars();
         self.mark_focused();
     }
 
@@ -214,9 +215,11 @@ impl<O: Os> Manager<O> {
         let order: Vec<_> = (order.filter(|id| self.is_seen(*id)))
             .filter_map(place)
             .collect();
+        // The tabs are always next to their window.
+        let parts = |id: WindowId| [self.shell.contents(id), self.shell.tab_bar(id)];
         let overlap = |a: WindowId, b: WindowId| {
-            let (a, b) = (self.shell.contents(a), self.shell.contents(b));
-            a.zip(b).is_some_and(|(a, b)| a.overlaps(b))
+            let mut a = parts(a).into_iter().flatten();
+            a.any(|a| parts(b).into_iter().flatten().any(|b| a.overlaps(b)))
         };
         let below = |(index, (id, handle, place)): (usize, &(WindowId, Handle, usize))| {
             let above = order[..index].iter().filter(|(other, _, its_place)| {

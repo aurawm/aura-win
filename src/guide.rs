@@ -45,11 +45,18 @@ const MOUSE: [(&str, &str); 2] = [
     ("drag a title bar", "put a tile somewhere else"),
     ("drag an edge", "resize a tile and what is next to it"),
 ];
+/// Only if there are tabs.
+const TABS: [(&str, &str); 2] = [
+    ("click a tab", "show its window"),
+    ("hold a tile on another", "make it a tab of that window"),
+];
 
 pub fn entries(config: &Config) -> Vec<Entry> {
-    let mouse = MOUSE.map(|(hand, purpose)| Entry {
-        keys: hand.into(),
-        purpose: purpose.into(),
+    let has_tabs = config.layout.tab_height > 0;
+    let mouse = MOUSE.iter().chain(TABS.iter().filter(|_| has_tabs));
+    let mouse = mouse.map(|(hand, purpose)| Entry {
+        keys: (*hand).into(),
+        purpose: (*purpose).into(),
     });
     let mut entries = from_keys(&config.bindings(), config.layout.fullscreen);
     entries.extend(mouse);
@@ -339,5 +346,15 @@ mod tests {
                 assert!(!a.place.overlaps(b.place), "{a:?} and {b:?}");
             }
         }
+    }
+
+    #[test]
+    fn tabs_are_only_mentioned_if_there_are_any() {
+        let has_tabs = |config: &str| {
+            let entries = entries(&Config::parse(config).unwrap());
+            entries.iter().any(|entry| entry.keys == "click a tab")
+        };
+        assert!(has_tabs(""));
+        assert!(!has_tabs("[layout]\ntab-height = 0"));
     }
 }

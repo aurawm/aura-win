@@ -8,6 +8,7 @@ mod mouse;
 mod pointing;
 mod random;
 mod sizes;
+mod tabs;
 
 use std::cell::RefMut;
 
@@ -611,24 +612,6 @@ fn the_screen_can_be_locked_and_switched_off() {
         room.desktop().monitors.clear();
         room.wait(1.0);
     }
-}
-
-#[test]
-fn tabs_take_turns() {
-    let mut room = Room::new();
-    let a = room.open("a");
-    let b = room.open("b");
-    let side = match room.frame(b).x > room.frame(a).x {
-        true => "join left",
-        false => "join right",
-    };
-    room.act(side);
-    assert_eq!(room.frame(b), WHOLE);
-    assert!(!room.is_on_screen(a));
-    room.act("next-tab");
-    assert_eq!(room.frame(a), WHOLE);
-    assert!(!room.is_on_screen(b));
-    assert_eq!(room.desktop().foreground, Some(a));
 }
 
 #[test]

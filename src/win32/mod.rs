@@ -14,10 +14,12 @@ mod keyboard;
 mod listener;
 mod monitors;
 mod mouse;
+mod panel;
 mod pipe;
 mod process;
 mod run;
 mod screens;
+mod tabs;
 
 pub use autostart::{Autostart, Status, command as autostart_command};
 pub use desktop::Win32;

@@ -125,7 +125,7 @@ impl<O: Os> Manager<O> {
                 title: self.os.names(app.handle).title,
                 workspace: (!shell.is_stowed(*id)).then_some(cell.workspace + 1),
                 cell: cell.position(),
-                place: shell.place_in_cell(*id).into(),
+                place: shell.contents_in_cell(*id)?.into(),
                 is_visible: window.is_visible(),
                 is_focused: shell.focused() == Some(*id),
                 is_floating: window.is_floating(),

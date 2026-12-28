@@ -24,9 +24,14 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 - A flood of 5,000 windows: at most 250 ms for an answer, and all windows in place afterwards.
 - After aura-win is killed, all windows go back. One that hangs meanwhile goes back later.
 - Opening and closing 200 windows leaves no additional windows, handles or memory behind.
-- With 30 windows and nothing to do, it used no measurable processor time in 10 s.
+- With 30 windows and nothing to do, it used no measurable processor time in 10 s. Nor did a bar
+  with tabs in 8 s.
 - What `autostart on` has Windows run starts aura-win, and no console shows up.
 - `start`, `stop`, `do`, `state`, reloading, and mistakes in the configuration.
+- The bar with tabs is right above its window and comes right behind it in the order of windows,
+  also when that covers other tiles. A click on a tab shows its window. The bar is gone with its
+  workspace, above a window that has the whole screen, once its window is alone, and after a crash,
+  and leaves nothing behind.
 - The page about the keys shows up in the middle of the screen, takes no room from the tiles, stays
   until it is asked to go or clicked, and leaves nothing behind.
 
@@ -49,6 +54,8 @@ With a desktop that only exists in tests:
 - Monitors that come and go, lost events, windows that refuse to move, to get smaller or to stay,
   windows that are dragged and resized, focus that is stolen or denied, and random mixtures of
   these.
+- Tabs, also for a window that cannot get small, and a tile that becomes a tab by dragging it. Every
+  slot with several windows has one bar, and no bar covers a tile.
 - The focus follows the mouse, and the cursor follows the focus, also together with all of the
   above.
 - A monitor that is off for a moment or for long, a screen that is locked meanwhile, and a smaller
@@ -57,7 +64,8 @@ With a desktop that only exists in tests:
 
 ## Partial or Missing
 
-- No tab bar: windows that share a slot show no sign of the others.
+- A tab gets the new title of its window up to a second later, does not say that a window wants to
+  be looked at, and cannot be dragged. Dragging the window itself takes it out of the slot.
 - Windows of an administrator are left alone, and lie above or below the tiles.
 - Programs cannot ask for all keys, so their user has to give them: with `take-keys` to one window,
   or with a rule to all windows of a program.
@@ -85,6 +93,8 @@ With a desktop that only exists in tests:
   dropped at an edge of the screen.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.
+- Tabs on a real desktop: what they look like there, clicks with a real mouse, and whether the bar
+  keeps up with a window that somebody drags.
 - `take-keys` with a real game or remote desktop. Tests only show that Windows gives the keys back.
 - That any key closes the page about the keys, and that the window with the focus keeps it. Windows
   gives neither to a desktop that nobody sees.

@@ -35,6 +35,8 @@ ends that. It starts the program from where it is now, so do that again if you m
 | alt+1 to alt+0 | go to a workspace |
 | alt+shift+1 to alt+shift+0 | send the window there |
 | alt+return | open a terminal |
+| alt+ctrl+shift+h, j, k, l | make it a tab of the window on that side |
+| alt+n, alt+shift+n | show the next tab, or the previous one |
 | alt+q | close the window |
 | alt+f, alt+shift+f | fullscreen inside the margin, or on the whole screen |
 | alt+shift+space | let the window float |
@@ -47,6 +49,10 @@ ends that. It starts the program from where it is now, so do that again if you m
 With the mouse, drag a tile by its title bar to put it somewhere else: the others make room
 where it would land, and escape puts it back. Drag an edge to resize it together with what is
 next to it.
+
+Several windows can share a slot. Then they have tabs above them, and a click on a tab shows its
+window. To make a tile a tab, use the key or hold it on the middle of another tile for a moment. To
+make a tab a tile again, move it with a key or drag its window away.
 
 A window gets the focus as soon as you point at it, and the cursor goes along when a key takes you
 to another one. `focus-follows-mouse = false` and `cursor-follows-focus = false` turn that off.

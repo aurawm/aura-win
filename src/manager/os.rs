@@ -6,6 +6,7 @@
 
 use anyhow::Result;
 
+use super::tabs::TabBar;
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::rules::Names;
@@ -88,9 +89,9 @@ pub trait Os {
     /// Whether this is a taskbar.
     fn is_bar(&self, window: Handle) -> bool;
     fn cursor(&self) -> Option<Vec2>;
-    /// The window that the mouse points at, whoever it belongs to. Nothing if that is not meant
-    /// to change anything: somebody holds a button or has a menu open, or a dialog has to be
-    /// answered first.
+    /// The window that the mouse points at, whoever it belongs to. For a bar with tabs, that is
+    /// the one below it. Nothing if that is not meant to change anything: somebody holds a button
+    /// or has a menu open, or a dialog has to be answered first.
     fn pointed_at(&self) -> Option<Handle>;
 
     /// Notes down where a window is, so that it can go back there whatever happens. Says
@@ -106,6 +107,9 @@ pub trait Os {
     fn give_focus(&mut self, window: Option<Handle>);
     /// Nothing for the usual one.
     fn set_border(&mut self, window: Handle, color: Option<Color>);
+    /// The bars above windows that share a slot. These are all there are to be. It costs next to
+    /// nothing to say the same again.
+    fn show_tab_bars(&mut self, bars: Vec<TabBar>);
     fn close(&mut self, window: Handle);
     fn move_cursor(&mut self, to: Vec2);
     fn run(&mut self, command: &str);

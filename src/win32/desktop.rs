@@ -3,8 +3,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::{size_of, zeroed};
+use std::sync::mpsc::Sender;
 
 use anyhow::Result;
+use tracing::error;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
@@ -30,10 +32,12 @@ use windows_sys::core::BOOL;
 
 use super::hands::Hands;
 use super::monitors::Monitors;
+use super::run::Message;
+use super::tabs::{self, TabBars};
 use super::{color_ref, home, narrow, process, screens, to_pixels, to_rect};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Handle, Look, Monitor, Os};
+use crate::manager::{Handle, Look, Monitor, Os, TabBar};
 use crate::rules::Names;
 
 /// Longer titles are cut off. Nobody writes a rule for them.
@@ -52,6 +56,8 @@ pub struct Win32 {
     monitors: Monitors,
     /// Finding out which program a window belongs to takes longer than all the rest.
     programs: RefCell<HashMap<(Handle, u32), String>>,
+    /// Nobody draws them if there is nobody to hear of the clicks.
+    tab_bars: Option<TabBars>,
 }
 
 impl Win32 {
@@ -60,6 +66,18 @@ impl Win32 {
             hands: Hands::new(),
             monitors: Monitors::default(),
             programs: RefCell::new(HashMap::new()),
+            tab_bars: None,
+        }
+    }
+
+    /// With tabs, for a manager that hears when somebody clicks one.
+    pub(super) fn with_tabs(clicks: Sender<Message>) -> Self {
+        let tab_bars = TabBars::new(clicks)
+            .inspect_err(|err| error!("nobody can show tabs: {err:#}"))
+            .ok();
+        Self {
+            tab_bars,
+            ..Self::new()
         }
     }
 }
@@ -108,6 +126,12 @@ fn owner_of(hwnd: HWND) -> (u32, u32) {
     // SAFETY: Windows checks the handle and writes to a number that is ours.
     let thread = unsafe { GetWindowThreadProcessId(hwnd, &raw mut process) };
     (thread, process)
+}
+
+/// Whether a window belongs to this program.
+fn is_own(hwnd: HWND) -> bool {
+    // SAFETY: this only asks for a number.
+    owner_of(hwnd).1 == unsafe { GetCurrentProcessId() }
 }
 
 /// Asks the compositor, which knows without asking the program.
@@ -233,11 +257,9 @@ fn program_of(process: u32) -> String {
 
 impl Os for Win32 {
     fn windows(&self) -> Vec<Handle> {
-        // SAFETY: this only asks for a number.
-        let own = unsafe { GetCurrentProcessId() };
         let all = shown_windows().into_iter();
-        // Those of aura-win itself are messages.
-        let others = all.filter(|hwnd| owner_of(*hwnd).1 != own);
+        // Those of aura-win itself are messages and tabs.
+        let others = all.filter(|hwnd| !is_own(*hwnd));
         others.map(Handle::from).collect()
     }
 
@@ -295,10 +317,15 @@ impl Os for Win32 {
         let at = cursor()?;
         // SAFETY: this only takes numbers and asks for handles, and Windows does not ask other
         // programs for that.
-        unsafe {
+        let (hwnd, is_enabled) = unsafe {
             let hwnd = GetAncestor(WindowFromPoint(at), GA_ROOT);
-            (!hwnd.is_null() && IsWindowEnabled(hwnd) != 0).then(|| hwnd.into())
+            (hwnd, IsWindowEnabled(hwnd) != 0)
+        };
+        if is_own(hwnd) {
+            let is_bar = class_of(hwnd) == tabs::CLASS;
+            return is_bar.then(|| tabs::window_below(hwnd)).flatten();
         }
+        (!hwnd.is_null() && is_enabled).then(|| hwnd.into())
     }
 
     fn claim(&mut self, window: Handle, look: &Look) -> bool {
@@ -331,6 +358,12 @@ impl Os for Win32 {
 
     fn set_border(&mut self, window: Handle, color: Option<Color>) {
         home::set_border(window, color.map(color_ref));
+    }
+
+    fn show_tab_bars(&mut self, bars: Vec<TabBar>) {
+        if let Some(tab_bars) = &mut self.tab_bars {
+            tab_bars.show(bars);
+        }
     }
 
     fn close(&mut self, window: Handle) {
