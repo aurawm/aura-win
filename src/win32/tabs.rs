@@ -407,6 +407,17 @@ mod tests {
     }
 
     #[test]
+    fn windows_without_a_title_have_a_tab_as_well() {
+        let size = vec2(600.0, 26.0);
+        let mut bar = bar(size, &ALL);
+        for tab in &mut bar.tabs {
+            tab.title.clear();
+        }
+        let pixels = panel::picture(size, |dc| draw(dc, &bar));
+        assert_eq!(pixels[5 * 600 + 10], color_ref(MARK));
+    }
+
+    #[test]
     fn it_can_draw_bars_that_are_far_too_small() {
         for size in [vec2(1.0, 1.0), vec2(30.0, 26.0), vec2(5.0, 200.0)] {
             let bar = bar(size, &[TabLook::Shown; 9]);

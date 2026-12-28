@@ -179,6 +179,10 @@ pub fn fill(dc: HDC, place: Rect, color: Color) {
 pub fn write(dc: HDC, text: &str, place: Rect, color: Color, how: DRAW_TEXT_FORMAT) {
     let how = how | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
     let letters: Vec<u16> = text.encode_utf16().collect();
+    // Windows reads from a text that has no letters, and that ends the whole program.
+    if letters.is_empty() {
+        return;
+    }
     let (mut place, length) = (corners(place), letters.len() as i32);
     // SAFETY: Windows gets the length of the text, and does not change it.
     unsafe {
