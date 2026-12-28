@@ -1,0 +1,577 @@
+//! The configuration file.
+//!
+//! `resources/config.toml` documents every option and is the only place the default key
+//! bindings are written down. All other defaults live next to the fields they belong to; a
+//! test keeps the file and the code in agreement.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use anyhow::{Context, Error, Result, bail};
+use serde::{Deserialize, Deserializer, de};
+
+use crate::keys::{self, Key, Modifiers};
+use crate::layout::Side;
+use crate::rules::{self, Rule};
+use crate::shell::Settings;
+
+pub const DEFAULT_CONFIG: &str = include_str!("../resources/config.toml");
+
+pub const WORKSPACES: usize = 10;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Config {
+    pub modifier: Modifier,
+    pub terminal: String,
+    pub cursor_follows_focus: bool,
+    #[serde(deserialize_with = "color_or_nothing")]
+    pub border_focused: Option<Color>,
+    pub layout: Layout,
+    #[serde(deserialize_with = "rules::deserialize")]
+    pub rule: Vec<Rule>,
+    pub binds: Binds,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            modifier: Modifier::Alt,
+            terminal: "wt".into(),
+            cursor_follows_focus: false,
+            border_focused: Some(Color([0x7d, 0xcf, 0xff])),
+            layout: Layout::default(),
+            rule: Vec::new(),
+            binds: Binds::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Layout {
+    pub gap: u16,
+    pub margin: u16,
+    pub fullscreen: FullscreenKind,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            gap: 10,
+            margin: 10,
+            fullscreen: FullscreenKind::Pseudo,
+        }
+    }
+}
+
+/// What fullscreen means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FullscreenKind {
+    /// A window is as large as if it was the only tile. The margin and the taskbar stay.
+    Pseudo,
+    /// A window has the whole screen to itself.
+    Real,
+}
+
+/// Red, green and blue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Color(pub [u8; 3]);
+
+impl FromStr for Color {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let digits = s.strip_prefix('#').unwrap_or(s);
+        let is_hex = digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+        match u32::from_str_radix(digits, 16) {
+            Ok(value) if is_hex => {
+                let [_, r, g, b] = value.to_be_bytes();
+                Ok(Self([r, g, b]))
+            }
+            _ => bail!("\"{s}\" is not a colour like \"#7dcfff\""),
+        }
+    }
+}
+
+fn color_or_nothing<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Color>, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    let color = (!text.is_empty()).then(|| text.parse());
+    color.transpose().map_err(de::Error::custom)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Modifier {
+    Super,
+    Alt,
+    Ctrl,
+    Shift,
+}
+
+impl FromStr for Modifier {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        Ok(match s {
+            "super" => Self::Super,
+            "alt" => Self::Alt,
+            "ctrl" => Self::Ctrl,
+            "shift" => Self::Shift,
+            _ => bail!("\"{s}\" is not one of super, alt, ctrl, shift"),
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for Modifier {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Terminal,
+    Spawn(String),
+    Close,
+    ToggleFloating,
+    /// As configured, unless it says which kind.
+    ToggleFullscreen(Option<FullscreenKind>),
+    ToggleSplit,
+    NextTab,
+    PreviousTab,
+    Focus(Side),
+    Move(Side),
+    Join(Side),
+    Resize(Side),
+    /// Workspaces are counted from zero internally.
+    Workspace(usize),
+    /// The next one that is in use, or the previous one.
+    WorkspaceBeside {
+        back: bool,
+    },
+    /// The one that was used before this one.
+    LastWorkspace,
+    SendTo(usize),
+    /// Brings the windows of the scratchpad, or puts them away.
+    Scratchpad,
+    /// Sends the focused window there.
+    Stow,
+    /// Shows the next cell of the workspace on that side.
+    Look(Side),
+    /// By the number that programs hear.
+    ShowWindow(u32),
+    Reload,
+    Quit,
+    None,
+}
+
+impl Action {
+    /// Whether it goes on for as long as somebody holds the key.
+    pub fn repeats(&self) -> bool {
+        matches!(self, Self::Resize(_) | Self::Move(_) | Self::Focus(_))
+    }
+}
+
+fn side(name: &str, argument: Option<&str>) -> Result<Side> {
+    Ok(match argument {
+        Some("left") => Side::Left,
+        Some("right") => Side::Right,
+        Some("up") => Side::Top,
+        Some("down") => Side::Bottom,
+        _ => bail!("\"{name}\" needs a side: left, right, up or down"),
+    })
+}
+
+fn workspace(name: &str, argument: Option<&str>) -> Result<usize> {
+    match argument.and_then(|a| a.parse::<usize>().ok()) {
+        Some(number @ 1..=WORKSPACES) => Ok(number - 1),
+        _ => bail!("\"{name}\" needs a workspace number from 1 to {WORKSPACES}"),
+    }
+}
+
+fn fullscreen(name: &str, argument: Option<&str>) -> Result<Option<FullscreenKind>> {
+    Ok(match argument {
+        None => None,
+        Some("pseudo") => Some(FullscreenKind::Pseudo),
+        Some("real") => Some(FullscreenKind::Real),
+        Some(other) => bail!("\"{name}\" is either pseudo or real, not \"{other}\""),
+    })
+}
+
+impl FromStr for Action {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let (name, argument) = match s.trim().split_once(char::is_whitespace) {
+            Some((name, argument)) => (name, Some(argument.trim())),
+            None => (s.trim(), None),
+        };
+        let action = match (name, argument) {
+            ("spawn", Some(command)) => return Ok(Self::Spawn(command.to_owned())),
+            ("spawn", None) => bail!("\"spawn\" needs a command"),
+            ("focus", _) => return Ok(Self::Focus(side(name, argument)?)),
+            ("move", _) => return Ok(Self::Move(side(name, argument)?)),
+            ("join", _) => return Ok(Self::Join(side(name, argument)?)),
+            ("resize", _) => return Ok(Self::Resize(side(name, argument)?)),
+            ("look", _) => return Ok(Self::Look(side(name, argument)?)),
+            ("workspace", Some("next")) => return Ok(Self::WorkspaceBeside { back: false }),
+            ("workspace", Some("previous")) => return Ok(Self::WorkspaceBeside { back: true }),
+            ("workspace", Some("last")) => return Ok(Self::LastWorkspace),
+            ("workspace", _) => {
+                let index = workspace(name, argument);
+                let index = index.context("next, previous and last work as well")?;
+                return Ok(Self::Workspace(index));
+            }
+            ("send-to", Some("scratchpad")) => return Ok(Self::Stow),
+            ("send-to", _) => return Ok(Self::SendTo(workspace(name, argument)?)),
+            ("toggle-fullscreen", _) => {
+                return Ok(Self::ToggleFullscreen(fullscreen(name, argument)?));
+            }
+            ("show-window", _) => match argument.and_then(|a| a.parse().ok()) {
+                Some(number) => return Ok(Self::ShowWindow(number)),
+                None => bail!("\"show-window\" needs the number of a window"),
+            },
+            ("terminal", _) => Self::Terminal,
+            ("close", _) => Self::Close,
+            ("toggle-floating", _) => Self::ToggleFloating,
+            ("toggle-split", _) => Self::ToggleSplit,
+            ("next-tab", _) => Self::NextTab,
+            ("previous-tab", _) => Self::PreviousTab,
+            ("scratchpad", _) => Self::Scratchpad,
+            ("reload", _) => Self::Reload,
+            ("quit", _) => Self::Quit,
+            ("none", _) => Self::None,
+            _ => bail!("\"{name}\" is not an action"),
+        };
+        match argument {
+            Some(argument) => bail!("\"{name}\" takes no argument, but got \"{argument}\""),
+            None => Ok(action),
+        }
+    }
+}
+
+/// A key combination. `main` is the configured modifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Keys {
+    main: bool,
+    held: Modifiers,
+    key: Key,
+}
+
+impl FromStr for Keys {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let (modifiers, name) = match s.rsplit_once('+') {
+            Some((modifiers, name)) => (modifiers.split('+').collect(), name.trim()),
+            None => (Vec::new(), s.trim()),
+        };
+        let (mut main, mut held) = (false, Modifiers::default());
+        for modifier in modifiers {
+            match modifier.trim().to_ascii_lowercase().as_str() {
+                "mod" => main = true,
+                "super" => held.logo = true,
+                "ctrl" => held.ctrl = true,
+                "alt" => held.alt = true,
+                "shift" => held.shift = true,
+                other => bail!("\"{other}\" is not one of mod, super, ctrl, alt, shift"),
+            }
+        }
+        let key = keys::from_name(name).with_context(|| format!("\"{name}\" is not a key name"))?;
+        Ok(Self { main, held, key })
+    }
+}
+
+impl Keys {
+    fn with(self, main: Modifier) -> Modifiers {
+        let mut held = self.held;
+        if self.main {
+            match main {
+                Modifier::Super => held.logo = true,
+                Modifier::Alt => held.alt = true,
+                Modifier::Ctrl => held.ctrl = true,
+                Modifier::Shift => held.shift = true,
+            }
+        }
+        held
+    }
+}
+
+/// What happens when a key is pressed while exactly these modifiers are held.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Binding {
+    pub held: Modifiers,
+    pub key: Key,
+    pub action: Action,
+}
+
+impl fmt::Display for Binding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (is_held, name) in [
+            (self.held.logo, "super"),
+            (self.held.ctrl, "ctrl"),
+            (self.held.alt, "alt"),
+            (self.held.shift, "shift"),
+        ] {
+            if is_held {
+                write!(f, "{name}+")?;
+            }
+        }
+        f.write_str(&keys::name_of(self.key))
+    }
+}
+
+/// Key bindings: the defaults with the user's own on top.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Binds(BTreeMap<Keys, Action>);
+
+impl Binds {
+    /// Everything that a key does. If two of them are the same key after all, such as "mod+x"
+    /// and "alt+x", only one counts: the one that does not say "mod", which comes first.
+    pub fn all(&self, modifier: Modifier) -> Vec<Binding> {
+        let mut all: Vec<Binding> = Vec::new();
+        for (keys, action) in &self.0 {
+            let (held, key) = (keys.with(modifier), keys.key);
+            if !all
+                .iter()
+                .any(|other| (other.held, other.key) == (held, key))
+            {
+                let action = action.clone();
+                all.push(Binding { held, key, action });
+            }
+        }
+        all.retain(|binding| binding.action != Action::None);
+        all
+    }
+
+    fn parse(table: &BTreeMap<String, String>) -> Result<BTreeMap<Keys, Action>> {
+        let parse = |(keys, action): (&String, &String)| {
+            let context = || format!("in the binding \"{keys}\"");
+            let action = action.parse().with_context(context)?;
+            Ok((keys.parse().with_context(context)?, action))
+        };
+        table.iter().map(parse).collect()
+    }
+}
+
+impl Default for Binds {
+    fn default() -> Self {
+        #[derive(Deserialize)]
+        struct OnlyBinds {
+            binds: BTreeMap<String, String>,
+        }
+        let file: OnlyBinds = toml::from_str(DEFAULT_CONFIG).expect("built-in config is valid");
+        Self(Self::parse(&file.binds).expect("built-in bindings are valid"))
+    }
+}
+
+impl<'de> Deserialize<'de> for Binds {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let table = BTreeMap::deserialize(deserializer)?;
+        let own = Self::parse(&table).map_err(|err| de::Error::custom(format!("{err:#}")))?;
+        let defaults = Self::default().0.into_iter();
+        Ok(Self(defaults.chain(own).collect()))
+    }
+}
+
+impl Config {
+    /// Reads the file at `path`, or the defaults if there is none.
+    pub fn load(path: &Path) -> Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                Self::parse(&text).with_context(|| format!("cannot use {}", path.display()))
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(err) => Err(err).with_context(|| format!("cannot read {}", path.display())),
+        }
+    }
+
+    pub fn parse(text: &str) -> Result<Self> {
+        // Some editors for Windows start a file with an invisible mark.
+        Ok(toml::from_str(text.trim_start_matches('\u{feff}'))?)
+    }
+
+    pub fn default_path() -> PathBuf {
+        let home = std::env::home_dir().unwrap_or_default();
+        home.join(".config").join("aura-win").join("config.toml")
+    }
+
+    pub fn bindings(&self) -> Vec<Binding> {
+        self.binds.all(self.modifier)
+    }
+
+    /// Windows draws borders itself, and nobody draws tabs yet, so neither takes up room.
+    pub fn settings(&self) -> Settings {
+        Settings {
+            gap: self.layout.gap.into(),
+            margin: self.layout.margin.into(),
+            border: 0.0,
+            tab_height: 0.0,
+            ..Settings::default()
+        }
+    }
+}
+
+/// Says what is wrong with a configuration in few words, for somebody who has to put it
+/// right. The first line is a title.
+pub fn explain(err: &Error, path: &Path) -> String {
+    let file = path.file_name().unwrap_or(path.as_os_str()).display();
+    let Some(err) = err.downcast_ref::<toml::de::Error>() else {
+        return format!("There is a mistake in {file}\n{}", err.root_cause());
+    };
+    // It only gives away the line together with a picture of that.
+    let whole = err.to_string();
+    let place = (whole.lines().next())
+        .and_then(|line| line.strip_prefix("TOML parse error"))
+        .unwrap_or_default();
+    format!("There is a mistake in {file}{place}\n{}", err.message())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALT: Modifiers = Modifiers {
+        ctrl: false,
+        alt: true,
+        shift: false,
+        logo: false,
+    };
+
+    fn action(config: &Config, held: Modifiers, key: &str) -> Option<Action> {
+        let key = keys::from_name(key).unwrap();
+        let all = config.bindings();
+        let found = all.into_iter().find(|b| (b.held, b.key) == (held, key));
+        found.map(|binding| binding.action)
+    }
+
+    #[test]
+    fn the_documented_defaults_are_the_real_defaults() {
+        assert_eq!(Config::parse(DEFAULT_CONFIG).unwrap(), Config::default());
+        assert_eq!(Config::parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn the_example_in_the_documentation_works() {
+        let lines = DEFAULT_CONFIG.lines().skip_while(|l| *l != "# [[rule]]");
+        let lines = lines.map_while(|line| line.strip_prefix("# "));
+        let text = lines.collect::<Vec<_>>().join("\n");
+        assert_eq!(Config::parse(&text).unwrap().rule.len(), 1);
+    }
+
+    #[test]
+    fn a_partial_file_only_changes_what_it_mentions() {
+        let config = Config::parse(
+            r##"
+            border-focused = ""
+            [layout]
+            gap = 4
+            [binds]
+            "mod+q" = "none"
+            "Mod+Shift+Return" = "spawn wt -d C:\\src 'a b'"
+            "##,
+        )
+        .unwrap();
+        assert_eq!(config.border_focused, None);
+        assert_eq!((config.layout.gap, config.layout.margin), (4, 10));
+        assert_eq!(action(&config, ALT, "q"), None);
+        let both = Modifiers { shift: true, ..ALT };
+        let spawn = Action::Spawn("wt -d C:\\src 'a b'".into());
+        assert_eq!(action(&config, both, "return"), Some(spawn));
+        let full = Action::ToggleFullscreen(None);
+        assert_eq!(action(&config, ALT, "f"), Some(full));
+    }
+
+    #[test]
+    fn the_main_modifier_can_be_another_one() {
+        let config = Config::parse("modifier = \"super\"").unwrap();
+        let logo = Modifiers {
+            logo: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(action(&config, ALT, "3"), None);
+        assert_eq!(action(&config, logo, "3"), Some(Action::Workspace(2)));
+    }
+
+    #[test]
+    fn the_same_key_only_does_one_thing() {
+        let own = "[binds]\n\"alt+h\" = \"close\"\n\"alt+j\" = \"none\"";
+        let config = Config::parse(own).unwrap();
+        assert_eq!(action(&config, ALT, "h"), Some(Action::Close));
+        assert_eq!(action(&config, ALT, "j"), None);
+    }
+
+    /// The switcher of Windows and the system menu of a window are not ours to take.
+    #[test]
+    fn no_default_takes_a_key_that_everybody_uses() {
+        let config = Config::default();
+        for key in ["tab", "space", "f4", "escape"] {
+            assert_eq!(action(&config, ALT, key), None, "alt+{key}");
+        }
+    }
+
+    #[test]
+    fn combinations_are_called_what_the_configuration_calls_them() {
+        let all = Config::default().bindings();
+        let of = |action| all.iter().find(|b| b.action == action).unwrap().to_string();
+        assert_eq!(of(Action::Stow), "alt+shift+s");
+        assert_eq!(of(Action::Join(Side::Left)), "ctrl+alt+shift+h");
+    }
+
+    #[test]
+    fn a_mistake_is_explained_together_with_its_place() {
+        let explain = |text| {
+            let err = Config::parse(text)
+                .with_context(|| "cannot use it")
+                .unwrap_err();
+            explain(&err, Path::new("C:/Users/somebody/config.toml"))
+        };
+        let typo = explain("[layout]\n\ngapp = 3");
+        let (title, rest) = typo.split_once('\n').unwrap();
+        assert_eq!(
+            title,
+            "There is a mistake in config.toml at line 3, column 1"
+        );
+        assert!(rest.starts_with("unknown field `gapp`"), "{rest}");
+        let key = explain("[binds]\n\"mod+nonsense\" = \"close\"");
+        assert!(key.contains("nonsense"), "{key}");
+    }
+
+    #[test]
+    fn mistakes_are_reported_and_not_ignored() {
+        let rule = |text: &str| format!("[[rule]]\napp-id = \"a\"\n{text}");
+        let bind = |text: &str| format!("[binds]\n\"mod+x\" = \"{text}\"");
+        for (text, expected) in [
+            ("modifier = \"hyper\"".to_owned(), "hyper"),
+            ("border-focused = \"blue\"".into(), "not a colour"),
+            ("border-focused = \"#+12345\"".into(), "not a colour"),
+            ("[layout]\nfullscreen = \"fake\"".into(), "pseudo"),
+            ("[layout]\ngap = -1".into(), "-1"),
+            ("[[rule]]\nworkspace = 2".into(), "needs an app-id, a class"),
+            (rule("workspace = 0"), "no workspace 0"),
+            (rule("workspce = 2"), "workspce"),
+            (rule("size = [800, 600]"), "rule 1 needs floating"),
+            (rule("floating = true\nposition = [2, 0]"), "from 0 to 1"),
+            ("[binds]\n\"mod+nokey\" = \"close\"".into(), "nokey"),
+            (bind("explode"), "explode"),
+            (bind("workspace 12"), "from 1 to 10"),
+            (bind("focus sideways"), "needs a side"),
+            (bind("close all"), "takes no argument"),
+            (bind("spawn"), "needs a command"),
+            (bind("toggle-fullscreen half"), "either pseudo or real"),
+        ] {
+            let error = Config::parse(&text).unwrap_err().to_string();
+            assert!(error.contains(expected), "{text:?} gave: {error}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_starts_with_a_mark_is_read() {
+        let config = Config::parse("\u{feff}terminal = \"cmd\"").unwrap();
+        assert_eq!(config.terminal, "cmd");
+    }
+}

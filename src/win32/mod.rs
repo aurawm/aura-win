@@ -1,0 +1,75 @@
+//! Windows itself: the only place with system calls.
+//!
+//! None of what the manager calls may wait for another program, because that may hang. So
+//! windows are only moved with calls that put a request into the queue of their program,
+//! and whatever cannot be done that way happens on a thread of its own.
+
+mod desktop;
+mod hands;
+mod home;
+mod keyboard;
+mod listener;
+mod monitors;
+mod pipe;
+mod process;
+mod run;
+
+pub use desktop::Win32;
+pub use pipe::ask;
+pub use process::{start, watch_over};
+pub use run::{Options, run};
+
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
+
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
+
+use crate::geom::Rect;
+use crate::manager::Handle;
+
+/// Has Windows speak in real pixels. Without this, coordinates on monitors with different
+/// scales would not fit together.
+pub fn use_real_pixels() {
+    // SAFETY: this only changes a setting of our own process.
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// Text as Windows wants it.
+fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
+    text.as_ref().encode_wide().chain([0]).collect()
+}
+
+/// Text from a buffer that Windows has written to, up to the end or the first zero.
+fn narrow(buffer: &[u16]) -> String {
+    let end = buffer.iter().position(|unit| *unit == 0);
+    String::from_utf16_lossy(&buffer[..end.unwrap_or(buffer.len())])
+}
+
+impl Handle {
+    fn hwnd(self) -> HWND {
+        self.0 as HWND
+    }
+}
+
+impl From<HWND> for Handle {
+    fn from(hwnd: HWND) -> Self {
+        Self(hwnd as isize)
+    }
+}
+
+fn to_rect(rect: RECT) -> Rect {
+    Rect::new(
+        rect.left.into(),
+        rect.top.into(),
+        (rect.right - rect.left).into(),
+        (rect.bottom - rect.top).into(),
+    )
+}
+
+/// Left, top, width and height in whole pixels.
+fn to_pixels(rect: Rect) -> [i32; 4] {
+    [rect.x, rect.y, rect.w, rect.h].map(|value| value.round() as i32)
+}

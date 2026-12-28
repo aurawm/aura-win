@@ -1,0 +1,272 @@
+//! Getting a window to where it belongs, without ever waiting for it or insisting forever.
+//!
+//! A request to move only ends up in the queue of a program. That may be busy, may have
+//! its own idea of a size, or may move the window again. So somebody has to look what
+//! became of it, ask again, and know when to leave it at that.
+
+use super::os::is_same;
+use crate::geom::Rect;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Goal {
+    /// What one is to see of the window.
+    At(Rect),
+    /// Anywhere that nobody can see.
+    Parked,
+}
+
+/// What to do about a window now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Nothing,
+    Send,
+    /// It was there, and has gone somewhere else by itself.
+    Strayed,
+    /// It does not do as it is told.
+    Refused,
+}
+
+/// How long to wait before looking whether a request has come true, in seconds. This
+/// doubles each time.
+const PATIENCE: f64 = 0.08;
+const TRIES: u32 = 6;
+/// The tries that may be used to find out what is wrong.
+const TESTS: [u32; 2] = [3, 5];
+/// How long to wait before looking at a program that hangs again. The last request is
+/// still in its queue, and more of them would not help.
+const WHILE_HUNG: f64 = 1.0;
+/// How long to leave a window alone that does not do as it is told, in seconds.
+const TRUCE: f64 = 5.0;
+/// How often a window may stray within how many seconds before it gets its will.
+const STRAYS: u32 = 5;
+const STRAY_TIME: f64 = 10.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum State {
+    Due,
+    Sent { tries: u32, again_at: f64 },
+    Done,
+    Refused { at: Rect, since: f64 },
+}
+
+#[derive(Debug, Clone)]
+pub struct Errand {
+    goal: Goal,
+    state: State,
+    /// How often it has strayed, and since when that has been counted.
+    strays: (u32, f64),
+    /// Where the window was when it was asked first.
+    from: Rect,
+}
+
+impl Errand {
+    pub fn new(goal: Goal) -> Self {
+        Self {
+            goal,
+            state: State::Due,
+            strays: (0, f64::NEG_INFINITY),
+            from: Rect::default(),
+        }
+    }
+
+    pub fn goal(&self) -> Goal {
+        self.goal
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.state == State::Done
+    }
+
+    /// Goes on with a window that somebody has just looked at and that was at `at`.
+    pub fn step(&mut self, is_there: bool, at: Rect, now: f64, is_hung: bool) -> Step {
+        match self.state {
+            State::Due => self.send_first(at, now),
+            State::Done if is_there => Step::Nothing,
+            State::Done => Step::Strayed,
+            _ if is_there => {
+                self.state = State::Done;
+                Step::Nothing
+            }
+            State::Sent { again_at, .. } if now < again_at => Step::Nothing,
+            State::Sent { tries, .. } if is_hung => {
+                let again_at = now + WHILE_HUNG;
+                self.state = State::Sent { tries, again_at };
+                Step::Nothing
+            }
+            State::Sent { tries, .. } if tries < TRIES => self.send(tries + 1, now),
+            State::Sent { .. } => {
+                self.state = State::Refused { at, since: now };
+                Step::Refused
+            }
+            State::Refused { at: last, since } => match is_same(at, last) || now - since < TRUCE {
+                true => Step::Nothing,
+                false => self.send_first(at, now),
+            },
+        }
+    }
+
+    /// Whether the window has done something since it was asked, and has had its time. If it
+    /// is not where it should be then, that is its answer. If it has not done anything, its
+    /// program may only be slow.
+    pub fn is_answered(&self, at: Rect, now: f64) -> bool {
+        let is_over = match self.state {
+            State::Sent { again_at, .. } => now >= again_at,
+            State::Refused { .. } => true,
+            State::Due | State::Done => false,
+        };
+        is_over && !is_same(at, self.from)
+    }
+
+    /// Whether the request that is about to be sent may ask for something else, to find out
+    /// why the window is not where it should be. The one after it asks for the goal again.
+    pub fn is_time_to_test(&self) -> bool {
+        matches!(self.state, State::Sent { tries, .. } if TESTS.contains(&tries))
+    }
+
+    fn send_first(&mut self, at: Rect, now: f64) -> Step {
+        self.from = at;
+        self.send(1, now)
+    }
+
+    fn send(&mut self, tries: u32, now: f64) -> Step {
+        let again_at = now + PATIENCE * f64::from(1 << (tries - 1));
+        self.state = State::Sent { tries, again_at };
+        Step::Send
+    }
+
+    /// Has a window that has strayed come back, unless that keeps happening.
+    pub fn insist(&mut self, at: Rect, now: f64) -> Step {
+        let (count, since) = self.strays;
+        self.strays = match now - since < STRAY_TIME {
+            true => (count + 1, since),
+            false => (1, now),
+        };
+        if self.strays.0 > STRAYS {
+            self.state = State::Refused { at, since: now };
+            return Step::Refused;
+        }
+        self.send_first(at, now)
+    }
+
+    /// The window has got its will, and that is where it belongs now.
+    pub fn settle_for(&mut self, goal: Goal) {
+        (self.goal, self.state) = (goal, State::Done);
+    }
+
+    /// When somebody has to look at the window again.
+    pub fn due(&self) -> Option<f64> {
+        match self.state {
+            State::Due => Some(f64::NEG_INFINITY),
+            State::Sent { again_at, .. } => Some(again_at),
+            State::Done | State::Refused { .. } => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const THERE: Rect = Rect::new(0.0, 0.0, 800.0, 600.0);
+    const ELSEWHERE: Rect = Rect::new(50.0, 50.0, 700.0, 500.0);
+
+    fn errand() -> Errand {
+        Errand::new(Goal::At(THERE))
+    }
+
+    /// How often it sends something in so many seconds to a window that stays put.
+    fn requests(errand: &mut Errand, at: impl Fn(f64) -> Rect, hung: bool, seconds: f64) -> u32 {
+        let steps = (seconds / 0.01) as u32;
+        let steps = (0..steps).map(|i| f64::from(i) * 0.01);
+        let sent = steps.map(|now| {
+            let at = at(now);
+            match errand.step(at == THERE, at, now, hung) {
+                Step::Send => 1,
+                Step::Strayed => u32::from(errand.insist(at, now) == Step::Send),
+                _ => 0,
+            }
+        });
+        sent.sum()
+    }
+
+    #[test]
+    fn a_window_that_obeys_is_asked_once() {
+        let mut errand = errand();
+        let at = |now| if now < 0.03 { ELSEWHERE } else { THERE };
+        assert_eq!(requests(&mut errand, at, false, 60.0), 1);
+        assert!(errand.is_done());
+        assert_eq!(errand.due(), None);
+    }
+
+    #[test]
+    fn a_window_that_never_moves_is_left_alone_after_a_while() {
+        let mut errand = errand();
+        assert_eq!(requests(&mut errand, |_| ELSEWHERE, false, 60.0), TRIES);
+        assert_eq!(errand.due(), None);
+    }
+
+    #[test]
+    fn a_program_that_hangs_is_not_flooded_and_not_given_up() {
+        let mut errand = errand();
+        assert_eq!(requests(&mut errand, |_| ELSEWHERE, true, 60.0), 1);
+        assert!(errand.due().is_some());
+        // The request comes true as soon as it goes on.
+        assert_eq!(errand.step(true, THERE, 61.0, false), Step::Nothing);
+        assert!(errand.is_done());
+    }
+
+    #[test]
+    fn a_window_that_strays_comes_back() {
+        let mut errand = errand();
+        errand.step(false, ELSEWHERE, 0.0, false);
+        errand.step(true, THERE, 0.1, false);
+        assert_eq!(errand.step(false, ELSEWHERE, 1.0, false), Step::Strayed);
+        assert_eq!(errand.insist(ELSEWHERE, 1.0), Step::Send);
+    }
+
+    #[test]
+    fn a_window_that_always_fights_back_gets_its_will() {
+        let mut errand = errand();
+        // It obeys, and moves again a moment later, all the time.
+        let at = |now: f64| match (now * 10.0) as u32 % 2 {
+            0 => THERE,
+            _ => ELSEWHERE,
+        };
+        let sent = requests(&mut errand, at, false, 60.0);
+        assert!(sent < 120, "{sent}");
+    }
+
+    #[test]
+    fn a_window_has_only_answered_once_it_has_done_something() {
+        let mut errand = errand();
+        errand.step(false, ELSEWHERE, 0.0, false);
+        assert!(!errand.is_answered(ELSEWHERE, 1.0));
+        let other = ELSEWHERE.translated(crate::geom::vec2(30.0, 0.0));
+        assert!(!errand.is_answered(other, 0.01));
+        assert!(errand.is_answered(other, 1.0));
+    }
+
+    #[test]
+    fn the_last_request_is_never_a_test() {
+        let mut errand = errand();
+        let tests = (1..=TRIES).map(|i| {
+            assert_eq!(
+                errand.step(false, ELSEWHERE, f64::from(i) * 9.0, false),
+                Step::Send
+            );
+            errand.is_time_to_test()
+        });
+        assert_eq!(
+            tests.collect::<Vec<_>>(),
+            [false, false, true, false, true, false]
+        );
+    }
+
+    #[test]
+    fn a_window_that_refused_gets_another_chance_once_it_changes() {
+        let mut errand = errand();
+        requests(&mut errand, |_| ELSEWHERE, false, 10.0);
+        let other = Rect::new(60.0, 60.0, 600.0, 400.0);
+        assert_eq!(errand.step(false, other, 20.0, false), Step::Send);
+    }
+}

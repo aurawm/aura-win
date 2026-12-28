@@ -1,0 +1,199 @@
+//! Thousands of random things happen, with programs that hang and events that get lost.
+//! Whatever it was, once it is calm everything has to be in its place, and nobody may go on
+//! asking for anything.
+
+use super::*;
+
+/// How many lives to go through. Each has some 500 things happen.
+const SEEDS: u64 = 12;
+
+/// Random enough, and the same every time.
+pub struct Dice(pub u64);
+
+impl Dice {
+    pub fn roll(&mut self, sides: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 16) as usize % sides
+    }
+
+    pub fn pick<T: Copy>(&mut self, from: &[T]) -> Option<T> {
+        (!from.is_empty()).then(|| from[self.roll(from.len())])
+    }
+}
+
+const ACTIONS: &[&str] = &[
+    "focus left",
+    "focus right",
+    "focus up",
+    "focus down",
+    "move left",
+    "move right",
+    "move up",
+    "move down",
+    "join left",
+    "join right",
+    "resize left",
+    "resize down",
+    "look left",
+    "look right",
+    "look down",
+    "workspace 1",
+    "workspace 2",
+    "workspace 3",
+    "workspace next",
+    "workspace last",
+    "send-to 1",
+    "send-to 2",
+    "send-to 3",
+    "send-to scratchpad",
+    "scratchpad",
+    "toggle-floating",
+    "toggle-split",
+    "toggle-fullscreen",
+    "toggle-fullscreen real",
+    "next-tab",
+];
+
+impl Room {
+    fn something_happens(&mut self, dice: &mut Dice) {
+        let all: Vec<_> = self.desktop().windows.iter().map(|w| w.handle).collect();
+        let place = Rect::new(
+            dice.roll(3000) as f64,
+            dice.roll(900) as f64,
+            200.0 + dice.roll(900) as f64,
+            150.0 + dice.roll(700) as f64,
+        );
+        let least = vec2(dice.roll(1300) as f64, dice.roll(700) as f64);
+        let mut desktop = self.os.0.borrow_mut();
+        desktop.cursor = place.center();
+        let Some(handle) = dice.pick(&all).filter(|_| dice.roll(5) > 0) else {
+            if all.len() < 14 {
+                let handle = desktop.open("app");
+                desktop.window(handle).look.can_resize = dice.roll(4) > 0;
+                desktop.window(handle).look.owner = dice.pick(&all).filter(|_| dice.roll(4) == 0);
+                desktop.window(handle).set_frame(place);
+            }
+            return;
+        };
+        let look = desktop.window(handle).look.clone();
+        let is_usable = look.is_shown && !look.is_minimised && !look.is_cloaked;
+        match dice.roll(15) {
+            0 | 1 => desktop.close(handle),
+            2 => desktop.change(handle, |look| look.is_shown = !look.is_shown),
+            3 => desktop.change(handle, |look| look.is_minimised = !look.is_minimised),
+            4 => desktop.change(handle, |look| look.is_cloaked = !look.is_cloaked),
+            5 | 6 if is_usable => desktop.activate(handle),
+            7 if is_usable && !look.is_maximised && !desktop.monitors.is_empty() => {
+                desktop.maximise(handle);
+            }
+            7 => desktop.window(handle).look.is_maximised = false,
+            8 => desktop.window(handle).mood = Mood::Hung,
+            9 => desktop.window(handle).mood = Mood::Obedient,
+            13 => desktop.window(handle).mood = Mood::Busy,
+            14 => desktop.window(handle).mood = Mood::Stubborn(least),
+            10 if is_usable => {
+                let is_in_hand = !look.is_in_hand;
+                desktop.window(handle).look.is_in_hand = is_in_hand;
+                desktop.window(handle).set_frame(place);
+            }
+            11 if is_usable => desktop.window(handle).set_frame(place),
+            12 => match desktop.monitors.len() {
+                0 | 1 => desktop.monitors = vec![monitor("A", 0.0), monitor("B", 1920.0)],
+                _ => desktop.monitors.truncate(dice.roll(2)),
+            },
+            _ => {}
+        }
+    }
+
+    /// Everybody lets go, and all programs go on.
+    fn calm_down(&mut self) {
+        {
+            let mut desktop = self.desktop();
+            if desktop.monitors.is_empty() {
+                desktop.monitors = vec![monitor("A", 0.0)];
+            }
+            for window in &mut desktop.windows {
+                window.look.is_in_hand = false;
+                if !matches!(window.mood, Mood::Stubborn(_)) {
+                    window.mood = Mood::Obedient;
+                }
+            }
+        }
+        self.wait(20.0);
+    }
+
+    fn check(&mut self) {
+        let requests = self.requests_in(5.0);
+        assert!(requests.is_empty(), "it goes on: {requests:?}");
+        let windows = self.desktop().windows.clone();
+        for window in &windows {
+            let look = &window.look;
+            let is_usable = look.is_shown && !look.is_minimised && !look.is_cloaked;
+            let id = self.manager.ids.get(&window.handle);
+            assert_eq!(id.is_some(), is_usable, "{window:?}");
+            let Some(id) = id else { continue };
+            let shell = &self.manager.shell;
+            if !shell.window(*id).unwrap().is_visible() {
+                assert!(!self.is_on_screen(window.handle), "{window:?}");
+            } else if !look.is_maximised {
+                let slot = shell.contents(*id).unwrap();
+                assert!(os::is_same(look.frame, slot), "{window:?} for {slot:?}");
+            }
+        }
+        let apps = &self.manager.apps;
+        assert_eq!(apps.len(), self.manager.ids.len());
+        assert!(apps.values().all(|app| self.desktop().has(app.handle)));
+        self.check_focus();
+    }
+
+    fn check_focus(&self) {
+        let foreground = self.desktop().foreground;
+        if let Some(id) = foreground.and_then(|handle| self.manager.ids.get(&handle)) {
+            assert_eq!(self.manager.shell.focused(), Some(*id));
+            assert!(self.manager.is_seen(*id));
+        }
+        let marked: Vec<_> = (self.desktop().windows.iter())
+            .filter(|window| window.has_border)
+            .map(|window| window.handle)
+            .collect();
+        assert_eq!(marked, self.manager.marked.into_iter().collect::<Vec<_>>());
+    }
+}
+
+fn live_through(seed: u64, has_events: bool) {
+    let mut dice = Dice(seed);
+    let mut room = Room::with("", |desktop| {
+        desktop.monitors.push(monitor("B", 1920.0));
+    });
+    room.has_events = has_events;
+    for _ in 0..12 {
+        for _ in 0..40 {
+            if dice.roll(2) == 0 {
+                room.something_happens(&mut dice);
+            } else if !room.manager.shell.screens().is_empty() {
+                let action = dice.pick(ACTIONS).unwrap().parse().unwrap();
+                let now = room.desktop().now;
+                room.manager.perform(&action, now).unwrap();
+            }
+            room.wait(dice.roll(20) as f64 * 0.01);
+        }
+        room.calm_down();
+        room.check();
+    }
+}
+
+#[test]
+fn everything_is_in_place_whatever_has_happened() {
+    for seed in 1..=SEEDS {
+        live_through(seed * 0x9E37_79B9, true);
+    }
+}
+
+#[test]
+fn everything_is_in_place_even_if_events_get_lost() {
+    for seed in 1..=SEEDS {
+        live_through(seed * 0x51_7CC1, false);
+    }
+}

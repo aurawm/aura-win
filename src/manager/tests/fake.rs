@@ -1,0 +1,342 @@
+//! A desktop that only exists in memory, with programs that behave as badly as real ones.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::config::Color;
+use crate::geom::{Rect, Vec2, vec2};
+use crate::manager::{Handle, Look, Monitor, Os};
+use crate::rules::Names;
+
+pub const DESKTOP: Handle = Handle(1);
+/// How long an obedient program takes to do as it is told, in seconds.
+const REACTION: f64 = 0.012;
+/// Invisible edges at the left, the right and the bottom.
+const EDGE: f64 = 7.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mood {
+    Obedient,
+    /// Does what it is told once it goes on.
+    Hung,
+    /// Does what it is told once it goes on, but Windows has not noticed yet.
+    Busy,
+    /// Only comes in multiples of this size, and rather a bit larger than too small.
+    Terminal(f64),
+    /// Never gets smaller than this.
+    Stubborn(Vec2),
+    /// Goes back to where it wants to be, all the time.
+    Restless(Rect),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Order {
+    Place(Rect),
+    MoveTo(Vec2),
+    Unmaximise(Rect),
+}
+
+#[derive(Debug, Clone)]
+pub struct FakeWindow {
+    pub handle: Handle,
+    pub look: Look,
+    pub names: Names,
+    pub mood: Mood,
+    pub is_elevated: bool,
+    pub has_border: bool,
+    /// Where it was when aura-win has found it.
+    pub home: Option<Rect>,
+    queue: Vec<(f64, Order)>,
+}
+
+impl FakeWindow {
+    pub fn set_frame(&mut self, frame: Rect) {
+        self.look.frame = frame;
+        self.look.outer = match self.look.is_maximised {
+            true => frame.inset(-EDGE),
+            false => Rect::from_min_size(
+                frame.min() - vec2(EDGE, 0.0),
+                frame.size() + vec2(2.0 * EDGE, EDGE),
+            ),
+        };
+    }
+
+    fn set_outer(&mut self, outer: Rect) {
+        let frame = match self.look.is_maximised {
+            true => outer.inset(EDGE),
+            false => Rect::from_min_size(
+                outer.min() + vec2(EDGE, 0.0),
+                outer.size() - vec2(2.0 * EDGE, EDGE),
+            ),
+        };
+        let size = match self.mood {
+            Mood::Stubborn(least) => frame.size().max(least),
+            Mood::Terminal(step) => vec2((frame.w / step).ceil(), (frame.h / step).ceil()) * step,
+            _ => frame.size(),
+        };
+        self.set_frame(Rect::from_min_size(frame.min(), size));
+    }
+
+    fn obey(&mut self, order: Order) {
+        match order {
+            Order::Place(outer) => self.set_outer(outer),
+            Order::MoveTo(corner) => {
+                self.set_outer(Rect::from_min_size(corner, self.look.outer.size()));
+            }
+            Order::Unmaximise(outer) => {
+                self.look.is_maximised = false;
+                self.set_outer(outer);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Desktop {
+    pub now: f64,
+    /// Front to back.
+    pub windows: Vec<FakeWindow>,
+    pub monitors: Vec<Monitor>,
+    pub foreground: Option<Handle>,
+    pub cursor: Vec2,
+    /// Whether Windows lets anybody change the focus.
+    pub is_focus_locked: bool,
+    /// Everything that aura-win has asked for.
+    pub requests: Vec<String>,
+    pub commands: Vec<String>,
+    last: isize,
+}
+
+pub fn monitor(name: &str, x: f64) -> Monitor {
+    Monitor {
+        name: name.into(),
+        area: Rect::new(x, 0.0, 1920.0, 1080.0),
+        usable: Rect::new(x, 0.0, 1920.0, 1040.0),
+    }
+}
+
+impl Desktop {
+    pub fn window(&mut self, handle: Handle) -> &mut FakeWindow {
+        let window = self.windows.iter_mut().find(|w| w.handle == handle);
+        window.expect("the window exists")
+    }
+
+    pub fn has(&self, handle: Handle) -> bool {
+        self.windows.iter().any(|w| w.handle == handle)
+    }
+
+    /// Opens a usual window in front of the others and gives it the focus.
+    pub fn open(&mut self, name: &str) -> Handle {
+        self.last += 2;
+        let handle = Handle(100 + self.last);
+        let mut window = FakeWindow {
+            handle,
+            look: Look {
+                is_shown: true,
+                has_caption: true,
+                can_resize: true,
+                has_buttons: true,
+                ..Look::default()
+            },
+            names: Names {
+                app_id: name.into(),
+                class: format!("{name} window"),
+                title: format!("{name} title"),
+            },
+            mood: Mood::Obedient,
+            is_elevated: false,
+            has_border: false,
+            home: None,
+            queue: Vec::new(),
+        };
+        let offset = (self.last % 10) as f64 * 20.0;
+        window.set_frame(Rect::new(200.0 + offset, 150.0 + offset, 800.0, 600.0));
+        self.windows.insert(0, window);
+        self.foreground = Some(handle);
+        handle
+    }
+
+    pub fn activate(&mut self, handle: Handle) {
+        let index = self.windows.iter().position(|w| w.handle == handle);
+        let window = self.windows.remove(index.expect("the window exists"));
+        self.windows.insert(0, window);
+        self.foreground = Some(handle);
+    }
+
+    /// Windows gives the focus to whatever comes next, wherever that is.
+    fn pass_on_focus(&mut self, from: Handle) {
+        if self.foreground == Some(from) {
+            let next = self.windows.iter().find(|w| {
+                let look = &w.look;
+                w.handle != from && look.is_shown && !look.is_minimised && !look.is_cloaked
+            });
+            self.foreground = Some(next.map_or(DESKTOP, |window| window.handle));
+        }
+    }
+
+    pub fn close(&mut self, handle: Handle) {
+        self.pass_on_focus(handle);
+        self.windows.retain(|window| window.handle != handle);
+    }
+
+    pub fn change(&mut self, handle: Handle, change: impl FnOnce(&mut Look)) {
+        change(&mut self.window(handle).look);
+        let look = &self.window(handle).look;
+        if !look.is_shown || look.is_minimised || look.is_cloaked {
+            self.pass_on_focus(handle);
+        }
+    }
+
+    pub fn maximise(&mut self, handle: Handle) {
+        let center = self.window(handle).look.frame.center();
+        let on = (self.monitors.iter()).find(|m| m.area.contains(center));
+        let usable = on.unwrap_or(&self.monitors[0]).usable;
+        let window = self.window(handle);
+        window.look.is_maximised = true;
+        window.set_frame(usable);
+    }
+
+    pub fn frame(&mut self, handle: Handle) -> Rect {
+        self.window(handle).look.frame
+    }
+
+    pub fn advance(&mut self, dt: f64) {
+        self.now += dt;
+        for window in &mut self.windows {
+            if matches!(window.mood, Mood::Hung | Mood::Busy) {
+                continue;
+            }
+            let now = self.now;
+            let due: Vec<_> = (window.queue)
+                .extract_if(.., |(at, _)| *at <= now)
+                .map(|(_, order)| order)
+                .collect();
+            for order in due {
+                window.obey(order);
+            }
+            if let Mood::Restless(home) = window.mood {
+                window.set_frame(home);
+            }
+        }
+    }
+
+    fn enqueue(&mut self, handle: Handle, order: Order) {
+        self.requests.push(format!("{order:?} for {handle:?}"));
+        let at = self.now + REACTION;
+        if self.has(handle) {
+            self.window(handle).queue.push((at, order));
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FakeOs(pub Rc<RefCell<Desktop>>);
+
+impl Os for FakeOs {
+    fn windows(&self) -> Vec<Handle> {
+        let desktop = self.0.borrow();
+        let shown = desktop.windows.iter().filter(|w| w.look.is_shown);
+        shown.map(|window| window.handle).collect()
+    }
+
+    fn look(&self, window: Handle) -> Option<Look> {
+        let desktop = self.0.borrow();
+        let window = desktop.windows.iter().find(|w| w.handle == window);
+        window.map(|window| window.look.clone())
+    }
+
+    fn names(&self, window: Handle) -> Names {
+        let desktop = self.0.borrow();
+        let window = desktop.windows.iter().find(|w| w.handle == window);
+        window
+            .map(|window| window.names.clone())
+            .unwrap_or_default()
+    }
+
+    fn is_hung(&self, window: Handle) -> bool {
+        let desktop = self.0.borrow();
+        let window = desktop.windows.iter().find(|w| w.handle == window);
+        window.is_some_and(|window| window.mood == Mood::Hung)
+    }
+
+    fn monitors(&self) -> Vec<Monitor> {
+        self.0.borrow().monitors.clone()
+    }
+
+    fn foreground(&self) -> Option<Handle> {
+        self.0.borrow().foreground
+    }
+
+    fn is_desktop(&self, window: Handle) -> bool {
+        window == DESKTOP
+    }
+
+    fn cursor(&self) -> Option<Vec2> {
+        Some(self.0.borrow().cursor)
+    }
+
+    fn claim(&mut self, window: Handle, look: &Look) -> bool {
+        let mut desktop = self.0.borrow_mut();
+        let window = desktop.window(window);
+        if !window.is_elevated {
+            window.home.get_or_insert(look.outer);
+        }
+        !window.is_elevated
+    }
+
+    fn place(&mut self, window: Handle, outer: Rect) {
+        self.0.borrow_mut().enqueue(window, Order::Place(outer));
+    }
+
+    fn move_to(&mut self, window: Handle, corner: Vec2) {
+        self.0.borrow_mut().enqueue(window, Order::MoveTo(corner));
+    }
+
+    fn unmaximise(&mut self, window: Handle, outer: Rect) {
+        let order = Order::Unmaximise(outer);
+        self.0.borrow_mut().enqueue(window, order);
+    }
+
+    fn put_below(&mut self, window: Handle, above: Handle) {
+        let mut desktop = self.0.borrow_mut();
+        (desktop.requests).push(format!("{window:?} below {above:?}"));
+        if !desktop.has(window) || !desktop.has(above) {
+            return;
+        }
+        let index = desktop.windows.iter().position(|w| w.handle == window);
+        let moved = desktop.windows.remove(index.expect("it exists"));
+        let index = desktop.windows.iter().position(|w| w.handle == above);
+        (desktop.windows).insert(index.expect("it exists") + 1, moved);
+    }
+
+    fn give_focus(&mut self, window: Option<Handle>) {
+        let mut desktop = self.0.borrow_mut();
+        desktop.requests.push(format!("focus {window:?}"));
+        if desktop.is_focus_locked {
+            return;
+        }
+        match window {
+            Some(window) if desktop.has(window) => desktop.activate(window),
+            _ => desktop.foreground = Some(DESKTOP),
+        }
+    }
+
+    fn set_border(&mut self, window: Handle, color: Option<Color>) {
+        let mut desktop = self.0.borrow_mut();
+        if desktop.has(window) {
+            desktop.window(window).has_border = color.is_some();
+        }
+    }
+
+    fn close(&mut self, window: Handle) {
+        self.0.borrow_mut().close(window);
+    }
+
+    fn move_cursor(&mut self, to: Vec2) {
+        self.0.borrow_mut().cursor = to;
+    }
+
+    fn run(&mut self, command: &str) {
+        self.0.borrow_mut().commands.push(command.into());
+    }
+}

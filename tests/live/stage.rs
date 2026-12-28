@@ -1,0 +1,350 @@
+//! A desktop that nobody sees, with aura-win and other programs on it.
+
+use std::fs::File;
+use std::mem::{size_of, zeroed};
+use std::os::windows::io::AsRawHandle;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use aura_win::geom::Rect;
+use aura_win::manager::{Handle, Look, Os};
+use aura_win::win32::{self, Win32};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HWND, SetHandleInformation,
+};
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject,
+};
+use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+use windows_sys::Win32::System::StationsAndDesktops::{CreateDesktopW, HDESK, SetThreadDesktop};
+use windows_sys::Win32::System::Threading::{
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GR_GDIOBJECTS,
+    GR_USEROBJECTS, GetGuiResources, GetProcessHandleCount, GetProcessTimes, PROCESS_INFORMATION,
+    ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
+
+use crate::program;
+
+const GENERIC_ALL: u32 = 0x1000_0000;
+static COUNT: AtomicU32 = AtomicU32::new(0);
+
+pub struct Stage {
+    name: String,
+    _desktop: HDESK,
+    job: HANDLE,
+    pub os: Win32,
+    aura: Option<HANDLE>,
+    config: PathBuf,
+}
+
+/// What a program uses, to see whether that grows.
+#[derive(Debug, Clone, Copy)]
+pub struct Usage {
+    pub user_objects: u32,
+    pub gdi_objects: u32,
+    pub handles: u32,
+    pub kilobytes: usize,
+    /// How long it has been busy, in seconds.
+    pub busy: f64,
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+impl Stage {
+    /// Has this thread look at a new desktop. Everything on it ends together with this.
+    pub fn new(config: &str) -> Self {
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("aura-win-test-{}-{number}", std::process::id());
+        // SAFETY: the name ends with a zero. The thread has no windows yet, so it can go to
+        // another desktop, and the job is only used here.
+        let (desktop, job) = unsafe {
+            let path = wide(&name);
+            let desktop = CreateDesktopW(
+                path.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                GENERIC_ALL,
+                std::ptr::null(),
+            );
+            assert!(!desktop.is_null(), "there is no other desktop");
+            assert_ne!(SetThreadDesktop(desktop), 0, "cannot go there");
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let size = size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+            let kind = JobObjectExtendedLimitInformation;
+            SetInformationJobObject(job, kind, (&raw const limits).cast(), size);
+            (desktop, job)
+        };
+        win32::use_real_pixels();
+        let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+        let path = folder.join(format!("{name}.toml"));
+        std::fs::write(&path, config).unwrap();
+        Self {
+            name,
+            _desktop: desktop,
+            job,
+            os: Win32::new(),
+            aura: None,
+            config: path,
+        }
+    }
+
+    /// With aura-win and this many windows of another program.
+    pub fn with(config: &str, windows: usize) -> Self {
+        let mut stage = Self::new(config);
+        stage.open("app", windows);
+        stage.start();
+        stage
+    }
+
+    /// With one window for each of these shares of the screen, which is how wide it is at least.
+    pub fn new_with_least(shares: &[f64]) -> Self {
+        let mut stage = Self::new("");
+        stage.open("app", shares.len());
+        let whole = stage.os.monitors()[0].usable.w;
+        for (number, share) in shares.iter().enumerate() {
+            let least = (whole * share) as usize;
+            stage.tell(&format!("app {number}"), program::LEAST, least);
+        }
+        stage.start();
+        stage
+    }
+
+    fn spawn(&self, command: &str, env: &[(&str, &str)], log: Option<&File>) -> HANDLE {
+        let is_new = |name: &str| {
+            env.iter()
+                .any(|(other, _)| other.eq_ignore_ascii_case(name))
+        };
+        let own = std::env::vars();
+        let own = own.filter(|(name, _)| !name.starts_with("AURA_WIN_TEST") && !is_new(name));
+        let block: String = own
+            .chain(env.iter().map(|(a, b)| ((*a).into(), (*b).into())))
+            .map(|(name, value)| format!("{name}={value}\0"))
+            .collect();
+        let (block, mut command, mut desktop) = (wide(&block), wide(command), wide(&self.name));
+        // SAFETY: all texts end with a zero and live until the process is there. The size
+        // tells Windows which structure this is.
+        unsafe {
+            let mut startup: STARTUPINFOW = zeroed();
+            startup.cb = size_of::<STARTUPINFOW>() as u32;
+            startup.lpDesktop = desktop.as_mut_ptr();
+            if let Some(log) = log {
+                let handle = log.as_raw_handle().cast();
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+                startup.dwFlags = STARTF_USESTDHANDLES;
+                startup.hStdError = handle;
+            }
+            let mut info: PROCESS_INFORMATION = zeroed();
+            let flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+            let is_there = CreateProcessW(
+                std::ptr::null(),
+                command.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                i32::from(log.is_some()),
+                flags,
+                block.as_ptr().cast(),
+                std::ptr::null(),
+                &raw const startup,
+                &raw mut info,
+            );
+            assert_ne!(is_there, 0, "{}", std::io::Error::last_os_error());
+            assert_ne!(AssignProcessToJobObject(self.job, info.hProcess), 0);
+            ResumeThread(info.hThread);
+            CloseHandle(info.hThread);
+            info.hProcess
+        }
+    }
+
+    /// Starts a program with so many windows, and waits until they are there.
+    pub fn open(&self, name: &str, windows: usize) {
+        let own = std::env::current_exe().unwrap();
+        let command = format!("\"{}\" --exact another_program --ignored", own.display());
+        let count = windows.to_string();
+        let env = [(program::WINDOWS, count.as_str()), (program::NAME, name)];
+        self.spawn(&command, &env, None);
+        for number in 0..windows {
+            until("the window is there", || {
+                self.find(&format!("{name} {number}")).is_some()
+            });
+        }
+    }
+
+    pub fn start(&mut self) {
+        self.aura = Some(self.launch());
+        until("aura-win answers", || win32::ask("state").is_ok());
+    }
+
+    /// Runs a command of aura-win as somebody at a terminal would. What it writes to disk ends
+    /// up in a folder of this test.
+    pub fn command(&self, args: &str) -> HANDLE {
+        self.command_with(args, None)
+    }
+
+    /// With somebody who reads what it says.
+    pub fn command_with(&self, args: &str, output: Option<&File>) -> HANDLE {
+        let command = format!("\"{}\" {args}", env!("CARGO_BIN_EXE_aura-win"));
+        let folder = self.folder().display().to_string();
+        self.spawn(&command, &[("LOCALAPPDATA", &folder)], output)
+    }
+
+    pub fn folder(&self) -> PathBuf {
+        self.config.with_extension("files")
+    }
+
+    pub fn config(&self) -> std::path::Display<'_> {
+        self.config.display()
+    }
+
+    /// Another aura-win.
+    pub fn launch(&self) -> HANDLE {
+        let log = self.config.with_extension("log");
+        let log = File::options().create(true).append(true).open(log).unwrap();
+        let (exe, config) = (env!("CARGO_BIN_EXE_aura-win"), self.config.display());
+        let command = format!("\"{exe}\" run --no-keys --config \"{config}\"");
+        self.spawn(&command, &[("AURA_WIN_LOG", "debug")], Some(&log))
+    }
+
+    pub fn rewrite_config(&self, config: &str) {
+        std::fs::write(&self.config, config).unwrap();
+    }
+
+    /// Ends aura-win as a crash would.
+    pub fn kill(&mut self) {
+        // SAFETY: this is a process that this has started.
+        unsafe { TerminateProcess(self.aura.take().unwrap(), 9) };
+    }
+
+    pub fn has_ended(&self, process: HANDLE) -> bool {
+        // SAFETY: this is a process that this has started.
+        unsafe { WaitForSingleObject(process, 5000) == 0 }
+    }
+
+    pub fn find(&self, title: &str) -> Option<Handle> {
+        let title = wide(title);
+        // SAFETY: both texts end with a zero.
+        let hwnd = unsafe { FindWindowW(program::CLASS, title.as_ptr()) };
+        (!hwnd.is_null()).then_some(Handle(hwnd as isize))
+    }
+
+    pub fn window(&self, title: &str) -> Handle {
+        self.find(title)
+            .unwrap_or_else(|| panic!("there is no window {title}"))
+    }
+
+    pub fn tell(&self, title: &str, message: u32, wparam: usize) {
+        let hwnd = self.window(title).0 as HWND;
+        // SAFETY: Windows checks the handle, and does not wait for the program.
+        unsafe { PostMessageW(hwnd, message, wparam, 0) };
+    }
+
+    pub fn look(&self, title: &str) -> Look {
+        self.os.look(self.window(title)).unwrap()
+    }
+
+    pub fn frame(&self, title: &str) -> Rect {
+        self.look(title).frame
+    }
+
+    pub fn is_on_screen(&self, title: &str) -> bool {
+        let frame = self.frame(title);
+        self.os.monitors().iter().any(|m| m.area.overlaps(frame))
+    }
+
+    /// Has aura-win do something, and says how long it took to answer, in seconds.
+    pub fn act(&self, action: &str) -> f64 {
+        let start = Instant::now();
+        win32::ask(&format!("do {action}")).unwrap();
+        start.elapsed().as_secs_f64()
+    }
+
+    /// Whether each of these windows is where aura-win says that it belongs.
+    pub fn is_settled(&self, titles: &[&str]) -> bool {
+        let state = self.state();
+        let windows = state["windows"].as_array().unwrap();
+        titles.iter().all(|title| {
+            let is_it = |w: &&serde_json::Value| w["title"].as_str() == Some(title);
+            let Some(window) = windows.iter().find(is_it) else {
+                return false;
+            };
+            if window["is_visible"] == false {
+                return !self.is_on_screen(title);
+            }
+            let value = |name: &str| window[name].as_f64().unwrap();
+            let [x, y, w, h] = ["x", "y", "width", "height"].map(value);
+            is_close(self.frame(title), Rect::new(x, y, w, h))
+        })
+    }
+
+    pub fn state(&self) -> serde_json::Value {
+        serde_json::from_str(&win32::ask("state").unwrap()).unwrap()
+    }
+
+    /// Looks at aura-win from the outside.
+    pub fn usage(&self) -> Usage {
+        let process = self.aura.unwrap();
+        // SAFETY: this is a process that this has started, and Windows only writes to
+        // structures that are ours.
+        unsafe {
+            let mut memory: PROCESS_MEMORY_COUNTERS = zeroed();
+            let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            K32GetProcessMemoryInfo(process, &raw mut memory, size);
+            let mut handles = 0;
+            GetProcessHandleCount(process, &raw mut handles);
+            let mut times: [FILETIME; 4] = zeroed();
+            let [created, ended, kernel, user] = times.each_mut().map(|time| &raw mut *time);
+            GetProcessTimes(process, created, ended, kernel, user);
+            let seconds = |time: FILETIME| {
+                let high = u64::from(time.dwHighDateTime) << 32;
+                (high | u64::from(time.dwLowDateTime)) as f64 * 1e-7
+            };
+            Usage {
+                user_objects: GetGuiResources(process, GR_USEROBJECTS),
+                gdi_objects: GetGuiResources(process, GR_GDIOBJECTS),
+                handles,
+                kilobytes: memory.PagefileUsage / 1024,
+                busy: seconds(times[2]) + seconds(times[3]),
+            }
+        }
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        // SAFETY: this ends every process that this has started, and nothing else.
+        unsafe { CloseHandle(self.job) };
+        let _ = std::fs::remove_file(&self.config);
+        if !std::thread::panicking() && std::env::var_os("AURA_WIN_KEEP_LOGS").is_none() {
+            let _ = std::fs::remove_file(self.config.with_extension("log"));
+            let _ = std::fs::remove_dir_all(self.folder());
+        }
+    }
+}
+
+pub fn is_close(a: Rect, b: Rect) -> bool {
+    (a.min() - b.min()).length() < 3.0 && (a.max() - b.max()).length() < 3.0
+}
+
+/// Waits until something is the case, but not forever.
+pub fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !is_so() {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "waited until {what}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+pub fn wait(seconds: f64) {
+    std::thread::sleep(Duration::from_secs_f64(seconds));
+}

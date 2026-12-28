@@ -1,0 +1,63 @@
+# aura-win
+
+A tiling window manager for Windows with the core of
+[aura](https://github.com/aurawm/aura).
+
+## Overview
+
+aura-win arranges the windows of your programs as tiles, on ten workspaces per screen, and
+is made to run all day. `dwm.exe`, the compositor of Windows, keeps running underneath: no
+program can replace it. See [docs/STATUS.md](docs/STATUS.md) for what works and what has not
+been tried yet.
+
+## Getting Started
+
+You need Windows 11 and Rust 1.88 or later. Quit other tiling window managers first, because
+two of them fight over the same windows and keys.
+
+```sh
+cargo build --release
+target\release\aura-win windows   # lists what it would manage, and changes nothing
+target\release\aura-win run       # manages windows until you press ctrl+c or alt+shift+e
+```
+
+`aura-win start` does the same in the background, and `aura-win stop` ends it. All windows go
+back to where they were, also after a crash. `aura-win --help` lists all commands.
+
+| Keys | What they do |
+| --- | --- |
+| alt+h, j, k, l or arrows | go to another window |
+| alt+shift+h, j, k, l or arrows | move the window |
+| alt+ctrl+h, j, k, l | resize it |
+| alt+1 to alt+0 | go to a workspace |
+| alt+shift+1 to alt+shift+0 | send the window there |
+| alt+return | open a terminal |
+| alt+q | close the window |
+| alt+f, alt+shift+f | fullscreen inside the margin, or on the whole screen |
+| alt+shift+space | let the window float |
+| alt+shift+c | use the changed configuration |
+| alt+shift+e | quit |
+
+To change any of this, copy [resources/config.toml](resources/config.toml) to
+`%USERPROFILE%\.config\aura-win\config.toml`. It describes every option and action. In the
+background, aura-win writes its log to `%LOCALAPPDATA%\aura-win\aura-win.log`.
+
+## Development
+
+```sh
+cargo test                                      # live tests use desktops nobody sees
+cargo test --lib keys_arrive -- --ignored       # presses F24 on your own desktop
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+## Documentation
+
+See [docs/INDEX.md](docs/INDEX.md). Release history is in
+[CHANGELOG.md](CHANGELOG.md).
+
+## Project Policies
+
+- [Security](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+- [Support](SUPPORT.md)

@@ -1,0 +1,484 @@
+//! Brings the shell and the desktop together.
+//!
+//! The shell knows where windows belong, and Windows knows where they are. The manager
+//! looks at the desktop, tells the shell what has changed there, and asks for whatever is
+//! not yet as the shell wants it. It never goes by what an event says, only by what it
+//! finds when it looks. So nothing gets lost if an event does, and it is always safe to
+//! look once more.
+
+mod actions;
+mod apply;
+mod errand;
+mod focus;
+mod hand;
+mod judge;
+mod os;
+mod report;
+mod screens;
+mod sizes;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use tracing::{debug, info, warn};
+
+use crate::config::Config;
+use crate::geom::{Rect, Vec2};
+use crate::rules::{Names, Rule};
+use crate::shell::{CellId, Floating, Shell, Spot, WindowId};
+use errand::{Errand, Goal};
+use focus::{Focus, Front, Turn};
+use hand::{Hand, Large};
+use screens::{Change, Screens};
+use sizes::Sizing;
+
+pub use actions::Request;
+pub use judge::{Verdict, judge};
+pub use os::{Handle, Look, Monitor, Os};
+
+/// How long a window may be hidden before it counts as closed, in seconds. Some programs
+/// hide theirs for a moment while they draw.
+const GRACE: f64 = 0.3;
+/// How long the focus goes by what the shell wants after a window has disappeared or has
+/// opened somewhere else, in seconds. Windows picks another one by itself then.
+const AFTERMATH: f64 = 1.5;
+/// The simulation goes on in steps of this many seconds until everything has arrived.
+/// Nobody sees that yet, so it takes no time.
+const STEP: f64 = 0.05;
+const MAX_STEPS: u32 = 400;
+
+/// A window that is managed.
+#[derive(Debug)]
+struct App {
+    handle: Handle,
+    names: Names,
+    look: Look,
+    since: f64,
+    /// Since when it has been hidden.
+    missing: Option<f64>,
+    errand: Errand,
+    hand: Option<Hand>,
+    large: Large,
+    sizing: Sizing,
+    /// Whether it opened where the user is not looking.
+    is_elsewhere: bool,
+}
+
+#[derive(Debug)]
+pub struct Manager<O> {
+    os: O,
+    config: Config,
+    shell: Shell,
+    apps: BTreeMap<WindowId, App>,
+    ids: HashMap<Handle, WindowId>,
+    /// Where windows were that Windows has hidden, for when it shows them again.
+    remembered: HashMap<Handle, CellId>,
+    /// Those that aura-win is not allowed to move.
+    forbidden: HashSet<Handle>,
+    focus: Focus,
+    /// What Windows and the shell did not agree about last: who has the focus.
+    disagreed: Option<(Handle, Option<WindowId>)>,
+    screens: Screens,
+    /// When a window that had the focus has disappeared.
+    lost_at: f64,
+    /// Whether windows are where they were before aura-win has started.
+    is_new: bool,
+    is_unsettled: bool,
+    /// The order in which windows are to be on top of each other, and getting there.
+    stacking: (Vec<WindowId>, Errand),
+    /// The window with the border of the focused one.
+    marked: Option<Handle>,
+    /// The time in the simulation, in seconds.
+    clock: f64,
+    now: f64,
+}
+
+impl<O: Os> Manager<O> {
+    pub fn new(os: O, config: Config) -> Self {
+        Self {
+            shell: Shell::new(&config.settings()),
+            os,
+            config,
+            apps: BTreeMap::new(),
+            ids: HashMap::new(),
+            remembered: HashMap::new(),
+            forbidden: HashSet::new(),
+            focus: Focus::default(),
+            disagreed: None,
+            screens: Screens::default(),
+            lost_at: f64::NEG_INFINITY,
+            is_new: true,
+            is_unsettled: false,
+            stacking: (Vec::new(), Errand::new(Goal::Parked)),
+            marked: None,
+            clock: 0.0,
+            now: 0.0,
+        }
+    }
+
+    pub fn reconfigure(&mut self, config: Config) {
+        self.shell.reconfigure(&config.settings());
+        self.config = config;
+        if let Some(handle) = self.marked.take() {
+            self.os.set_border(handle, None);
+        }
+        self.settle();
+        self.apply();
+    }
+
+    /// Looks at the desktop and does something about what is not as it should be. `now` is
+    /// in seconds and never goes back.
+    pub fn reconcile(&mut self, now: f64) {
+        self.now = now;
+        self.look_at_screens();
+        if self.shell.screens().is_empty() {
+            return;
+        }
+        let windows = self.os.windows();
+        self.look_at_apps();
+        self.learn_sizes();
+        self.adopt(&windows);
+        self.follow_focus();
+        self.agree_on_focus();
+        self.restack(&windows);
+        self.settle();
+        self.apply();
+    }
+
+    /// When to look again at the latest, even if nothing seems to happen.
+    pub fn due(&self) -> Option<f64> {
+        // Nothing is moved while monitors come and go.
+        let apps = self.apps.values().filter(|_| !self.is_unsettled);
+        let errands = apps.filter_map(|app| app.errand.due());
+        let missing = self.apps.values().filter_map(|app| app.missing);
+        errands
+            .chain(missing.map(|since| since + GRACE))
+            .chain(self.focus.due())
+            .chain(self.screens.due())
+            .chain(self.stacking.1.due())
+            .min_by(f64::total_cmp)
+    }
+
+    /// Has every window find its place, and lets the simulation come to rest.
+    fn settle(&mut self) {
+        self.shell.make_room();
+        for _ in 0..MAX_STEPS {
+            if !self.shell.is_animating() {
+                return;
+            }
+            self.clock += STEP;
+            self.shell.tick(STEP, self.clock);
+        }
+        warn!("the simulation does not come to rest");
+    }
+
+    // --- screens -----------------------------------------------------------
+
+    fn look_at_screens(&mut self) {
+        let change = self.screens.look(self.os.monitors(), self.now);
+        self.is_unsettled = change == Change::Unsettled;
+        let Change::Settled(monitors) = change else {
+            return;
+        };
+        let is_there = |name: &str| monitors.iter().any(|m| m.name == name);
+        let gone: Vec<_> = (self.shell.screens().iter())
+            .map(|screen| screen.name.clone())
+            .filter(|name| !is_there(name))
+            .collect();
+        for name in gone {
+            info!("screen {name} is gone");
+            self.shell.remove_screen(&name);
+        }
+        for Monitor { name, area, usable } in monitors {
+            if self.shell.screen_named(&name).is_none() {
+                info!("screen {name} at {area:?}");
+                self.shell.add_screen(name.clone(), area);
+            }
+            self.shell.update_screen(&name, area, usable);
+        }
+        // Windows moves windows around by itself when that happens.
+        for app in self.apps.values_mut() {
+            app.errand = Errand::new(app.errand.goal());
+        }
+    }
+
+    // --- windows that are managed ------------------------------------------
+
+    fn look_at_apps(&mut self) {
+        let ids: Vec<_> = self.apps.keys().copied().collect();
+        for id in ids {
+            let handle = self.apps[&id].handle;
+            let Some(look) = self.os.look(handle) else {
+                self.drop(id, "closed");
+                continue;
+            };
+            if look.is_minimised {
+                self.drop(id, "minimised");
+            } else if look.is_shown && !look.is_cloaked {
+                self.look_at_app(id, look);
+            } else {
+                self.miss(id, &look);
+            }
+        }
+        // Handles are used again, and nobody would tell.
+        let os = &self.os;
+        self.remembered
+            .retain(|handle, _| os.look(*handle).is_some());
+        self.forbidden.retain(|handle| os.look(*handle).is_some());
+    }
+
+    /// A window that cannot be seen may be back in a moment.
+    fn miss(&mut self, id: WindowId, look: &Look) {
+        let (now, foreground) = (self.now, self.os.foreground());
+        let Some(app) = self.apps.get_mut(&id) else {
+            return;
+        };
+        let handle = app.handle;
+        let since = *app.missing.get_or_insert(now);
+        // If it was only for a moment the window would keep the focus.
+        let has_lost_focus = self.focus.seen() == Some(handle) && foreground != Some(handle);
+        if now - since < GRACE && !has_lost_focus {
+            return;
+        }
+        if look.is_cloaked
+            && let Some(window) = self.shell.window(id)
+        {
+            self.remembered.insert(handle, window.cell());
+        }
+        self.drop(id, "hidden");
+    }
+
+    /// Forgets about a window. If it still exists it keeps the note where it came from,
+    /// so that it does not stay out of sight for good.
+    fn drop(&mut self, id: WindowId, why: &str) {
+        let Some(app) = self.apps.remove(&id) else {
+            return;
+        };
+        info!("window {} ({}) is {why}", id.number(), app.names.app_id);
+        self.ids.remove(&app.handle);
+        if self.marked == Some(app.handle) {
+            self.os.set_border(app.handle, None);
+            self.marked = None;
+        }
+        self.shell.close(id);
+        self.settle();
+        if self.focus.seen() == Some(app.handle) {
+            self.lost_at = self.now;
+            self.wish_for_focus(true);
+        }
+    }
+
+    // --- new windows -------------------------------------------------------
+
+    fn adopt(&mut self, windows: &[Handle]) {
+        // From back to front, so that the front one is the last to get the focus.
+        for handle in windows.iter().rev().copied() {
+            if self.ids.contains_key(&handle) || self.forbidden.contains(&handle) {
+                continue;
+            }
+            if let Some(look) = self.os.look(handle) {
+                self.consider(handle, look);
+            }
+        }
+        self.is_new = false;
+    }
+
+    fn consider(&mut self, handle: Handle, look: Look) {
+        // Most windows are not worth asking for their names. No rule can change that.
+        if let Verdict::LeaveAlone(_) = judge(&look, &Rule::default(), false) {
+            return;
+        }
+        let names = self.os.names(handle);
+        let rule = Rule::combined(&self.config.rule, &names);
+        let owner = look.owner.and_then(|owner| self.ids.get(&owner)).copied();
+        let floats = match judge(&look, &rule, owner.is_some()) {
+            Verdict::Tile => false,
+            Verdict::Float => true,
+            Verdict::LeaveAlone(reason) => return debug!("not {names}: {reason}"),
+        };
+        if !self.os.claim(handle, &look) {
+            if self.os.look(handle).is_none() {
+                return;
+            }
+            warn!("Windows does not let aura-win move {names}");
+            self.forbidden.insert(handle);
+            return;
+        }
+        self.open(handle, look, names, &rule, floats.then_some(owner));
+    }
+
+    /// `floating` is there for windows that float, with the one they belong to, if any.
+    fn open(
+        &mut self,
+        handle: Handle,
+        look: Look,
+        names: Names,
+        rule: &Rule,
+        floating: Option<Option<WindowId>>,
+    ) {
+        let last_focus = self.shell.focused().filter(|_| !self.is_new);
+        let owner = floating
+            .flatten()
+            .and_then(|owner| self.shell.window(owner));
+        let cell = match (owner, rule.workspace) {
+            (Some(owner), _) => owner.cell(),
+            (_, Some(workspace)) if !self.remembered.contains_key(&handle) => {
+                self.shell.view(workspace)
+            }
+            _ => self.cell_for(handle, look.frame),
+        };
+        self.tell_pointer();
+        let spot = rule.position.map(|[x, y]| Spot::Share(Vec2 { x, y }));
+        let size = rule.size.map(|[w, h]| Vec2 {
+            x: w.get().into(),
+            y: h.get().into(),
+        });
+        let is_free = spot.is_none() && size.is_none();
+        let id = self.shell.open(
+            cell,
+            floating.map(|_| Floating {
+                size: size.unwrap_or(look.frame.size()),
+                spot: spot.unwrap_or(Spot::MIDDLE),
+            }),
+        );
+        self.stay_put(id, cell, look.frame, floating.is_some() && is_free);
+        if rule.floating == Some(false) {
+            self.shell.keep_as_tile(id);
+        }
+        if rule.fullscreen == Some(true) {
+            let kind = self.config.layout.fullscreen;
+            self.shell.set_fullscreen(id, Some(kind));
+        }
+        info!("window {} is {names}", id.number());
+        let has_focus = self.os.foreground() == Some(handle);
+        if let Some(last) = last_focus.filter(|_| cell == self.shell.active_cell() && !has_focus) {
+            self.shell.hover(last);
+        }
+        let is_elsewhere = cell != self.shell.active_cell() && !self.is_new;
+        let app = App {
+            handle,
+            names,
+            look,
+            since: self.now,
+            missing: None,
+            errand: Errand::new(Goal::Parked),
+            hand: None,
+            large: Large::No,
+            sizing: Sizing::default(),
+            is_elsewhere,
+        };
+        self.apps.insert(id, app);
+        self.ids.insert(handle, id);
+    }
+
+    /// The cell for a new window: where it was before, or where the user is. Those that
+    /// have been there before aura-win stay on their screen.
+    fn cell_for(&mut self, handle: Handle, frame: Rect) -> CellId {
+        if let Some(cell) = self.remembered.remove(&handle) {
+            return cell;
+        }
+        let screen = self.shell.screen_at(frame.center());
+        match screen.filter(|_| self.is_new) {
+            Some(screen) => self.shell.view(self.shell.screens()[screen].workspace),
+            None => self.shell.active_cell(),
+        }
+    }
+
+    /// A new tile divides the one it is next to on the side of the mouse.
+    fn tell_pointer(&mut self) {
+        if let Some(cursor) = self.os.cursor()
+            && self.shell.screen_at(cursor) == Some(self.shell.active_screen())
+        {
+            self.shell.pointer_moved(cursor);
+        }
+    }
+
+    /// A window that floats opens where its program has put it, if that can be seen there.
+    fn stay_put(&mut self, id: WindowId, cell: CellId, frame: Rect, is_free: bool) {
+        let screen = self.shell.screen_of(id);
+        let is_here = self
+            .shell
+            .screens()
+            .iter()
+            .any(|s| s.area.contains(frame.center()));
+        if is_free && is_here && self.shell.screen_at(frame.center()) == screen {
+            debug_assert_eq!(self.shell.window(id).map(|w| w.cell()), Some(cell));
+            self.shell.float_at(id, frame);
+        }
+    }
+
+    // --- focus -------------------------------------------------------------
+
+    /// Asks Windows to give the focus to what has it in the shell.
+    fn wish_for_focus(&mut self, lost: bool) {
+        let focused = self.shell.focused().and_then(|id| self.apps.get(&id));
+        let window = focused.map(|app| app.handle);
+        let foreground = self.os.foreground();
+        let has_it = match window {
+            Some(_) => window == foreground,
+            None => foreground.is_some_and(|window| self.os.is_desktop(window)),
+        };
+        if has_it {
+            return;
+        }
+        self.focus.wish(window, foreground, lost, self.now);
+        self.os.give_focus(window);
+    }
+
+    fn follow_focus(&mut self) {
+        let foreground = self.os.foreground();
+        let front = foreground.map(|window| Front {
+            window,
+            is_desktop: self.os.is_desktop(window),
+            is_out_of_sight: (self.ids.get(&window)).is_some_and(|id| !self.is_seen(*id)),
+        });
+        let window = match self.focus.look(front, self.now) {
+            Turn::Nothing => return,
+            Turn::Ask(window) => return self.os.give_focus(window),
+            Turn::Came(window) => window,
+        };
+        if let Some(id) = self.ids.get(&window).copied() {
+            let (now, is_seen) = (self.now, self.is_seen(id));
+            let app = &self.apps[&id];
+            let has_lost = now - self.lost_at < AFTERMATH;
+            let is_unasked = app.is_elsewhere && now - app.since < AFTERMATH;
+            if !is_seen && (has_lost || is_unasked) {
+                return self.wish_for_focus(true);
+            }
+            self.shell.show(id);
+        } else if front.is_some_and(|front| front.is_desktop)
+            && let Some(cursor) = self.os.cursor()
+        {
+            // This is how one goes to a screen without windows.
+            self.shell.pointer_moved(cursor);
+        }
+    }
+
+    /// Not only the user changes who has the focus. When a screen goes away, for example, the
+    /// shell has the user look at another one, but Windows knows nothing about that.
+    fn agree_on_focus(&mut self) {
+        let Some(handle) = self.os.foreground().filter(|_| !self.focus.is_open()) else {
+            return;
+        };
+        let focused = self.shell.focused();
+        let Some(id) = self.ids.get(&handle).copied() else {
+            return;
+        };
+        if focused == Some(id) {
+            self.disagreed = None;
+        } else if self.is_seen(id) {
+            self.shell.focus(id);
+        } else if self.disagreed != Some((handle, focused)) {
+            // Once has to do, or this would go on forever if Windows did not let it have it.
+            self.disagreed = Some((handle, focused));
+            self.wish_for_focus(false);
+        }
+    }
+
+    fn is_seen(&self, id: WindowId) -> bool {
+        self.shell
+            .window(id)
+            .is_some_and(|window| window.is_visible())
+    }
+}

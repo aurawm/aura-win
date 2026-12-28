@@ -1,0 +1,147 @@
+# aura-win configuration.
+#
+# Copy this file to %USERPROFILE%\.config\aura-win\config.toml and keep only what you
+# change: anything left out uses the value shown here. "aura-win do reload", or the key
+# for it, applies what you have changed.
+#
+# If there is a mistake in it, aura-win uses none of it, says what is wrong and goes on
+# with what it had before.
+
+# Key that all bindings below call "mod": super (the Windows key), alt, ctrl or shift.
+#
+# Windows keeps many combinations with the Windows key for itself. With "super",
+# aura-win needs a keyboard hook to get those. It never needs one with "alt", unless
+# another program has taken one of the keys. No program can take super+l.
+modifier = "alt"
+
+# Command for the "terminal" action.
+terminal = "wt"
+
+# Whether the mouse goes along when a key takes you to another window or screen.
+cursor-follows-focus = false
+
+# The border of the window you work in. "" leaves it as Windows draws it. Windows 10
+# does not show it.
+border-focused = "#7dcfff"
+
+[layout]
+# Space between tiles, and between tiles and the screen edges, in px.
+gap = 10
+margin = 10
+# What the key for fullscreen does if it does not say which kind. "pseudo" makes a window
+# as large as if it was the only tile: the margin and the taskbar stay. "real" gives it
+# the whole screen.
+fullscreen = "pseudo"
+
+# ----------------------------------------------------------------- rules ---
+# How the windows of some programs open. "aura-win windows" lists what is there
+# together with the names that rules go by. All of the names in a rule have to fit. If
+# several rules are for the same window they add up, and the last one wins.
+#
+# [[rule]]
+# app-id = "firefox"       # the file of the program without ".exe"
+# class = "MozillaDialog*" # what the program calls this kind of window
+# title = "*video*"        # * stands for anything, and case does not matter
+# ignore = false           # true leaves the window alone, whatever else is said
+# workspace = 2            # 1 to 10, in the cell that it shows
+# fullscreen = false
+# floating = true          # false makes a tile of it, even if there is not enough room for
+#                          # the least size of the window. The rest is for true only:
+# size = [480, 270]        # in px
+# position = [1.0, 1.0]    # [0.0, 0.0] is top left and [1.0, 1.0] bottom right
+#
+# A rule does not take you to another workspace.
+
+# -------------------------------------------------------------- bindings ---
+# Your own bindings are added to these. Set one to "none" to remove it.
+#
+# Modifiers are mod, super, ctrl, alt and shift. Keys are letters, digits, f1 to f24,
+# return, escape, space, tab, backspace, insert, delete, home, end, page_up, page_down,
+# left, right, up, down, print, pause, menu, kp_0 to kp_9, kp_add, kp_subtract,
+# kp_multiply, kp_divide, kp_decimal, and minus, equal, comma, period, slash, semicolon,
+# apostrophe, grave, backslash, bracketleft and bracketright where they are on a US
+# keyboard.
+#
+# Windows cannot tell ctrl+alt from AltGr. If your keyboard writes a letter with AltGr that
+# is used together with ctrl and mod below, set that binding to "none".
+#
+# Actions besides those below:
+#   spawn <command>     runs a command, or opens a file or an address
+#   show-window <n>     goes to the window with that number in "aura-win state"
+[binds]
+"mod+return" = "terminal"
+"mod+q" = "close"
+"mod+shift+space" = "toggle-floating"
+"mod+v" = "toggle-split"
+"mod+f" = "toggle-fullscreen"
+"mod+shift+f" = "toggle-fullscreen real"
+
+"mod+h" = "focus left"
+"mod+j" = "focus down"
+"mod+k" = "focus up"
+"mod+l" = "focus right"
+"mod+left" = "focus left"
+"mod+down" = "focus down"
+"mod+up" = "focus up"
+"mod+right" = "focus right"
+
+# A tile goes past its neighbour or divides it, and a floating window moves a bit.
+"mod+shift+h" = "move left"
+"mod+shift+j" = "move down"
+"mod+shift+k" = "move up"
+"mod+shift+l" = "move right"
+"mod+shift+left" = "move left"
+"mod+shift+down" = "move down"
+"mod+shift+up" = "move up"
+"mod+shift+right" = "move right"
+
+"mod+ctrl+h" = "resize left"
+"mod+ctrl+j" = "resize down"
+"mod+ctrl+k" = "resize up"
+"mod+ctrl+l" = "resize right"
+
+# Has a tile share the slot of the one on that side. Only one of them is shown.
+"mod+ctrl+shift+h" = "join left"
+"mod+ctrl+shift+j" = "join down"
+"mod+ctrl+shift+k" = "join up"
+"mod+ctrl+shift+l" = "join right"
+"mod+n" = "next-tab"
+"mod+shift+n" = "previous-tab"
+
+# Each workspace is three screens wide and three high. These show the next one.
+"mod+ctrl+left" = "look left"
+"mod+ctrl+down" = "look down"
+"mod+ctrl+up" = "look up"
+"mod+ctrl+right" = "look right"
+
+"mod+1" = "workspace 1"
+"mod+2" = "workspace 2"
+"mod+3" = "workspace 3"
+"mod+4" = "workspace 4"
+"mod+5" = "workspace 5"
+"mod+6" = "workspace 6"
+"mod+7" = "workspace 7"
+"mod+8" = "workspace 8"
+"mod+9" = "workspace 9"
+"mod+0" = "workspace 10"
+"mod+shift+1" = "send-to 1"
+"mod+shift+2" = "send-to 2"
+"mod+shift+3" = "send-to 3"
+"mod+shift+4" = "send-to 4"
+"mod+shift+5" = "send-to 5"
+"mod+shift+6" = "send-to 6"
+"mod+shift+7" = "send-to 7"
+"mod+shift+8" = "send-to 8"
+"mod+shift+9" = "send-to 9"
+"mod+shift+0" = "send-to 10"
+# The next one that has a window, the previous one, and the one you were on before.
+"mod+page_down" = "workspace next"
+"mod+page_up" = "workspace previous"
+"mod+b" = "workspace last"
+
+# Windows that wait out of sight, and come to wherever you are.
+"mod+s" = "scratchpad"
+"mod+shift+s" = "send-to scratchpad"
+
+"mod+shift+c" = "reload"
+"mod+shift+e" = "quit"

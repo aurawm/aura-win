@@ -1,0 +1,140 @@
+//! Which monitors there are.
+
+use std::cell::RefCell;
+use std::mem::{size_of, zeroed};
+
+use windows_sys::Win32::Foundation::{LPARAM, RECT};
+use windows_sys::Win32::Graphics::Gdi::{
+    DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
+    MONITORINFOEXW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME;
+use windows_sys::core::BOOL;
+
+use super::{narrow, to_rect};
+use crate::geom::Rect;
+use crate::manager::Monitor;
+
+/// Finds monitors, and remembers what they are called.
+#[derive(Debug, Default)]
+pub struct Monitors {
+    /// Devices, where they are, and the names they had when that was last different.
+    names: RefCell<Vec<(Device, String)>>,
+}
+
+/// What Windows calls a monitor for now, and where that is.
+type Device = ([u16; 32], Rect);
+
+unsafe extern "system" fn collect(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {
+    // SAFETY: `found` is the vector that `all_infos` passes on, and nobody else uses it
+    // while the monitors are counted. The size tells Windows which structure this is.
+    unsafe {
+        let found = &mut *(found as *mut Vec<MONITORINFOEXW>);
+        let mut info: MONITORINFOEXW = zeroed();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(monitor, (&raw mut info).cast()) != 0 {
+            found.push(info);
+        }
+    }
+    1
+}
+
+fn all_infos() -> Vec<MONITORINFOEXW> {
+    let mut found: Vec<MONITORINFOEXW> = Vec::new();
+    // SAFETY: `collect` only runs during this call, for which the vector lives.
+    unsafe {
+        let to = (&raw mut found) as LPARAM;
+        EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(collect), to);
+    }
+    found
+}
+
+impl Monitors {
+    pub fn all(&self) -> Vec<Monitor> {
+        let mut infos = all_infos();
+        infos.sort_by_key(|info| {
+            let area = info.monitorInfo.rcMonitor;
+            (area.left, area.top)
+        });
+        let devices: Vec<Device> = (infos.iter())
+            .map(|info| (info.szDevice, to_rect(info.monitorInfo.rcMonitor)))
+            .collect();
+        let mut names = self.names.borrow_mut();
+        if !names.iter().map(|(device, _)| device).eq(&devices) {
+            *names = named(devices);
+        }
+        let all = infos.iter().zip(names.iter());
+        let all = all.map(|(info, ((_, area), name))| Monitor {
+            name: name.clone(),
+            area: *area,
+            usable: to_rect(info.monitorInfo.rcWork),
+        });
+        all.collect()
+    }
+}
+
+/// Gives each device a name of its own, even if Windows cannot tell some of them apart.
+fn named(devices: Vec<Device>) -> Vec<(Device, String)> {
+    let mut all: Vec<(Device, String)> = Vec::new();
+    for device in devices {
+        let name = lasting_name(&device.0).unwrap_or_else(|| narrow(&device.0));
+        let same = all
+            .iter()
+            .filter(|(_, other)| other.starts_with(&name))
+            .count();
+        let name = match same {
+            0 => name,
+            _ => format!("{name} ({})", same + 1),
+        };
+        all.push((device, name));
+    }
+    all
+}
+
+/// "DISPLAY1" may be another monitor tomorrow. This name says which kind of monitor it is
+/// and where it is plugged in.
+fn lasting_name(device: &[u16; 32]) -> Option<String> {
+    // SAFETY: the size tells Windows which structure this is, and the name of the device
+    // ends with a zero because Windows has written it.
+    let id = unsafe {
+        let mut display: DISPLAY_DEVICEW = zeroed();
+        display.cb = size_of::<DISPLAY_DEVICEW>() as u32;
+        let flags = EDD_GET_DEVICE_INTERFACE_NAME;
+        (EnumDisplayDevicesW(device.as_ptr(), 0, &raw mut display, flags) != 0)
+            .then(|| narrow(&display.DeviceID))?
+    };
+    shortened(&id)
+}
+
+/// Turns `\\?\DISPLAY#GSM5B09#5&2c0e9c7&0&UID4352#{...}` into what is between the first "#"
+/// and the last one.
+fn shortened(id: &str) -> Option<String> {
+    let (_, rest) = id.split_once('#')?;
+    let (name, _) = rest.rsplit_once('#')?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_says_which_monitor_it_is() {
+        let id = r"\\?\DISPLAY#GSM5B09#5&2c0e9c7&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+        assert_eq!(shortened(id).unwrap(), "GSM5B09#5&2c0e9c7&0&UID4352");
+        assert_eq!(shortened(""), None);
+        assert_eq!(shortened("a#b"), None);
+    }
+
+    #[test]
+    fn there_are_monitors_and_their_names_stay_the_same() {
+        let monitors = Monitors::default();
+        let all = monitors.all();
+        assert!(
+            all.iter()
+                .all(|m| m.area.area() > 0.0 && !m.name.is_empty())
+        );
+        assert_eq!(monitors.all(), all);
+        assert_eq!(Monitors::default().all(), all);
+    }
+}

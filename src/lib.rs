@@ -1,0 +1,16 @@
+//! aura-win: a tiling window manager for Windows with the core of aura.
+//!
+//! `geom`, `layout`, `physics`, `shell` and `rules` come from aura and know nothing about
+//! Windows. `manager` brings them together with what is on the desktop, which it only sees
+//! through a trait. `win32` is that desktop, and the only place with system calls.
+
+pub mod config;
+pub mod geom;
+pub mod keys;
+pub mod layout;
+pub mod manager;
+pub mod physics;
+pub mod rules;
+pub mod shell;
+#[cfg(windows)]
+pub mod win32;

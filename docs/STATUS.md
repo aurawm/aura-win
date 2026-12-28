@@ -1,0 +1,60 @@
+# Project Status
+
+Last reviewed: 2026-12-28
+
+## Current State
+
+The first step, reliable tiling, is implemented. It has managed a real desktop three times,
+for less than two minutes each.
+
+## Verified
+
+With real windows of a test program, on desktops that nobody sees (`cargo test --test live`):
+
+- Tiles, workspaces, dialogs, and windows that are hidden, minimised, maximised or without a
+  title bar.
+- Windows that cannot get small: they get more room from the others, or float until there is
+  enough. A program that is busy for 3 s is not mistaken for one of them.
+- A window that hangs for 7 s: no action took longer than 100 ms to be answered.
+- A flood of 5,000 windows: at most 250 ms for an answer, and all windows in place afterwards.
+- After aura-win is killed, all windows go back. One that hangs meanwhile goes back later.
+- Opening and closing 200 windows leaves no additional windows, handles or memory behind.
+- With 30 windows and nothing to do, it used no measurable processor time in 10 s.
+- `start`, `stop`, `do`, `state`, reloading, and mistakes in the configuration.
+
+On a real desktop:
+
+- With six windows on one screen, the focus was where aura-win said after every change, by command
+  and by key. Going to an empty workspace took less than 10 ms.
+- After 12 s without a change no window had moved, and it had used 0.5 % of one processor core.
+- Apple Music (1082 by 421 px) and LM Studio (500 px wide), which cannot get small, did not cover
+  a tile. Apple Music floated for lack of room, was a tile on an empty workspace, and floated
+  again when it came back.
+- After it had stopped, every window that it had managed was where it had been.
+- Keys arrive both ways, registered and with the hook (F24).
+- `aura-win windows` recognises Alacritty, Apple Music, Discord, LM Studio, Thunderbird, Waterfox
+  and WezTerm as tiles.
+
+With a desktop that only exists in tests: monitors that come and go, lost events, windows that
+refuse to move, to get smaller or to stay, focus that is stolen or denied, and random mixtures of these.
+
+## Partial or Missing
+
+- No tab bar: windows that share a slot show no sign of the others.
+- Windows of an administrator are left alone, and lie above or below the tiles.
+- Windows with neither a title bar nor edges are left alone, and no rule can change that.
+- Windows on another virtual desktop of Windows lose their exact place in the layout.
+- ctrl+alt is the same as AltGr, and super+l always locks the screen.
+
+## Unverified
+
+- Resizing next to a window that cannot get small, on a real desktop. A tile got narrower there
+  when it was to get wider. That is fixed, but only tests have shown it.
+- Dragging or resizing a window with the mouse on a real desktop.
+- Real sleep, a real locked screen, and plugging in real monitors, also with different scales.
+- Running for a whole day.
+- Windows 10.
+
+This file describes present reality, not planned work. Keep plans in
+[ROADMAP.md](ROADMAP.md), and avoid treating a passing test as evidence for
+behavior the test does not exercise.

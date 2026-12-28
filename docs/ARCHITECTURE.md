@@ -1,0 +1,76 @@
+# Architecture
+
+## Overview
+
+```text
+ keyboard ──┐
+ listener ──┼─ messages ─▶ run (one thread) ─▶ manager ─▶ shell, layout, physics
+ pipe ──────┘                                    │
+                                                 ▼ trait Os
+                                    win32::desktop ─▶ hands (thread)
+ watchdog: a second process that waits for the first one to end
+```
+
+## Components and Ownership
+
+| Part | Responsibility |
+| --- | --- |
+| `geom`, `layout`, `physics`, `shell` | Aura's core: where windows belong. Knows nothing of Windows. |
+| `config`, `rules`, `keys` | What the user can choose. |
+| `manager` | Compares what there is with what should be, and closes the gap. |
+| `manager::os` | The trait `Os`: all that the manager can see and do. |
+| `win32` | The only place with system calls. |
+| `main` | The command line. |
+
+`physics` is the same as in aura, and `geom` has two more functions. `layout` and `shell` also
+know windows that cannot be as small as their tile. `shell` differs in how it gets its settings
+as well, and in `float_at` for windows that move by themselves.
+
+## Boundaries
+
+- Only `win32` contains `unsafe` code. Nothing else depends on it, apart from `main`.
+- Tests replace `Os` with a desktop that loses events, hangs, refuses and changes monitors.
+- Other programs talk to aura-win through a named pipe that only the same user and
+  administrators can write to. Every session and desktop has its own, and the pipe is also what
+  keeps a second aura-win from starting.
+
+## Important Flows
+
+**A look.** `Manager::reconcile` reads every window and monitor, updates the shell, and asks
+for the changes that are missing. It runs after an event, after a key, when a request is due
+for another try, and at least once a second. It takes at most a tenth of the time, however many
+events there are.
+
+**A request.** All changes to windows are asynchronous, so nothing waits for a program that
+hangs. The next looks check whether a change has come true and ask again, less and less often.
+A window that keeps moving itself is left in peace for some seconds. Only giving the focus has
+no such call, so that happens on the thread `hands`.
+
+**Room for windows.** Programs do not say how small their windows can get, and asking them would
+mean to wait. So `manager::sizes` learns it from windows that stay larger than they were asked to
+be. When that is not clear, one request is a test that tells such a window from a terminal, which
+only comes in whole characters, and from a program that is slow. The layout then moves the
+boundaries around the window, but leaves the others 240 by 160 px if they had that. If there is
+not enough room, the window that is furthest from fitting floats until there is. A user who makes
+it a tile again gets one that covers its neighbours. Whoever resizes a tile starts from where the
+boundaries are, not from where they would be without such windows, and gets no further than there
+is room.
+
+**Workspaces.** Windows of other workspaces are moved below all screens and are not hidden, so
+the taskbar still knows them.
+
+**Coming back.** Before aura-win first moves a window it attaches a note to it that says where
+it was. When aura-win ends for any reason, whoever is left reads the notes: aura-win itself, the
+watchdog, or `aura-win rescue`.
+
+**Keys.** Windows tells aura-win about registered combinations. Only those that it refuses to
+register need a keyboard hook, which is put in place again every 30 seconds.
+
+## Constraints
+
+- Windows of an administrator cannot be moved by a program without those rights.
+- Windows gives neither the focus nor keys to a desktop that is not on the screen, so tests
+  cannot cover those there.
+
+Keep this document aligned with the implemented system. Record consequential
+changes in `adr/` rather than turning this page into a decision history.

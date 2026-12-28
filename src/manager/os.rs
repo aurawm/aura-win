@@ -1,0 +1,115 @@
+//! What the manager can see of a desktop, and what it can do there.
+//!
+//! Nothing here may wait for another program. A program that hangs must not be able to
+//! hold up the manager, so every change is only a request, and whoever makes one has to
+//! look later whether it has come true.
+
+use crate::config::Color;
+use crate::geom::{Rect, Vec2, vec2};
+use crate::rules::Names;
+
+/// How Windows calls a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Handle(pub isize);
+
+/// A window at one moment.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Look {
+    /// Whether the program wants it to be seen.
+    pub is_shown: bool,
+    /// Whether Windows hides it all the same, for example on another virtual desktop.
+    pub is_cloaked: bool,
+    pub is_minimised: bool,
+    pub is_maximised: bool,
+    /// Whether somebody moves or resizes it with the mouse right now.
+    pub is_in_hand: bool,
+    pub is_child: bool,
+    pub is_tool: bool,
+    /// Whether it cannot have the focus.
+    pub is_inert: bool,
+    pub has_caption: bool,
+    pub can_resize: bool,
+    /// Whether its user can minimise or maximise it.
+    pub has_buttons: bool,
+    /// The window it belongs to, such as that of a dialog.
+    pub owner: Option<Handle>,
+    /// What Windows calls its rectangle. Most windows have invisible edges to take hold of.
+    pub outer: Rect,
+    /// What one can see of it.
+    pub frame: Rect,
+}
+
+impl Look {
+    /// Whether it has nothing by which its user could move or resize it. Many programs draw
+    /// a title bar themselves and tell Windows that they have none, but keep the rest.
+    /// Menus never had any of it, and videos and games take all of it off to fill a screen.
+    pub fn is_bare(&self) -> bool {
+        !self.has_caption && !(self.can_resize && self.has_buttons)
+    }
+
+    /// The outer rectangle for which one would see `frame`.
+    pub fn outer_for(&self, frame: Rect) -> Rect {
+        // While it is maximised or minimised, the edges are not what they usually are.
+        if self.is_maximised || self.is_minimised {
+            return frame;
+        }
+        let min = self.outer.min() - self.frame.min();
+        let max = self.outer.max() - self.frame.max();
+        Rect::from_min_size(frame.min() + min, frame.size() + max - min)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Monitor {
+    /// The same whenever the monitor comes back.
+    pub name: String,
+    pub area: Rect,
+    /// The part that the taskbar and other bars leave.
+    pub usable: Rect,
+}
+
+pub trait Os {
+    /// Windows that are not part of another one and that their programs want to be seen,
+    /// front to back.
+    fn windows(&self) -> Vec<Handle>;
+    /// Nothing if the window does not exist any more.
+    fn look(&self, window: Handle) -> Option<Look>;
+    fn names(&self, window: Handle) -> Names;
+    fn is_hung(&self, window: Handle) -> bool;
+    fn monitors(&self) -> Vec<Monitor>;
+    fn foreground(&self) -> Option<Handle>;
+    /// Whether this is what one sees behind all windows.
+    fn is_desktop(&self, window: Handle) -> bool;
+    fn cursor(&self) -> Option<Vec2>;
+
+    /// Notes down where a window is, so that it can go back there whatever happens. Says
+    /// whether aura-win may move it at all.
+    fn claim(&mut self, window: Handle, look: &Look) -> bool;
+    fn place(&mut self, window: Handle, outer: Rect);
+    /// Moves a window as it is, even if it is maximised.
+    fn move_to(&mut self, window: Handle, corner: Vec2);
+    /// Places a window that is maximised, which it no longer is then.
+    fn unmaximise(&mut self, window: Handle, outer: Rect);
+    fn put_below(&mut self, window: Handle, above: Handle);
+    /// Gives the focus to a window, or to the desktop.
+    fn give_focus(&mut self, window: Option<Handle>);
+    /// Nothing for the usual one.
+    fn set_border(&mut self, window: Handle, color: Option<Color>);
+    fn close(&mut self, window: Handle);
+    fn move_cursor(&mut self, to: Vec2);
+    fn run(&mut self, command: &str);
+}
+
+/// Whether two rectangles are the same, up to rounding.
+pub fn is_same(a: Rect, b: Rect) -> bool {
+    const TOLERANCE: f64 = 1.5;
+    let is_close = |by: Vec2| by.x.abs() <= TOLERANCE && by.y.abs() <= TOLERANCE;
+    is_close(a.min() - b.min()) && is_close(a.max() - b.max())
+}
+
+/// Whether nothing is left to see of `area` behind `frame`.
+pub fn covers(frame: Rect, area: Rect) -> bool {
+    let grown = Rect::from_min_size(frame.min() - vec2(1.5, 1.5), frame.size() + vec2(3.0, 3.0));
+    let (min, max) = (grown.min(), grown.max());
+    min.x <= area.x && min.y <= area.y && max.x >= area.max().x && max.y >= area.max().y
+}
