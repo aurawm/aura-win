@@ -45,8 +45,9 @@ fn the_other_tile_makes_room_for_one_that_is_carried() {
     let before = stage.frame(right);
     take(&stage, left, TITLE_BAR);
     let way = vec2(before.x - stage.frame(left).x + 40.0, 120.0);
+    let carried = stage.frame(left).translated(way);
     move_by(&stage, left, way, way);
-    let carried = stage.frame(left);
+    until("it has come along", || stage.frame(left) == carried);
     until("there is room", || !is_close(stage.frame(right), before));
     wait(0.5);
     // Nobody pulls it out of the hand meanwhile.

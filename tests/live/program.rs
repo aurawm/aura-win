@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::mem::{size_of, zeroed};
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -63,10 +64,17 @@ pub const CANCEL: u32 = WM_APP + 12;
 /// Windows keeps the cursor away from bars meanwhile, and that is the real cursor although
 /// the desktop is another one. This ends that.
 const FREE: u32 = WM_APP + 13;
+/// How often a window is taken again before that is given up, and how long to wait before.
+/// That has to be less than aura-win waits until it believes that nobody holds it.
+const MOST_GRABS: u32 = 100;
+const REGRAB: Duration = Duration::from_millis(5);
 
 thread_local! {
     /// Where the window that was let go belongs. Windows would have it follow the cursor.
     static LET_GO: Cell<Option<RECT>> = const { Cell::new(None) };
+    /// Whether a window is meant to be in the hand. Windows sometimes ends the loop before
+    /// anybody has let go, and then the window is taken again.
+    static IS_HELD: Cell<bool> = const { Cell::new(false) };
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -151,8 +159,11 @@ unsafe extern "system" fn procedure(
         TAKE => take(hwnd, wparam),
         PULL => pull(hwnd, wparam, lparam),
         RELEASE => release(hwnd),
-        // SAFETY: as above.
-        CANCEL => drop(unsafe { PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE.into(), 0) }),
+        CANCEL => {
+            IS_HELD.set(false);
+            // SAFETY: as above.
+            unsafe { PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE.into(), 0) };
+        }
         // It does what it wants to do about the cursor only after this.
         // SAFETY: as above.
         WM_ENTERSIZEMOVE => drop(unsafe { PostMessageW(hwnd, FREE, 0, 0) }),
@@ -217,10 +228,18 @@ fn take(hwnd: HWND, edge: usize) {
         0 => SC_MOVE as usize | HTCAPTION as usize,
         edge => SC_SIZE as usize | edge,
     };
-    press(true);
-    // SAFETY: this is the thread that the window belongs to. This only returns once nobody
-    // holds it any more, and all other messages arrive meanwhile.
-    unsafe { DefWindowProcW(hwnd, WM_SYSCOMMAND, what, 0) };
+    IS_HELD.set(true);
+    for _ in 0..MOST_GRABS {
+        press(true);
+        // SAFETY: this is the thread that the window belongs to. This only returns once nobody
+        // holds it any more, and all other messages arrive meanwhile.
+        unsafe { DefWindowProcW(hwnd, WM_SYSCOMMAND, what, 0) };
+        if !IS_HELD.get() {
+            break;
+        }
+        std::thread::sleep(REGRAB);
+    }
+    IS_HELD.set(false);
     LET_GO.set(None);
 }
 
@@ -230,7 +249,8 @@ fn release(hwnd: HWND) {
     unsafe {
         let mut place: RECT = zeroed();
         GetWindowRect(hwnd, &raw mut place);
-        LET_GO.set(Some(place));
+        // Otherwise the loop is over, and nobody would let it move again.
+        LET_GO.set(IS_HELD.replace(false).then_some(place));
         press(false);
         PostMessageW(hwnd, WM_LBUTTONUP, 0, 0);
     }

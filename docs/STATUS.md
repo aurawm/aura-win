@@ -59,6 +59,8 @@ With a desktop that only exists in tests:
   goes back to its place.
 - A window that somebody minimises within 3 s after the monitors have changed, or 1 s after
   unlocking the screen, comes back once.
+- When all live tests run at once, one of them sometimes fails, because Windows holds up its windows
+  for seconds. One after the other (`cargo test --test live -- --test-threads=1`) they pass.
 - Windows on another virtual desktop of Windows lose their exact place in the layout.
 - ctrl+alt is the same as AltGr, and super+l always locks the screen.
 
