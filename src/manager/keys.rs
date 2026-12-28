@@ -4,13 +4,30 @@
 use anyhow::{Context, Result};
 use tracing::info;
 
-use super::{Manager, Os};
+use super::{Handle, Manager, Os};
 use crate::config::{Action, Binding};
+use crate::rules::Rule;
 
 impl<O: Os> Manager<O> {
+    /// Whether the window with the focus is to get them now.
     pub fn gives_all_keys(&self) -> bool {
         let foreground = self.os.foreground();
-        foreground.is_some_and(|window| self.with_all_keys.contains(&window))
+        foreground.is_some_and(|window| self.has_all_keys(window))
+    }
+
+    /// Whether a window gets them while it has the focus. What its user has said counts more than
+    /// a rule.
+    pub(super) fn has_all_keys(&self, window: Handle) -> bool {
+        let chosen = self.chosen_keys.get(&window).copied();
+        chosen.unwrap_or_else(|| {
+            let rule = || Rule::combined(&self.config.rule, &self.os.names(window));
+            self.can_have_keys(window) && rule().all_keys == Some(true)
+        })
+    }
+
+    /// Without its keys nobody could leave an empty workspace.
+    fn can_have_keys(&self, window: Handle) -> bool {
+        !self.os.is_desktop(window) && !self.os.is_bar(window)
     }
 
     /// What the keys do. If a window gets all of them, only the one is left that takes them back.
@@ -23,23 +40,23 @@ impl<O: Os> Manager<O> {
     /// Gives all keys to the window with the focus, or takes them back.
     pub(super) fn take_keys(&mut self) -> Result<()> {
         let window = (self.os.foreground())
-            .filter(|window| !self.os.is_desktop(*window) && !self.os.is_bar(*window))
+            .filter(|window| self.can_have_keys(*window))
             .context("no window has the focus")?;
+        let gets_them = !self.has_all_keys(window);
         let names = self.os.names(window);
-        if self.with_all_keys.remove(&window) {
-            info!("{names} does not get all keys any more");
-        } else {
-            info!("{names} gets all keys");
-            self.with_all_keys.insert(window);
+        match gets_them {
+            true => info!("{names} gets all keys"),
+            false => info!("{names} does not get all keys any more"),
         }
+        self.chosen_keys.insert(window, gets_them);
         Ok(())
     }
 
     /// Windows may call another window the same later.
     pub(super) fn forget_keys(&mut self) {
         let Self {
-            with_all_keys, os, ..
+            chosen_keys, os, ..
         } = self;
-        with_all_keys.retain(|window| os.look(*window).is_some());
+        chosen_keys.retain(|window, _| os.look(*window).is_some());
     }
 }

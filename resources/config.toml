@@ -50,6 +50,7 @@ fullscreen = "pseudo"
 # ignore = false           # true leaves the window alone, whatever else is said
 # workspace = 2            # 1 to 10, in the cell that it shows
 # fullscreen = false
+# all-keys = false         # true is for games and remote desktops: "take-keys" from the start
 # floating = true          # false makes a tile of it, even if there is not enough room for
 #                          # the least size of the window. The rest is for true only:
 # size = [480, 270]        # in px
@@ -150,7 +151,8 @@ fullscreen = "pseudo"
 
 # For games and remote desktops: the window with the focus gets all keys, also those that
 # something is bound to here. Its border has no colour then. The same key takes them back, and
-# they are back as long as another window has the focus.
+# they are back as long as another window has the focus. A rule with all-keys = true does this for
+# every window of a program.
 "mod+shift+g" = "take-keys"
 
 # Locks the screen, as super+l does. The other one switches all screens off once you have let go

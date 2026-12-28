@@ -54,6 +54,79 @@ fn a_window_that_aura_win_leaves_alone_can_have_them_as_well() {
     assert!(room.gives_all_keys());
 }
 
+const GAMES: &str = "[[rule]]\napp-id = \"game*\"\nall-keys = true";
+
+#[test]
+fn a_rule_gives_all_keys_to_every_window_of_a_program() {
+    let mut room = Room::with(GAMES, |_| {});
+    for name in ["game", "game 2"] {
+        let game = room.open(name);
+        assert!(room.gives_all_keys());
+        assert!(!room.desktop().window(game).has_border);
+    }
+    let other = room.open("other");
+    assert!(!room.gives_all_keys());
+    assert!(room.desktop().window(other).has_border);
+}
+
+#[test]
+fn whoever_takes_them_back_has_the_last_word() {
+    let mut room = Room::with(GAMES, |_| {});
+    let game = room.open("game");
+    room.act("take-keys");
+    assert!(!room.gives_all_keys());
+    assert!(room.desktop().window(game).has_border);
+    room.open("other");
+    room.desktop().activate(game);
+    room.wait(0.2);
+    assert!(!room.gives_all_keys());
+    // That was only about this one.
+    room.open("game 2");
+    assert!(room.gives_all_keys());
+    room.desktop().activate(game);
+    room.wait(0.2);
+    room.act("take-keys");
+    assert!(room.gives_all_keys());
+}
+
+#[test]
+fn a_rule_also_counts_for_windows_that_are_left_alone() {
+    let mut room = Room::with(&format!("{GAMES}\nignore = true"), |_| {});
+    let game = room.open("game");
+    assert!(!room.manager.ids.contains_key(&game));
+    assert!(room.gives_all_keys());
+}
+
+/// Otherwise nobody could leave an empty workspace any more.
+#[test]
+fn no_rule_gives_all_keys_to_the_desktop() {
+    let rule = "[[rule]]\napp-id = \"*\"\nall-keys = true";
+    let mut room = Room::with(rule, |_| {});
+    for nothing in [None, Some(DESKTOP), Some(TASKBAR)] {
+        room.desktop().foreground = nothing;
+        assert!(!room.gives_all_keys());
+    }
+    room.open("a");
+    assert!(room.gives_all_keys());
+}
+
+#[test]
+fn a_new_rule_counts_at_once_but_not_against_the_user() {
+    let mut room = Room::new();
+    let [first, second] = ["game", "game 2"].map(|name| room.open(name));
+    // Gives them, and takes them back.
+    room.act("take-keys");
+    room.act("take-keys");
+    room.manager.reconfigure(Config::parse(GAMES).unwrap());
+    assert!(!room.gives_all_keys());
+    room.desktop().activate(first);
+    assert!(room.gives_all_keys());
+    room.manager.reconfigure(Config::parse("").unwrap());
+    assert!(!room.gives_all_keys());
+    room.desktop().activate(second);
+    assert!(!room.gives_all_keys());
+}
+
 #[test]
 fn there_has_to_be_a_window() {
     let mut room = Room::new();
@@ -72,7 +145,7 @@ fn it_forgets_windows_that_are_gone() {
     room.act("take-keys");
     room.desktop().close(game);
     room.wait(0.2);
-    assert!(room.manager.with_all_keys.is_empty());
+    assert!(room.manager.chosen_keys.is_empty());
 }
 
 #[test]

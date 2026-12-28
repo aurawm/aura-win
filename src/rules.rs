@@ -22,6 +22,8 @@ pub struct Rule {
     pub workspace: Option<usize>,
     pub floating: Option<bool>,
     pub fullscreen: Option<bool>,
+    /// Whether it gets all keys while it has the focus, also those that something is bound to.
+    pub all_keys: Option<bool>,
     /// In px.
     pub size: Option<[NonZeroU16; 2]>,
     /// How much of the space that a floating window leaves is to the left of it
@@ -68,6 +70,7 @@ impl Rule {
             workspace: rule.workspace.or(all.workspace),
             floating: rule.floating.or(all.floating),
             fullscreen: rule.fullscreen.or(all.fullscreen),
+            all_keys: rule.all_keys.or(all.all_keys),
             size: rule.size.or(all.size),
             position: rule.position.or(all.position),
         })
@@ -192,12 +195,14 @@ mod tests {
             [[rule]]
             app-id = "firefox"
             workspace = 2
+            all-keys = true
             [[rule]]
             app-id = "firefox"
             title = "picture-in-picture"
             floating = true
             size = [480, 270]
             position = [1, 0.5]
+            all-keys = false
             [[rule]]
             class = "#32770"
             ignore = true
@@ -224,5 +229,7 @@ mod tests {
         assert_eq!((small.workspace, small.floating), (Some(1), Some(true)));
         assert_eq!(small.size.unwrap().map(NonZeroU16::get), [480, 270]);
         assert_eq!(small.position, Some([1.0, 0.5]));
+        let all_keys = [combined("firefox", "News").all_keys, small.all_keys];
+        assert_eq!(all_keys, [Some(true), Some(false)]);
     }
 }

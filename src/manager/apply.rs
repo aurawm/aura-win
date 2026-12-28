@@ -167,8 +167,7 @@ impl<O: Os> Manager<O> {
     /// The border says where the keys of aura-win go, so a window that gets all keys has none.
     fn mark_focused(&mut self) {
         let focused = self.shell.focused().and_then(|id| self.apps.get(&id));
-        let focused =
-            (focused.map(|app| app.handle)).filter(|window| !self.with_all_keys.contains(window));
+        let focused = (focused.map(|app| app.handle)).filter(|window| !self.has_all_keys(*window));
         if focused == self.marked || self.config.border_focused.is_none() {
             return;
         }

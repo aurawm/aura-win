@@ -129,7 +129,7 @@ impl<O: Os> Manager<O> {
                 is_visible: window.is_visible(),
                 is_focused: shell.focused() == Some(*id),
                 is_floating: window.is_floating(),
-                has_all_keys: self.with_all_keys.contains(&app.handle),
+                has_all_keys: self.has_all_keys(app.handle),
                 is_out_of_room: shell.is_out_of_room(*id),
                 fullscreen: shell.fullscreen_kind(*id).map(|kind| match kind {
                     FullscreenKind::Pseudo => "pseudo",

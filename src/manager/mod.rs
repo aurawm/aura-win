@@ -108,8 +108,8 @@ pub struct Manager<O> {
     calm_at: f64,
     /// Where the cursor was when the mouse has said something last, or aura-win has moved it.
     pointed_to: Option<Vec2>,
-    /// Windows that get all keys while they have the focus.
-    with_all_keys: HashSet<Handle>,
+    /// Whether windows get all keys while they have the focus, if their user has said so.
+    chosen_keys: HashMap<Handle, bool>,
 }
 
 impl<O: Os> Manager<O> {
@@ -134,7 +134,7 @@ impl<O: Os> Manager<O> {
             ticked_at: 0.0,
             calm_at: f64::NEG_INFINITY,
             pointed_to: None,
-            with_all_keys: HashSet::new(),
+            chosen_keys: HashMap::new(),
             now: 0.0,
         }
     }

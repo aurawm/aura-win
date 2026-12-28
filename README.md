@@ -51,6 +51,14 @@ next to it.
 A window gets the focus as soon as you point at it, and the cursor goes along when a key takes you
 to another one. `focus-follows-mouse = false` and `cursor-follows-focus = false` turn that off.
 
+Games and remote desktops can have all keys from the start, with a rule in the configuration:
+
+```toml
+[[rule]]
+app-id = "mstsc"   # the file of the program without ".exe"
+all-keys = true
+```
+
 To change any of this, copy [resources/config.toml](resources/config.toml) to
 `%USERPROFILE%\.config\aura-win\config.toml`. It describes every option and action. In the
 background, aura-win writes its log to `%LOCALAPPDATA%\aura-win\aura-win.log`.

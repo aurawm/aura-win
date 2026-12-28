@@ -22,7 +22,7 @@ headings that have no entries for a release.
 - A window gets the focus when the mouse points at it, and the cursor goes along when a key takes
   you to another window or screen. `focus-follows-mouse` and `cursor-follows-focus` turn that off.
 - `take-keys` gives all keys to a game or a remote desktop while it has the focus, and takes them
-  back.
+  back. A rule with `all-keys = true` gives them to every window of a program.
 - `show-keys` shows what all the keys do, just as they are configured, until you press any key.
 - `lock` locks the screen, and `screens-off` switches all screens off until you touch a key or the
   mouse.

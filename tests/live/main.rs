@@ -328,6 +328,11 @@ fn a_new_configuration_counts_and_a_broken_one_does_not() {
     until("there is a margin", || {
         is_close(stage.frame("app 0"), smaller)
     });
+    let has_all_keys = || stage.state()["windows"][0]["has_all_keys"] == true;
+    assert!(!has_all_keys());
+    stage.rewrite_config("[[rule]]\nclass = \"AuraWinTest\"\nall-keys = true");
+    stage.act("reload");
+    assert!(has_all_keys());
     let mistake = aura_win::win32::ask("do fly").unwrap_err().to_string();
     assert!(mistake.contains("not an action"), "{mistake}");
     let mistake = aura_win::win32::ask("do take-keys")

@@ -59,8 +59,8 @@ With a desktop that only exists in tests:
 
 - No tab bar: windows that share a slot show no sign of the others.
 - Windows of an administrator are left alone, and lie above or below the tiles.
-- Programs cannot ask for all keys, so their user has to give them with `take-keys`, once for every
-  window. If a program opens another window, that does not get them.
+- Programs cannot ask for all keys, so their user has to give them: with `take-keys` to one window,
+  or with a rule to all windows of a program.
 - As long as a window that aura-win leaves alone has the focus, pointing at another one does
   nothing. It takes a click or a key. Menus that a program draws itself may close when the mouse
   leaves them for another window.
