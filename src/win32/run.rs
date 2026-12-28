@@ -180,6 +180,7 @@ pub fn run(options: Options) -> Result<()> {
         watchdog: Watchdog::default(),
         start: Instant::now(),
         looked_at: f64::NEG_INFINITY,
+        saw_all_at: f64::NEG_INFINITY,
         pause: LEAST_PAUSE,
         is_due: true,
         is_locked: false,
@@ -200,6 +201,8 @@ struct State {
     start: Instant,
     /// When the manager has looked last, in seconds since the start.
     looked_at: f64,
+    /// The same, but at everything.
+    saw_all_at: f64,
     /// How long to wait at least before the next look.
     pause: f64,
     /// Whether something has happened since then.
@@ -244,11 +247,18 @@ impl State {
     fn look(&mut self) {
         let start = self.now();
         self.is_locked = is_locked();
+        let is_recent = !self.is_due && start - self.saw_all_at < RESYNC;
         self.is_due = false;
         // Before it looks, so that it hears of what happens meanwhile.
         self.bell.silence();
         if !self.is_locked {
-            self.manager.reconcile(start);
+            match is_recent && self.manager.is_in_hand() {
+                true => self.manager.follow(start),
+                false => {
+                    self.manager.reconcile(start);
+                    self.saw_all_at = start;
+                }
+            }
         }
         self.watchdog.look(start);
         self.looked_at = self.now();

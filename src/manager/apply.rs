@@ -69,11 +69,16 @@ impl<O: Os> Manager<O> {
         let Some(goal) = self.goal(id) else { return };
         let is_there = self.is_there(id, goal);
         let is_hung = !is_there && self.os.is_hung(self.apps[&id].handle);
-        let now = self.now;
+        let (now, is_in_flux) = (self.now, self.is_in_hand());
         let Some(app) = self.apps.get_mut(&id) else {
             return;
         };
         if app.errand.goal() != goal {
+            // As long as something is in the hand there is a new goal all the time. A slow
+            // program only gets the latest one, or it would be busy with all of them.
+            if is_in_flux && app.errand.is_waiting(app.look.frame, now, is_hung) {
+                return;
+            }
             app.errand = Errand::new(goal);
         }
         match app.errand.step(is_there, app.look.frame, now, is_hung) {

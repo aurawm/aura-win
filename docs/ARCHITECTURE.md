@@ -38,13 +38,21 @@ as well, and in `float_at` for windows that move by themselves.
 
 **A look.** `Manager::reconcile` reads every window and monitor, updates the shell, and asks
 for the changes that are missing. It runs after an event, after a key, when a request is due
-for another try, and at least once a second. It takes at most a tenth of the time, however many
+for another try, and at least once a second. While a window is in the hand, `Manager::follow` does
+less of that more often. It takes at most a tenth of the time, however many
 events there are.
 
 **A request.** All changes to windows are asynchronous, so nothing waits for a program that
 hangs. The next looks check whether a change has come true and ask again, less and less often.
 A window that keeps moving itself is left in peace for some seconds. Only giving the focus has
 no such call, so that happens on the thread `hands`.
+
+**The hand.** Windows itself moves a window that somebody drags. Meanwhile aura-win looks about 60
+times a second, but only at the windows that it knows, and leaves that one alone. `manager::hand`
+tells the shell where it is, so the others are always where they would stay if it was let go. What
+counts is where the window is and not the cursor, which may have gone on. A slow program is only
+asked again once it has done something about the last request. Windows says that nobody holds a
+window any more shortly before it puts it back or snaps it to an edge, so aura-win waits 15 ms.
 
 **Room for windows.** Programs do not say how small their windows can get, and asking them would
 mean to wait. So `manager::sizes` learns it from windows that stay larger than they were asked to

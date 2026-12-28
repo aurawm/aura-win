@@ -357,7 +357,7 @@ impl Shell {
         if !drag.carried || self.windows[&drag.id].is_floating() {
             return;
         }
-        let open = self.rested_over(now);
+        let open = self.rested_over(now).filter(|_| self.rest_shares);
         let tabs = self.tabs(self.offered(), open);
         let drag = self.drag.as_ref().expect("checked above");
         let target = self.target_at(drag.cursor, drag.hole.as_ref(), Some(tabs));

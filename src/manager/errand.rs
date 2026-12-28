@@ -105,6 +105,20 @@ impl Errand {
         }
     }
 
+    /// Whether the window has been asked, and was last seen where it was before that.
+    pub fn is_open(&self, at: Rect) -> bool {
+        matches!(self.state, State::Sent { .. }) && is_same(at, self.from)
+    }
+
+    /// Whether the window has not done anything yet since it was asked, although it still has
+    /// time, or cannot.
+    pub fn is_waiting(&self, at: Rect, now: f64, is_hung: bool) -> bool {
+        let State::Sent { again_at, .. } = self.state else {
+            return false;
+        };
+        self.is_open(at) && (is_hung || now < again_at)
+    }
+
     /// Whether the window has done something since it was asked, and has had its time. If it
     /// is not where it should be then, that is its answer. If it has not done anything, its
     /// program may only be slow.
@@ -244,6 +258,17 @@ mod tests {
         let other = ELSEWHERE.translated(crate::geom::vec2(30.0, 0.0));
         assert!(!errand.is_answered(other, 0.01));
         assert!(errand.is_answered(other, 1.0));
+    }
+
+    #[test]
+    fn a_program_has_something_to_do_until_its_window_changes() {
+        let mut errand = errand();
+        assert!(!errand.is_waiting(ELSEWHERE, 0.0, false));
+        errand.step(false, ELSEWHERE, 0.0, false);
+        assert!(errand.is_waiting(ELSEWHERE, 0.01, false));
+        assert!(!errand.is_waiting(ELSEWHERE, 1.0, false));
+        assert!(errand.is_waiting(ELSEWHERE, 1.0, true));
+        assert!(!errand.is_waiting(THERE, 0.01, false));
     }
 
     #[test]

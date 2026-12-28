@@ -15,6 +15,10 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   title bar.
 - Windows that cannot get small: they get more room from the others, or float until there is
   enough. A program that is busy for 3 s is not mistaken for one of them.
+- Dragging and resizing in the loop in which Windows does that, but without a real mouse: the other
+  tiles make room and follow an edge meanwhile, a tile lands in that room, an edge goes back to
+  where there is no more room, and escape puts everything back. With 12 windows this took 1.1 % of
+  one processor core.
 - A window that hangs for 7 s: no action took longer than 100 ms to be answered.
 - A flood of 5,000 windows: at most 250 ms for an answer, and all windows in place afterwards.
 - After aura-win is killed, all windows go back. One that hangs meanwhile goes back later.
@@ -37,13 +41,16 @@ On a real desktop:
   and WezTerm as tiles.
 
 With a desktop that only exists in tests: monitors that come and go, lost events, windows that
-refuse to move, to get smaller or to stay, focus that is stolen or denied, and random mixtures of these.
+refuse to move, to get smaller or to stay, windows that are dragged and resized, focus that is
+stolen or denied, and random mixtures of these.
 
 ## Partial or Missing
 
 - No tab bar: windows that share a slot show no sign of the others.
 - Windows of an administrator are left alone, and lie above or below the tiles.
 - Windows with neither a title bar nor edges are left alone, and no rule can change that.
+- A program that drags its window by itself, without that loop of Windows, cannot move a tile: it
+  goes back to its place.
 - Windows on another virtual desktop of Windows lose their exact place in the layout.
 - ctrl+alt is the same as AltGr, and super+l always locks the screen.
 
@@ -51,7 +58,8 @@ refuse to move, to get smaller or to stay, focus that is stolen or denied, and r
 
 - Resizing next to a window that cannot get small, on a real desktop. A tile got narrower there
   when it was to get wider. That is fixed, but only tests have shown it.
-- Dragging or resizing a window with the mouse on a real desktop.
+- Dragging or resizing a window with a real mouse, and what Windows does itself with one that is
+  dropped at an edge of the screen.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales.
 - Signing in after `autostart on`. The list in the registry was only tested with a copy.
 - Running for a whole day.

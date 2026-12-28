@@ -7,6 +7,7 @@
 #![cfg(windows)]
 
 mod autostart;
+mod mouse;
 mod program;
 mod stage;
 

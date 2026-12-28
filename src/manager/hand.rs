@@ -1,9 +1,14 @@
 //! What people do to windows without aura-win: they drag them by the title bar or an edge,
-//! maximise them, or have a video fill the screen. Windows does all of that by itself, and
-//! the shell only hears what came of it.
+//! maximise them, or have a video fill the screen. Windows does all of that by itself.
+//!
+//! While a tile is in the hand the shell hears all the time where that is, so that the
+//! others make room for it or follow its edge. What counts is where the window is, and not
+//! the cursor: by the time that somebody looks, that may have gone on.
 
-use super::errand::Errand;
-use super::os::{Look, covers};
+use tracing::info;
+
+use super::errand::{Errand, Goal};
+use super::os::{Look, covers, is_same};
 use super::{App, Manager, Os};
 use crate::config::FullscreenKind;
 use crate::geom::{Rect, Vec2, vec2};
@@ -16,11 +21,123 @@ const MOVED: f64 = 2.0;
 /// was the last time. Nobody has asked for that now. In seconds.
 const STARTING_TIME: f64 = 2.0;
 
-/// Where a window was when somebody took hold of it.
+/// Windows says that nobody holds a window any more before it puts it back or snaps it to an
+/// edge. So where it was let go is only clear after this. In seconds.
+const LAST_MOVE: f64 = 0.015;
+/// How far from a window the cursor may be that holds it, in px. Its edges can be taken from
+/// outside.
+const REACH: f64 = 16.0;
+
+/// A window that somebody has taken hold of.
 #[derive(Debug, Clone, Copy)]
 pub struct Hand {
-    cursor: Vec2,
+    /// Where the window was at first, and the cursor.
     frame: Rect,
+    cursor: Vec2,
+    /// Where the cursor was when somebody looked last.
+    at: Vec2,
+    grip: Grip,
+    /// Since when nobody holds it any more.
+    free_since: Option<f64>,
+}
+
+/// What the hand turned out to do. It does not change its mind before it lets go.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Grip {
+    Unknown,
+    Carries,
+    Resizes(Edges),
+}
+
+impl Hand {
+    /// Somebody may look only after the window has already gone some way.
+    fn new(before: Rect, now: Rect, cursor: Option<Vec2>) -> Self {
+        let way = match deed(before, now) {
+            Deed::Moved if is_same_size(before, now) => now.min() - before.min(),
+            _ => Vec2::ZERO,
+        };
+        // Otherwise it is the keyboard that moves it, as if by the title bar.
+        let start = (cursor.map(|cursor| cursor - way))
+            .filter(|start| before.inset(-REACH).contains(*start))
+            .unwrap_or(vec2(before.center().x, before.y));
+        Self {
+            frame: before,
+            cursor: start,
+            at: start + way,
+            grip: Grip::Unknown,
+            free_since: None,
+        }
+    }
+
+    /// Finds out what the hand is up to, unless that is clear already. Says whether that is
+    /// news.
+    fn find_grip(&mut self, frame: Rect) -> bool {
+        if self.grip != Grip::Unknown {
+            return false;
+        }
+        self.grip = match deed(self.frame, frame) {
+            Deed::Nothing => Grip::Unknown,
+            Deed::Moved => Grip::Carries,
+            Deed::Resized(edges) => Grip::Resizes(self.corner(edges)),
+        };
+        self.grip != Grip::Unknown
+    }
+
+    /// Where the hand is if the window is at `frame` now. Windows changes the size of some
+    /// that are carried, and then only the cursor says that, as long as nobody has let go.
+    fn follow(&mut self, frame: Rect, cursor: Option<Vec2>) {
+        if is_same_size(self.frame, frame) {
+            self.at = self.cursor + (frame.min() - self.frame.min());
+        } else if let Some(cursor) = cursor {
+            self.at = cursor;
+        }
+    }
+
+    /// How far each of these edges has been pulled.
+    fn pulled(&self, frame: Rect, edges: Edges) -> Vec2 {
+        let (min, max) = (
+            frame.min() - self.frame.min(),
+            frame.max() - self.frame.max(),
+        );
+        let x = match edges[0] {
+            Some(Side::Left) => min.x,
+            _ => max.x,
+        };
+        let y = match edges[1] {
+            Some(Side::Top) => min.y,
+            _ => max.y,
+        };
+        vec2(x, y)
+    }
+
+    /// Both edges of the corner that is closest, unless it is clear that others are meant.
+    /// One of them may only move later, and does no harm if it never does.
+    fn corner(&self, edges: Edges) -> Edges {
+        let middle = self.frame.center();
+        let is_first = [self.cursor.x < middle.x, self.cursor.y < middle.y];
+        let [x, y] = [
+            [Side::Right, Side::Left][usize::from(is_first[0])],
+            [Side::Bottom, Side::Top][usize::from(is_first[1])],
+        ];
+        [edges[0].or(Some(x)), edges[1].or(Some(y))]
+    }
+}
+
+/// Where a window was when somebody took hold of it: usually where it was `before`. But it may
+/// have been on its way then, and nobody has seen it arrive.
+fn start_of(errand: &Errand, before: Rect, now: Rect) -> Rect {
+    if is_same(before, now) || !errand.is_open(before) {
+        return before;
+    }
+    match errand.goal() {
+        Goal::At(goal) if is_same_size(goal, now) || deed(goal, now) != Deed::Moved => goal,
+        _ => now,
+    }
+}
+
+fn is_same_size(a: Rect, b: Rect) -> bool {
+    let off = a.size() - b.size();
+    off.x.abs().max(off.y.abs()) <= MOVED
 }
 
 /// Why a window is larger than its slot, if that was not the shell's idea.
@@ -38,24 +155,23 @@ pub enum Large {
 enum Deed {
     Nothing,
     Moved,
-    /// These edges, by so much.
-    Resized(Edges, Vec2),
+    Resized(Edges),
 }
 
 fn deed(before: Rect, after: Rect) -> Deed {
     let min = after.min() - before.min();
     let max = after.max() - before.max();
     let edge = |min: f64, max: f64, sides: [Side; 2]| match (min.abs() > MOVED, max.abs() > MOVED) {
-        (false, false) => Some((None, 0.0)),
-        (true, false) => Some((Some(sides[0]), min)),
-        (false, true) => Some((Some(sides[1]), max)),
+        (false, false) => Some(None),
+        (true, false) => Some(Some(sides[0])),
+        (false, true) => Some(Some(sides[1])),
         (true, true) => None,
     };
     let across = edge(min.x, max.x, [Side::Left, Side::Right]);
     let down = edge(min.y, max.y, [Side::Top, Side::Bottom]);
     match (across, down) {
-        (Some((None, _)), Some((None, _))) => Deed::Nothing,
-        (Some((x, by_x)), Some((y, by_y))) => Deed::Resized([x, y], vec2(by_x, by_y)),
+        (Some(None), Some(None)) => Deed::Nothing,
+        (Some(across), Some(down)) => Deed::Resized([across, down]),
         _ => Deed::Moved,
     }
 }
@@ -69,43 +185,93 @@ impl<O: Os> Manager<O> {
         };
         app.missing = None;
         let before = std::mem::replace(&mut app.look, look);
-        match (app.hand, app.look.is_in_hand) {
-            (None, false) => self.look_at_size(id),
-            (None, true) => {
-                app.hand = Some(Hand {
-                    cursor: cursor.unwrap_or(before.frame.center()),
-                    frame: before.frame,
-                });
+        let frame = app.look.frame;
+        let is_held = app.look.is_in_hand;
+        let Some(hand) = &mut app.hand else {
+            if !is_held {
+                return self.look_at_size(id);
             }
-            (Some(_), true) => {}
-            (Some(hand), false) => {
-                app.hand = None;
-                app.errand = Errand::new(app.errand.goal());
-                self.let_go(id, hand, cursor);
-            }
+            let start = start_of(&app.errand, before.frame, frame);
+            app.hand = Some(Hand::new(start, frame, cursor));
+            return self.follow_hand(id, cursor);
+        };
+        if is_held {
+            hand.free_since = None;
+            return self.follow_hand(id, cursor);
+        }
+        let is_over = self.now - *hand.free_since.get_or_insert(self.now) >= LAST_MOVE;
+        self.follow_hand(id, None);
+        if is_over {
+            self.let_go(id);
         }
     }
 
-    fn let_go(&mut self, id: WindowId, hand: Hand, cursor: Option<Vec2>) {
-        let frame = self.apps[&id].look.frame;
-        if self.shell.window(id).is_some_and(|w| w.is_floating()) {
-            return self.shell.float_at(id, frame);
+    /// Whether somebody moves or resizes a window right now.
+    pub fn is_in_hand(&self) -> bool {
+        self.apps.values().any(|app| app.hand.is_some())
+    }
+
+    fn follow_hand(&mut self, id: WindowId, cursor: Option<Vec2>) {
+        // One that floats goes where it likes, and the shell hears of it in the end.
+        let is_tile = self.shell.window(id).is_some_and(|w| !w.is_floating());
+        let Some(app) = self.apps.get_mut(&id).filter(|_| is_tile) else {
+            return;
+        };
+        let (frame, Some(hand)) = (app.look.frame, &mut app.hand) else {
+            return;
+        };
+        hand.follow(frame, cursor);
+        let is_new = hand.find_grip(frame);
+        let hand = *hand;
+        if is_new {
+            // A program that hangs may have never let go of the last one.
+            self.shell.end_drag(self.clock);
+            self.shell.end_resize();
+            match hand.grip {
+                Grip::Unknown => {}
+                Grip::Carries => self.shell.begin_drag(id, hand.cursor, self.clock),
+                Grip::Resizes(edges) => self.shell.begin_resize(id, hand.cursor, edges),
+            }
         }
-        match deed(hand.frame, frame) {
-            Deed::Nothing => {}
-            Deed::Moved => {
-                // Slowly enough that it is not a throw.
-                self.shell.begin_drag(id, hand.cursor, self.clock);
-                let to = cursor.unwrap_or(frame.center());
-                self.shell.drag_to(to, self.clock + 1.0);
-                self.shell.end_drag(self.clock + 2.0);
-                self.clock += 2.0;
+        match hand.grip {
+            Grip::Carries if self.shell.is_dragging(id) => {
+                self.shell.drag_to(hand.at, self.clock);
             }
-            Deed::Resized(edges, by) => {
-                self.shell.begin_resize(id, hand.cursor, edges);
-                self.shell.resize_to(hand.cursor + by);
-                self.shell.end_resize();
+            Grip::Resizes(edges) if self.shell.is_resizing(id) => {
+                let to = hand.cursor + hand.pulled(frame, edges);
+                self.shell.resize_to(to);
             }
+            _ => {}
+        }
+    }
+
+    fn let_go(&mut self, id: WindowId) {
+        let Some(app) = self.apps.get_mut(&id) else {
+            return;
+        };
+        let Some(hand) = app.hand.take() else { return };
+        app.errand = Errand::new(app.errand.goal());
+        let frame = app.look.frame;
+        if self.shell.is_dragging(id) {
+            info!(
+                "window {} was dropped at {}, {}",
+                id.number(),
+                hand.at.x,
+                hand.at.y
+            );
+            // Late enough that it is not a throw.
+            self.clock += 1.0;
+            self.shell.end_drag(self.clock);
+        } else if self.shell.is_resizing(id) {
+            info!(
+                "window {} was resized to {} by {} px",
+                id.number(),
+                frame.w,
+                frame.h
+            );
+            self.shell.end_resize();
+        } else if self.shell.window(id).is_some_and(|w| w.is_floating()) {
+            self.shell.float_at(id, frame);
         }
     }
 
@@ -164,11 +330,12 @@ mod tests {
         let snapped = Rect::new(0.0, 0.0, 960.0, 1080.0);
         assert_eq!(deed(before, snapped), Deed::Moved);
         let wider = Rect::new(100.0, 100.0, 450.0, 300.0);
-        let right = Deed::Resized([Some(Side::Right), None], vec2(50.0, 0.0));
+        let right = Deed::Resized([Some(Side::Right), None]);
         assert_eq!(deed(before, wider), right);
         let corner = Rect::new(70.0, 100.0, 430.0, 280.0);
         let edges = [Some(Side::Left), Some(Side::Bottom)];
-        let resized = Deed::Resized(edges, vec2(-30.0, -20.0));
-        assert_eq!(deed(before, corner), resized);
+        assert_eq!(deed(before, corner), Deed::Resized(edges));
+        let hand = Hand::new(before, before, None);
+        assert_eq!(hand.pulled(corner, edges), vec2(-30.0, -20.0));
     }
 }

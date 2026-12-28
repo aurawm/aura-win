@@ -79,7 +79,7 @@ impl Room {
         };
         let look = desktop.window(handle).look.clone();
         let is_usable = look.is_shown && !look.is_minimised && !look.is_cloaked;
-        match dice.roll(15) {
+        match dice.roll(17) {
             0 | 1 => desktop.close(handle),
             2 => desktop.change(handle, |look| look.is_shown = !look.is_shown),
             3 => desktop.change(handle, |look| look.is_minimised = !look.is_minimised),
@@ -99,6 +99,13 @@ impl Room {
                 desktop.window(handle).set_frame(place);
             }
             11 if is_usable => desktop.window(handle).set_frame(place),
+            // Somebody drags it on, or pulls one of its edges.
+            15 if look.is_in_hand => desktop
+                .window(handle)
+                .set_frame(Rect::from_min_size(place.min(), look.frame.size())),
+            16 if look.is_in_hand => desktop
+                .window(handle)
+                .set_frame(Rect::from_min_size(look.frame.min(), place.size())),
             12 => match desktop.monitors.len() {
                 0 | 1 => desktop.monitors = vec![monitor("A", 0.0), monitor("B", 1920.0)],
                 _ => desktop.monitors.truncate(dice.roll(2)),

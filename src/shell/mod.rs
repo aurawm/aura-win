@@ -71,6 +71,8 @@ pub struct Settings {
     pub tab_height: f64,
     /// Whether the other tiles show where a carried one would land.
     pub drop_preview: bool,
+    /// Whether a tile that rests over the middle of another one is to share its slot.
+    pub rest_shares: bool,
     pub physics: Params,
 }
 
@@ -82,6 +84,7 @@ impl Default for Settings {
             border: 2.0,
             tab_height: 26.0,
             drop_preview: false,
+            rest_shares: true,
             physics: Params::default(),
         }
     }
@@ -376,6 +379,7 @@ pub struct Shell {
     border: f64,
     tab_height: f64,
     drop_preview: bool,
+    rest_shares: bool,
     last_id: u32,
 }
 
@@ -402,6 +406,7 @@ impl Shell {
             border: settings.border,
             tab_height: settings.tab_height,
             drop_preview: settings.drop_preview,
+            rest_shares: settings.rest_shares,
             last_id: LANDING_SPOT.0,
         }
     }
@@ -412,6 +417,7 @@ impl Shell {
         self.border = settings.border;
         self.tab_height = settings.tab_height;
         self.drop_preview = settings.drop_preview;
+        self.rest_shares = settings.rest_shares;
         self.world.set_params(settings.physics.clone());
         self.arrange();
     }
@@ -1577,6 +1583,9 @@ impl Shell {
         let mut tree = cell.tree.clone();
         if let Some(target) = self.previewed().filter(|target| target.cell == index) {
             tree.insert(LANDING_SPOT, &target.place);
+            if let Some(window) = self.carried().and_then(|id| self.windows.get(&id)) {
+                tree.set_need(LANDING_SPOT, window.need.size);
+            }
         }
         let tiles: Vec<_> = (tree.arrange(area, self.gap).into_iter())
             .map(|(ids, slot)| (ids, cell.shown(ids), slot))

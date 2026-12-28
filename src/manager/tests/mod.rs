@@ -2,6 +2,7 @@
 
 mod crowd;
 mod fake;
+mod mouse;
 mod random;
 mod sizes;
 
@@ -356,7 +357,9 @@ fn a_tile_can_be_dragged_onto_another_one() {
         .window(left)
         .set_frame(LEFT.translated(vec2(1480.0, 480.0)));
     // Nobody pulls it out of the hand.
-    assert!(room.requests_in(3.0).is_empty());
+    let name = format!("{left:?}");
+    let requests = room.requests_in(3.0);
+    assert!(!requests.iter().any(|request| request.contains(&name)));
     room.desktop().window(left).look.is_in_hand = false;
     room.wait(0.5);
     assert_eq!(room.frame(right).w, LEFT.w);

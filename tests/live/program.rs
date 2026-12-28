@@ -1,19 +1,23 @@
 //! A program with windows that can be told to misbehave. It is this same test binary,
 //! started again on another desktop.
 
+use std::cell::Cell;
 use std::mem::{size_of, zeroed};
 
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetKeyboardState, VK_ESCAPE, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE, GWLP_USERDATA,
-    GetMessageW, GetWindowLongPtrW, GetWindowLongW, MINMAXINFO, MSG, RegisterClassW, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
-    WM_APP, WM_GETMINMAXINFO, WNDCLASSW, WS_DLGFRAME, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    ClipCursor, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE,
+    GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, HTCAPTION,
+    MINMAXINFO, MSG, PostMessageW, RegisterClassW, SC_MOVE, SC_SIZE, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW,
+    SetWindowLongW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WINDOWPOS, WM_APP,
+    WM_ENTERSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONUP, WM_SYSCOMMAND,
+    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_DLGFRAME, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows_sys::core::{PCWSTR, w};
 
@@ -44,6 +48,26 @@ pub const FLOODED: &str = "the flood is over";
 pub const BARE: u32 = WM_APP + 7;
 /// From now on the window is at least `wparam` px wide.
 pub const LEAST: u32 = WM_APP + 8;
+
+/// Has Windows itself move or resize the window, as if somebody had taken hold of the title
+/// bar (`wparam` 0) or an edge (one of the `WMSZ_` numbers). Windows takes half a second to
+/// be sure of the title bar. It only listens to the real mouse, which nobody here touches,
+/// so [`PULL`] says where the window goes meanwhile.
+pub const TAKE: u32 = WM_APP + 9;
+/// Puts the window somewhere: the size in `wparam` and the corner in `lparam`.
+pub const PULL: u32 = WM_APP + 10;
+/// Lets go of the window where it is.
+pub const RELEASE: u32 = WM_APP + 11;
+/// Presses the escape key, and Windows puts the window back.
+pub const CANCEL: u32 = WM_APP + 12;
+/// Windows keeps the cursor away from bars meanwhile, and that is the real cursor although
+/// the desktop is another one. This ends that.
+const FREE: u32 = WM_APP + 13;
+
+thread_local! {
+    /// Where the window that was let go belongs. Windows would have it follow the cursor.
+    static LET_GO: Cell<Option<RECT>> = const { Cell::new(None) };
+}
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
@@ -124,6 +148,22 @@ unsafe extern "system" fn procedure(
         BARE => take_off_title_bar(hwnd),
         // SAFETY: this is the thread that the window belongs to.
         LEAST => drop(unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, wparam as isize) }),
+        TAKE => take(hwnd, wparam),
+        PULL => pull(hwnd, wparam, lparam),
+        RELEASE => release(hwnd),
+        // SAFETY: as above.
+        CANCEL => drop(unsafe { PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE.into(), 0) }),
+        // It does what it wants to do about the cursor only after this.
+        // SAFETY: as above.
+        WM_ENTERSIZEMOVE => drop(unsafe { PostMessageW(hwnd, FREE, 0, 0) }),
+        // SAFETY: this takes no rectangle.
+        FREE => drop(unsafe { ClipCursor(std::ptr::null()) }),
+        // SAFETY: as above. For this message Windows passes on such a structure.
+        WM_WINDOWPOSCHANGING => unsafe {
+            stay(&mut *(lparam as *mut WINDOWPOS));
+            // This is what makes sure of the least size.
+            return DefWindowProcW(hwnd, message, wparam, lparam);
+        },
         // SAFETY: as above. For this message Windows passes on such a structure.
         WM_GETMINMAXINFO => unsafe {
             let info = &mut *(lparam as *mut MINMAXINFO);
@@ -155,6 +195,61 @@ pub fn run(count: usize) {
             DispatchMessageW(&raw const message);
         }
     }
+}
+
+/// Two numbers in one, as Windows does it.
+pub fn pack(a: f64, b: f64) -> usize {
+    let low = |value: f64| value.round() as i32 as u16 as usize;
+    low(a) | low(b) << 16
+}
+
+/// Has this thread, and nobody else, believe that the left mouse button is down. Windows ends
+/// the loop at once if it is not.
+fn press(is_down: bool) {
+    let mut keys = [0_u8; 256];
+    keys[VK_LBUTTON as usize] = if is_down { 0x80 } else { 0 };
+    // SAFETY: Windows reads as many bytes as there are.
+    unsafe { SetKeyboardState(keys.as_ptr()) };
+}
+
+fn take(hwnd: HWND, edge: usize) {
+    let what = match edge {
+        0 => SC_MOVE as usize | HTCAPTION as usize,
+        edge => SC_SIZE as usize | edge,
+    };
+    press(true);
+    // SAFETY: this is the thread that the window belongs to. This only returns once nobody
+    // holds it any more, and all other messages arrive meanwhile.
+    unsafe { DefWindowProcW(hwnd, WM_SYSCOMMAND, what, 0) };
+    LET_GO.set(None);
+}
+
+fn release(hwnd: HWND) {
+    // SAFETY: this is the thread that the window belongs to, and Windows only writes to a
+    // rectangle that is ours.
+    unsafe {
+        let mut place: RECT = zeroed();
+        GetWindowRect(hwnd, &raw mut place);
+        LET_GO.set(Some(place));
+        press(false);
+        PostMessageW(hwnd, WM_LBUTTONUP, 0, 0);
+    }
+}
+
+fn stay(change: &mut WINDOWPOS) {
+    if let Some(place) = LET_GO.get() {
+        (change.x, change.y) = (place.left, place.top);
+        change.cx = place.right - place.left;
+        change.cy = place.bottom - place.top;
+    }
+}
+
+fn pull(hwnd: HWND, size: usize, corner: isize) {
+    let unpack = |both: usize| [both as u16 as i16, (both >> 16) as u16 as i16].map(i32::from);
+    let ([w, h], [x, y]) = (unpack(size), unpack(corner as usize));
+    let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+    // SAFETY: this is the thread that the window belongs to.
+    unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, w, h, flags) };
 }
 
 /// Runs a command like a program that knows nothing about consoles. If Windows opens one, it

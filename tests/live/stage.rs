@@ -277,6 +277,17 @@ impl Stage {
         unsafe { PostMessageW(hwnd, message, wparam, 0) };
     }
 
+    /// Puts a window that is in the hand somewhere else.
+    pub fn pull(&self, title: &str, outer: Rect) {
+        let hwnd = self.window(title).0 as HWND;
+        let (size, corner) = (
+            program::pack(outer.w, outer.h),
+            program::pack(outer.x, outer.y),
+        );
+        // SAFETY: as above.
+        unsafe { PostMessageW(hwnd, program::PULL, size, corner as isize) };
+    }
+
     pub fn look(&self, title: &str) -> Look {
         self.os.look(self.window(title)).unwrap()
     }

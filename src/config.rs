@@ -411,6 +411,9 @@ impl Config {
             margin: self.layout.margin.into(),
             border: 0.0,
             tab_height: 0.0,
+            drop_preview: true,
+            // Nothing would show that there is another window behind it.
+            rest_shares: false,
             ..Settings::default()
         }
     }

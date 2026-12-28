@@ -1,6 +1,7 @@
 //! Random things happen to windows that mostly cannot get small, on a single screen. Whatever
 //! it was, no tile may cover another one afterwards.
 
+use super::mouse::HOLD;
 use super::random::Dice;
 use super::*;
 
@@ -44,7 +45,7 @@ impl Room {
         let all: Vec<_> = self.desktop().windows.iter().map(|w| w.handle).collect();
         let mut desktop = self.desktop();
         desktop.cursor = vec2(dice.roll(1920) as f64, dice.roll(1040) as f64);
-        match dice.roll(8) {
+        match dice.roll(10) {
             0..3 if all.len() < MOST_WINDOWS => {
                 let handle = desktop.open("app");
                 desktop.window(handle).mood = mood(dice);
@@ -61,11 +62,34 @@ impl Room {
                     window.mood = new;
                 }
             }
+            8 | 9 => {
+                drop(desktop);
+                self.somebody_drags(dice);
+            }
             _ => {
                 drop(desktop);
                 self.act(dice.pick(ACTIONS).unwrap());
             }
         }
+    }
+
+    fn somebody_drags(&mut self, dice: &mut Dice) {
+        let shown: Vec<_> = (self.manager.apps.iter())
+            .filter(|(id, _)| self.manager.is_seen(**id))
+            .map(|(_, app)| app.handle)
+            .filter(|window| self.desktop().has(*window))
+            .collect();
+        let Some(window) = dice.pick(&shown) else {
+            return;
+        };
+        let to = vec2(dice.roll(1920) as f64, dice.roll(1040) as f64);
+        self.take(window, HOLD);
+        match dice.roll(2) {
+            0 => self.carry(window, to),
+            _ => self.pull_corner(window, (to - vec2(960.0, 520.0)) * 0.4),
+        }
+        self.wait(dice.roll(30) as f64 * 0.01);
+        self.release(window);
     }
 
     /// Says how many windows are out of room.

@@ -47,6 +47,10 @@ const AFTERMATH: f64 = 1.5;
 /// Nobody sees that yet, so it takes no time.
 const STEP: f64 = 0.05;
 const MAX_STEPS: u32 = 400;
+/// If more time than this passes between two looks, the rest does not count. In seconds.
+const LONGEST_PAUSE: f64 = 1.0;
+/// How often to look while somebody moves or resizes a window, in seconds.
+const IN_HAND: f64 = 0.016;
 
 /// A window that is managed.
 #[derive(Debug)]
@@ -91,6 +95,8 @@ pub struct Manager<O> {
     marked: Option<Handle>,
     /// The time in the simulation, in seconds.
     clock: f64,
+    /// Up to when time has passed there as well.
+    ticked_at: f64,
     now: f64,
 }
 
@@ -113,6 +119,7 @@ impl<O: Os> Manager<O> {
             stacking: (Vec::new(), Errand::new(Goal::Parked)),
             marked: None,
             clock: 0.0,
+            ticked_at: 0.0,
             now: 0.0,
         }
     }
@@ -146,6 +153,16 @@ impl<O: Os> Manager<O> {
         self.apply();
     }
 
+    /// Looks only at what is managed already, which takes much less time. That is for as long
+    /// as somebody moves or resizes a window.
+    pub fn follow(&mut self, now: f64) {
+        self.now = now;
+        self.look_at_apps();
+        self.learn_sizes();
+        self.settle();
+        self.apply();
+    }
+
     /// When to look again at the latest, even if nothing seems to happen.
     pub fn due(&self) -> Option<f64> {
         // Nothing is moved while monitors come and go.
@@ -157,12 +174,17 @@ impl<O: Os> Manager<O> {
             .chain(self.focus.due())
             .chain(self.screens.due())
             .chain(self.stacking.1.due())
+            .chain(self.is_in_hand().then_some(self.now + IN_HAND))
             .min_by(f64::total_cmp)
     }
 
     /// Has every window find its place, and lets the simulation come to rest.
     fn settle(&mut self) {
         self.shell.make_room();
+        let passed = self.now - std::mem::replace(&mut self.ticked_at, self.now);
+        if self.shell.carried().is_some() {
+            return self.let_time_pass(passed);
+        }
         for _ in 0..MAX_STEPS {
             if !self.shell.is_animating() {
                 return;
@@ -171,6 +193,17 @@ impl<O: Os> Manager<O> {
             self.shell.tick(STEP, self.clock);
         }
         warn!("the simulation does not come to rest");
+    }
+
+    /// While a tile is carried it matters how long it has been over the same spot.
+    fn let_time_pass(&mut self, seconds: f64) {
+        let mut left = seconds.clamp(0.0, LONGEST_PAUSE);
+        while left > 0.0 {
+            let step = left.min(STEP);
+            self.clock += step;
+            self.shell.tick(step, self.clock);
+            left -= step;
+        }
     }
 
     // --- screens -----------------------------------------------------------

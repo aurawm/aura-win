@@ -17,6 +17,8 @@ headings that have no entries for a release.
 
 - Tiles, ten workspaces per screen, floating windows, fullscreen and a scratchpad for the
   windows of all programs, with keys, rules and a configuration that can be reloaded.
+- Tiles can be dragged and resized with the mouse. The others make room or follow the edge
+  meanwhile, and a tile lands exactly where that room was.
 - `aura-win autostart on` and `off`: whether it starts when the user signs in.
 - Windows that cannot be as small as their tile get more room from the others. If there is not
   enough, they float until there is.
