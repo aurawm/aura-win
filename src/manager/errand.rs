@@ -108,6 +108,11 @@ impl Errand {
         }
     }
 
+    /// Whether the window is to go somewhere and may still do so.
+    pub fn is_under_way(&self) -> bool {
+        matches!(self.state, State::Due | State::Sent { .. })
+    }
+
     /// Whether the window has been asked, and was last seen where it was before that.
     pub fn is_open(&self, at: Rect) -> bool {
         matches!(self.state, State::Sent { .. }) && is_same(at, self.from)

@@ -10,7 +10,8 @@ In this order:
 
 1. Trying the mouse on a real desktop: dragging and resizing tiles of real programs, also next to
    a window that cannot get small. Done when a tile always ends up where it was dropped, and an
-   edge where it was let go or where there is no more room.
+   edge where it was let go or where there is no more room. The same goes for the focus that follows
+   the mouse: done when no menu, launcher or dialog has closed because of it.
 2. Starting at sign-in on a real computer, with `aura-win autostart on`. Done when all windows
    are tiles after signing in without anybody doing anything, and no console shows up.
 3. Trying sleep, a locked screen, and monitors that are plugged in and out on a real computer. So

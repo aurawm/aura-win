@@ -4,6 +4,7 @@ mod away;
 mod crowd;
 mod fake;
 mod mouse;
+mod pointing;
 mod random;
 mod sizes;
 
@@ -12,7 +13,6 @@ use std::cell::RefMut;
 use super::*;
 use crate::config::Action;
 use crate::geom::vec2;
-use crate::layout::Side;
 use fake::{DESKTOP, Desktop, FakeOs, Mood, monitor};
 
 const FRAME: f64 = 0.01;
@@ -87,6 +87,14 @@ impl Room {
         let action: Action = action.parse().unwrap();
         self.manager.perform(&action, now).unwrap();
         self.wait(0.3);
+    }
+
+    /// Somebody moves the mouse, and aura-win hears of that.
+    fn point(&mut self, to: Vec2) {
+        self.desktop().cursor = to;
+        let now = self.desktop().now;
+        self.manager.point(now);
+        self.wait(0.2);
     }
 
     fn frame(&self, handle: Handle) -> Rect {
@@ -644,18 +652,4 @@ fn programs_can_ask_what_there_is() {
     assert_eq!(windows[0]["is_visible"], false);
     assert_eq!(windows[1]["is_focused"], true);
     assert_eq!(report["workspaces"][2]["windows"], 1);
-}
-
-#[test]
-fn the_cursor_can_come_along() {
-    let mut room = Room::with("cursor-follows-focus = true", |desktop| {
-        desktop.monitors.push(monitor("B", 1920.0));
-    });
-    room.open("a");
-    room.act("workspace 2");
-    assert_eq!(room.desktop().cursor.x, 2880.0);
-    let focus = Action::Focus(Side::Left);
-    let now = room.desktop().now;
-    room.manager.perform(&focus, now).unwrap();
-    assert_eq!(room.workspace(), 2);
 }

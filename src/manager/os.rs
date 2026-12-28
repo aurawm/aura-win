@@ -83,7 +83,13 @@ pub trait Os {
     fn foreground(&self) -> Option<Handle>;
     /// Whether this is what one sees behind all windows.
     fn is_desktop(&self, window: Handle) -> bool;
+    /// Whether this is a taskbar.
+    fn is_bar(&self, window: Handle) -> bool;
     fn cursor(&self) -> Option<Vec2>;
+    /// The window that the mouse points at, whoever it belongs to. Nothing if that is not meant
+    /// to change anything: somebody holds a button or has a menu open, or a dialog has to be
+    /// answered first.
+    fn pointed_at(&self) -> Option<Handle>;
 
     /// Notes down where a window is, so that it can go back there whatever happens. Says
     /// whether aura-win may move it at all.

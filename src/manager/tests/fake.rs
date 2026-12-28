@@ -9,6 +9,7 @@ use crate::manager::{Handle, Look, Monitor, Os};
 use crate::rules::Names;
 
 pub const DESKTOP: Handle = Handle(1);
+pub const TASKBAR: Handle = Handle(2);
 /// How long an obedient program takes to do as it is told, in seconds.
 const REACTION: f64 = 0.012;
 /// Invisible edges at the left, the right and the bottom.
@@ -98,6 +99,8 @@ pub struct Desktop {
     pub monitors: Vec<Monitor>,
     pub foreground: Option<Handle>,
     pub cursor: Vec2,
+    /// Whether somebody holds a button of the mouse or has a menu open.
+    pub is_mouse_busy: bool,
     /// Whether Windows lets anybody change the focus.
     pub is_focus_locked: bool,
     /// Everything that aura-win has asked for.
@@ -241,6 +244,12 @@ impl Os for FakeOs {
 
     fn look(&self, window: Handle) -> Option<Look> {
         let desktop = self.0.borrow();
+        if [DESKTOP, TASKBAR].contains(&window) {
+            return Some(Look {
+                is_shown: true,
+                ..Look::default()
+            });
+        }
         let window = desktop.windows.iter().find(|w| w.handle == window);
         window.map(|window| window.look.clone())
     }
@@ -271,8 +280,28 @@ impl Os for FakeOs {
         window == DESKTOP
     }
 
+    fn is_bar(&self, window: Handle) -> bool {
+        window == TASKBAR
+    }
+
     fn cursor(&self) -> Option<Vec2> {
         Some(self.0.borrow().cursor)
+    }
+
+    fn pointed_at(&self) -> Option<Handle> {
+        let desktop = self.0.borrow();
+        if desktop.is_mouse_busy {
+            return None;
+        }
+        let on = (desktop.monitors.iter()).find(|m| m.area.contains(desktop.cursor));
+        if on.is_some_and(|monitor| !monitor.usable.contains(desktop.cursor)) {
+            return Some(TASKBAR);
+        }
+        let window = desktop.windows.iter().find(|w| {
+            let is_there = w.look.is_shown && !w.look.is_minimised && !w.look.is_cloaked;
+            is_there && w.look.outer.contains(desktop.cursor)
+        });
+        Some(window.map_or(DESKTOP, |window| window.handle))
     }
 
     fn claim(&mut self, window: Handle, look: &Look) -> bool {

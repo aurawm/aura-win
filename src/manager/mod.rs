@@ -13,6 +13,7 @@ mod focus;
 mod hand;
 mod judge;
 mod os;
+mod pointing;
 mod report;
 mod screens;
 mod sizes;
@@ -104,6 +105,8 @@ pub struct Manager<O> {
     now: f64,
     /// When windows only change because somebody wants that, as far as anybody knows.
     calm_at: f64,
+    /// Where the cursor was when the mouse has said something last, or aura-win has moved it.
+    pointed_to: Option<Vec2>,
 }
 
 impl<O: Os> Manager<O> {
@@ -127,6 +130,7 @@ impl<O: Os> Manager<O> {
             clock: 0.0,
             ticked_at: 0.0,
             calm_at: f64::NEG_INFINITY,
+            pointed_to: None,
             now: 0.0,
         }
     }

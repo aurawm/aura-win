@@ -17,8 +17,13 @@ modifier = "alt"
 # Command for the "terminal" action.
 terminal = "wt"
 
-# Whether the mouse goes along when a key takes you to another window or screen.
-cursor-follows-focus = false
+# Whether a window gets the focus as soon as the mouse points at it. It does not come to the
+# front. Nothing happens while you hold a button or have a menu open, or as long as something
+# has the focus that aura-win leaves alone, such as the start menu.
+focus-follows-mouse = true
+# Whether the cursor goes to the middle of a window that you focus or move with a key, and to
+# the other screen with you. If not, the next movement of the mouse may take the focus back.
+cursor-follows-focus = true
 
 # The border of the window you work in. "" leaves it as Windows draws it. Windows 10
 # does not show it.

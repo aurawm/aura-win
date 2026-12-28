@@ -228,6 +228,10 @@ fn live_through(seed: u64, has_events: bool) {
                 let now = room.desktop().now;
                 room.manager.perform(&action, now).unwrap();
             }
+            if dice.roll(3) == 0 && !room.is_locked {
+                let now = room.desktop().now;
+                room.manager.point(now);
+            }
             room.wait(dice.roll(20) as f64 * 0.01);
         }
         room.calm_down();

@@ -45,11 +45,8 @@ impl<O: Os> Manager<O> {
             self.wish_for_focus(false);
         }
         self.apply();
-        if takes_cursor
-            && self.config.cursor_follows_focus
-            && let Some(middle) = self.shell.middle()
-        {
-            self.os.move_cursor(middle);
+        if takes_cursor {
+            self.bring_cursor();
         }
         Ok(())
     }
@@ -77,7 +74,10 @@ impl<O: Os> Manager<O> {
             Action::NextTab => shell.focus_tab(true),
             Action::PreviousTab => shell.focus_tab(false),
             Action::Resize(side) => shell.resize_side(side, KEY_STEP),
-            Action::Scratchpad => shell.toggle_scratchpad(),
+            Action::Scratchpad => {
+                shell.toggle_scratchpad();
+                return Ok(self.is_cursor_elsewhere());
+            }
             Action::Stow => {
                 if let Some(id) = focused {
                     shell.stow(id);
@@ -104,7 +104,8 @@ impl<O: Os> Manager<O> {
                 let Some(id) = id else {
                     bail!("there is no window {number}");
                 };
-                return Ok(shell.show(*id));
+                shell.show(*id);
+                return Ok(focused != Some(*id));
             }
             Action::Terminal
             | Action::Spawn(_)

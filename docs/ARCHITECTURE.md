@@ -4,6 +4,7 @@
 
 ```text
  keyboard ──┐
+ mouse ─────┤
  listener ──┼─ messages ─▶ run (one thread) ─▶ manager ─▶ shell, layout, physics
  pipe ──────┘                                    │
                                                  ▼ trait Os
@@ -53,6 +54,13 @@ tells the shell where it is, so the others are always where they would stay if i
 counts is where the window is and not the cursor, which may have gone on. A slow program is only
 asked again once it has done something about the last request. Windows says that nobody holds a
 window any more shortly before it puts it back or snaps it to an edge, so aura-win waits 15 ms.
+
+**Pointing.** `win32::mouse` asks Windows for a copy of what the mouse sends (raw input). There is
+no hook that could hold up the cursor. As with events, a message only says that somebody should
+look, at most about 60 times a second. `manager::pointing` gives the focus to the window under the
+cursor if that has moved since. It does nothing while a button is held or a menu is open, while a
+window that aura-win leaves alone has the focus, such as the start menu, and for a window that is
+still on its way to another place. When aura-win itself moves the cursor, that does not count.
 
 **Room for windows.** Programs do not say how small their windows can get, and asking them would
 mean to wait. So `manager::sizes` learns it from windows that stay larger than they were asked to

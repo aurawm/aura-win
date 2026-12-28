@@ -1,11 +1,11 @@
 # Project Status
 
-Last reviewed: 2026-12-28
+Last reviewed: 2026-12-29
 
 ## Current State
 
-The first step, reliable tiling, is implemented. It has managed a real desktop three times,
-for less than two minutes each.
+The first step, reliable tiling, is implemented. It is in use on a real desktop, so far for up to two
+hours at a time.
 
 ## Verified
 
@@ -38,6 +38,7 @@ On a real desktop:
   again when it came back.
 - After it had stopped, every window that it had managed was where it had been.
 - Keys arrive both ways, registered and with the hook (F24).
+- The focus follows a real mouse, and the cursor goes along with a key.
 - `aura-win windows` recognises Alacritty, Apple Music, Discord, LM Studio, Thunderbird, Waterfox
   and WezTerm as tiles.
 
@@ -46,6 +47,8 @@ With a desktop that only exists in tests:
 - Monitors that come and go, lost events, windows that refuse to move, to get smaller or to stay,
   windows that are dragged and resized, focus that is stolen or denied, and random mixtures of
   these.
+- The focus follows the mouse, and the cursor follows the focus, also together with all of the
+  above.
 - A monitor that is off for a moment or for long, a screen that is locked meanwhile, and a smaller
   one that Windows makes do with. Windows minimises or moves all windows then, some of them only
   seconds later. Afterwards every window is where it was, on the same workspace.
@@ -54,6 +57,10 @@ With a desktop that only exists in tests:
 
 - No tab bar: windows that share a slot show no sign of the others.
 - Windows of an administrator are left alone, and lie above or below the tiles.
+- As long as a window that aura-win leaves alone has the focus, pointing at another one does
+  nothing. It takes a click or a key. Menus that a program draws itself may close when the mouse
+  leaves them for another window.
+- A window that gets the focus by pointing at it may be in front of a floating one for a moment.
 - Windows with neither a title bar nor edges are left alone, and no rule can change that.
 - A program that drags its window by itself, without that loop of Windows, cannot move a tile: it
   goes back to its place.
@@ -68,6 +75,8 @@ With a desktop that only exists in tests:
 
 - Resizing next to a window that cannot get small, on a real desktop. A tile got narrower there
   when it was to get wider. That is fixed, but only tests have shown it.
+- What pointing does to menus, launchers and dialogs of real programs. Windows says nothing about the
+  mouse on a desktop that nobody sees, so tests cannot show it.
 - Dragging or resizing a window with a real mouse, and what Windows does itself with one that is
   dropped at an edge of the screen.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What

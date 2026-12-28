@@ -26,6 +26,7 @@ pub const WORKSPACES: usize = 10;
 pub struct Config {
     pub modifier: Modifier,
     pub terminal: String,
+    pub focus_follows_mouse: bool,
     pub cursor_follows_focus: bool,
     #[serde(deserialize_with = "color_or_nothing")]
     pub border_focused: Option<Color>,
@@ -40,7 +41,8 @@ impl Default for Config {
         Self {
             modifier: Modifier::Alt,
             terminal: "wt".into(),
-            cursor_follows_focus: false,
+            focus_follows_mouse: true,
+            cursor_follows_focus: true,
             border_focused: Some(Color([0x7d, 0xcf, 0xff])),
             layout: Layout::default(),
             rule: Vec::new(),

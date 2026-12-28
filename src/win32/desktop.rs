@@ -12,14 +12,18 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, IsWindowEnabled, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GUI_INMOVESIZE, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
-    GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetShellWindow, GetWindow, GetWindowLongW,
+    EnumWindows, GA_ROOT, GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE,
+    GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos,
+    GetForegroundWindow, GetGUIThreadInfo, GetShellWindow, GetWindow, GetWindowLongW,
     GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow,
     IsWindowVisible, IsZoomed, PostMessageW, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos, SetWindowPos,
     ShowWindowAsync, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
+    WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME, WindowFromPoint,
 };
 use windows_sys::core::BOOL;
 
@@ -37,6 +41,10 @@ const LONGEST: usize = 512;
 const MOST_NAMES: usize = 512;
 /// The windows behind all others: the desktop, and what is behind its icons.
 const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
+/// The taskbar, and those of the other screens.
+const BAR_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+/// What the program with the focus says while one of its menus is open.
+const IN_MENU: u32 = GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE;
 
 pub struct Win32 {
     hands: Hands,
@@ -112,17 +120,40 @@ fn attribute<T: Copy>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, otherwise: T) -
     if result == 0 { value } else { otherwise }
 }
 
+/// What a thread does with its windows. 0 is the one with the focus.
+fn thread_info(thread: u32) -> Option<GUITHREADINFO> {
+    // SAFETY: the size tells Windows which structure this is.
+    unsafe {
+        let mut info: GUITHREADINFO = zeroed();
+        info.cbSize = size_of::<GUITHREADINFO>() as u32;
+        (GetGUIThreadInfo(thread, &raw mut info) != 0).then_some(info)
+    }
+}
+
 /// Whether somebody moves or resizes the window. Windows itself knows, so nothing depends on
 /// having heard of the beginning and the end.
 fn is_in_hand(hwnd: HWND) -> bool {
     let (thread, _) = owner_of(hwnd);
-    // SAFETY: the size tells Windows which structure this is.
-    let info = unsafe {
-        let mut info: GUITHREADINFO = zeroed();
-        info.cbSize = size_of::<GUITHREADINFO>() as u32;
-        (thread != 0 && GetGUIThreadInfo(thread, &raw mut info) != 0).then_some(info)
-    };
+    let info = (thread != 0).then(|| thread_info(thread)).flatten();
     info.is_some_and(|info| info.flags & GUI_INMOVESIZE != 0 && info.hwndMoveSize == hwnd)
+}
+
+/// Whether somebody holds a button, or the program with the focus wants to hear of the mouse
+/// wherever it is. That is so while a menu or a list is open that closes as soon as something
+/// else gets the focus.
+fn is_mouse_busy() -> bool {
+    let buttons = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON];
+    // SAFETY: this only takes a number.
+    let is_held = |button: &u16| unsafe { GetAsyncKeyState((*button).into()) < 0 };
+    let has_menu = |info: GUITHREADINFO| info.flags & IN_MENU != 0 || !info.hwndCapture.is_null();
+    buttons.iter().any(is_held) || thread_info(0).is_some_and(has_menu)
+}
+
+/// Windows does not say where it is while the screen is locked.
+fn cursor() -> Option<POINT> {
+    let mut point = POINT { x: 0, y: 0 };
+    // SAFETY: Windows writes to a point that is ours.
+    (unsafe { GetCursorPos(&raw mut point) } != 0).then_some(point)
 }
 
 fn look_at(hwnd: HWND) -> Option<Look> {
@@ -248,11 +279,25 @@ impl Os for Win32 {
         is_shell || DESKTOP_CLASSES.contains(&class_of(window.hwnd()).as_str())
     }
 
+    fn is_bar(&self, window: Handle) -> bool {
+        BAR_CLASSES.contains(&class_of(window.hwnd()).as_str())
+    }
+
     fn cursor(&self) -> Option<Vec2> {
-        let mut point = POINT { x: 0, y: 0 };
-        // SAFETY: Windows writes to a point that is ours.
-        let is_known = unsafe { GetCursorPos(&raw mut point) } != 0;
-        is_known.then(|| vec2(point.x.into(), point.y.into()))
+        cursor().map(|at| vec2(at.x.into(), at.y.into()))
+    }
+
+    fn pointed_at(&self) -> Option<Handle> {
+        if is_mouse_busy() {
+            return None;
+        }
+        let at = cursor()?;
+        // SAFETY: this only takes numbers and asks for handles, and Windows does not ask other
+        // programs for that.
+        unsafe {
+            let hwnd = GetAncestor(WindowFromPoint(at), GA_ROOT);
+            (!hwnd.is_null() && IsWindowEnabled(hwnd) != 0).then(|| hwnd.into())
+        }
     }
 
     fn claim(&mut self, window: Handle, look: &Look) -> bool {

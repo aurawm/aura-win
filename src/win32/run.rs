@@ -21,6 +21,7 @@ use windows_sys::core::BOOL;
 use super::away::{Away, Presence};
 use super::keyboard::Keyboard;
 use super::listener::{Bell, listen};
+use super::mouse::Mouse;
 use super::pipe::{self, ERROR, OK};
 use super::{Win32, home, process, wide};
 use crate::config::{Action, Config, explain};
@@ -30,6 +31,8 @@ use crate::manager::{Manager, Request};
 pub enum Message {
     /// Something has happened to a window.
     Look,
+    /// Something has happened to the mouse.
+    Point,
     Act(Action),
     Ask {
         request: String,
@@ -143,8 +146,10 @@ pub fn run(options: Options) -> Result<()> {
     listen(bell.clone())?;
     let keyboard = match options.without_keys {
         true => None,
-        false => Some(Keyboard::new(sender)?),
+        false => Some(Keyboard::new(sender.clone())?),
     };
+    let mouse = Mouse::new(sender)?;
+    mouse.listen(config.focus_follows_mouse);
     if let Some(keyboard) = &keyboard {
         keyboard.bind(config.bindings());
     }
@@ -152,6 +157,7 @@ pub fn run(options: Options) -> Result<()> {
         manager: Manager::new(Win32::new(), config),
         config_path,
         keyboard,
+        mouse,
         bell,
         watchdog: Watchdog::default(),
         start: Instant::now(),
@@ -173,6 +179,7 @@ struct State {
     manager: Manager<Win32>,
     config_path: PathBuf,
     keyboard: Option<Keyboard>,
+    mouse: Mouse,
     bell: Bell,
     watchdog: Watchdog,
     start: Instant,
@@ -256,6 +263,8 @@ impl State {
     fn receive(&mut self, message: Message) -> bool {
         match message {
             Message::Look => self.is_due = true,
+            Message::Point if self.is_locked => {}
+            Message::Point => self.manager.point(self.now()),
             Message::Quit => return false,
             Message::Act(action) => match self.perform(&action) {
                 Ok(goes_on) => return goes_on,
@@ -308,6 +317,7 @@ impl State {
         if let Some(keyboard) = &self.keyboard {
             keyboard.bind(config.bindings());
         }
+        self.mouse.listen(config.focus_follows_mouse);
         self.manager.reconfigure(config);
         info!("the configuration is in use");
         Ok(())

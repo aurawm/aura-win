@@ -12,6 +12,7 @@ mod home;
 mod keyboard;
 mod listener;
 mod monitors;
+mod mouse;
 mod pipe;
 mod process;
 mod run;
