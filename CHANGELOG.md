@@ -17,6 +17,7 @@ headings that have no entries for a release.
 
 - Tiles, ten workspaces per screen, floating windows, fullscreen and a scratchpad for the
   windows of all programs, with keys, rules and a configuration that can be reloaded.
+- `aura-win autostart on` and `off`: whether it starts when the user signs in.
 - Windows that cannot be as small as their tile get more room from the others. If there is not
   enough, they float until there is.
 - Windows go back to where they were when aura-win stops or crashes.

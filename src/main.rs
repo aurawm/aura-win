@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use aura_win::config::DEFAULT_CONFIG;
 use aura_win::manager::{Os, Verdict, judge};
 use aura_win::rules::Rule;
-use aura_win::win32::{self, Options, Win32};
+use aura_win::win32::{self, Autostart, Options, Status, Win32};
 
 const HELP: &str = "\
 A tiling window manager for Windows with the core of aura.
@@ -15,6 +15,7 @@ A tiling window manager for Windows with the core of aura.
 Usage: aura-win start [--config <file>] [--no-keys]
        aura-win run [--config <file>] [--no-keys]
        aura-win stop
+       aura-win autostart [on [--config <file>] [--no-keys] | off]
        aura-win do <action>
        aura-win state
        aura-win windows
@@ -23,6 +24,8 @@ Usage: aura-win start [--config <file>] [--no-keys]
   start             manage windows in the background, until somebody stops it
   run               do that in this console, and say what happens
   stop              end it. All windows go back to where they were before
+  autostart         say whether aura-win starts when you sign in. \"on\" has it do that
+                    from the next time on, with the same options, and \"off\" ends that
   do <action>       have it do what a key can do, for example \"workspace 3\". The
                     configuration lists all actions
   state             print what there is as JSON: screens, workspaces and windows
@@ -57,6 +60,7 @@ fn execute(args: &[&str]) -> Result<()> {
         ["start", options @ ..] => win32::start(&options_in(options)?),
         ["run", options @ ..] => win32::run(options_in(options)?),
         ["stop"] => win32::ask("do quit").map(drop),
+        ["autostart", args @ ..] => autostart(args),
         ["do", action @ ..] => {
             ensure!(!action.is_empty(), "\"aura-win do\" needs an action");
             win32::ask(&format!("do {}", action.join(" "))).map(drop)
@@ -106,6 +110,34 @@ fn options_in(args: &[&str]) -> Result<Options> {
     Ok(options)
 }
 
+fn autostart(args: &[&str]) -> Result<()> {
+    let list = Autostart::default();
+    let status = match args {
+        [] => list.status()?,
+        ["on", options @ ..] => match list.turn_on(&options_in(options)?)? {
+            status @ Status::TurnedOff(_) => bail!("{}", in_words(&status)),
+            status => status,
+        },
+        ["off"] => {
+            list.turn_off()?;
+            Status::Off
+        }
+        [other, ..] => bail!("\"aura-win autostart\" takes on or off, not {other}"),
+    };
+    println!("{}", in_words(&status));
+    Ok(())
+}
+
+fn in_words(status: &Status) -> String {
+    match status {
+        Status::Off => "aura-win does not start when you sign in".into(),
+        Status::On(command) => format!("aura-win starts when you sign in, with {command}"),
+        Status::TurnedOff(_) => "aura-win does not start when you sign in, because it is turned \
+             off in the settings of Windows. You can turn it on there, under Apps > Startup"
+            .into(),
+    }
+}
+
 fn rescue(after: Option<u32>) -> Result<()> {
     win32::use_real_pixels();
     let left = win32::watch_over(after);
@@ -138,6 +170,25 @@ fn list_windows() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autostart_changes_nothing_if_it_does_not_understand() {
+        for (args, mistake) in [
+            (&["autostart", "yes"][..], "takes on or off, not yes"),
+            (&["autostart", "on", "--quickly"][..], "unknown option"),
+            (&["autostart", "on", "--config", "none"][..], "no file"),
+        ] {
+            let err = execute(args).unwrap_err().to_string();
+            assert!(err.contains(mistake), "{err}");
+        }
+    }
+
+    #[test]
+    fn whoever_turned_it_off_in_the_settings_hears_where() {
+        assert!(in_words(&Status::On("this".into())).ends_with("with this"));
+        assert!(in_words(&Status::Off).contains("does not"));
+        assert!(in_words(&Status::TurnedOff("this".into())).contains("Apps > Startup"));
+    }
 
     #[test]
     fn options_can_come_in_any_order() {

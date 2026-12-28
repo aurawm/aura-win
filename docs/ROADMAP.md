@@ -11,8 +11,8 @@ In this order:
 1. The mouse on a real desktop: dragging and resizing tiles, also next to a window that cannot
    get small. Done when a tile always ends up where it was dropped, and an edge where it was
    let go or where there is no more room.
-2. Starting when the user signs in. Done when one command turns that on and another one off,
-   and all windows are tiles after signing in without anybody doing anything.
+2. Starting at sign-in on a real computer, with `aura-win autostart on`. Done when all windows
+   are tiles after signing in without anybody doing anything, and no console shows up.
 3. Sleep, a locked screen, and monitors that are plugged in and out, on a real computer. Done
    when every window is on its workspace again after each of them.
 4. Daily use. Done after a week without a restart, a lost window or a key that stops working.

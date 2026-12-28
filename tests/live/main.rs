@@ -6,6 +6,7 @@
 //! everybody all the same, so aura-win runs without any.
 #![cfg(windows)]
 
+mod autostart;
 mod program;
 mod stage;
 
@@ -28,6 +29,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 fn another_program() {
     if let Ok(count) = std::env::var(program::WINDOWS) {
         program::run(count.parse().unwrap());
+    }
+    if let Ok(command) = std::env::var(program::COMMAND) {
+        program::start(&command);
     }
 }
 

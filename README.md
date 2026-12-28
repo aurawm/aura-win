@@ -24,6 +24,9 @@ target\release\aura-win run       # manages windows until you press ctrl+c or al
 `aura-win start` does the same in the background, and `aura-win stop` ends it. All windows go
 back to where they were, also after a crash. `aura-win --help` lists all commands.
 
+`aura-win autostart on` has Windows start it whenever you sign in, and `aura-win autostart off`
+ends that. It starts the program from where it is now, so do that again if you move it.
+
 | Keys | What they do |
 | --- | --- |
 | alt+h, j, k, l or arrows | go to another window |

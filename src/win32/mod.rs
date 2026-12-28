@@ -4,6 +4,7 @@
 //! windows are only moved with calls that put a request into the queue of their program,
 //! and whatever cannot be done that way happens on a thread of its own.
 
+mod autostart;
 mod desktop;
 mod hands;
 mod home;
@@ -14,6 +15,7 @@ mod pipe;
 mod process;
 mod run;
 
+pub use autostart::{Autostart, Status, command as autostart_command};
 pub use desktop::Win32;
 pub use pipe::ask;
 pub use process::{start, watch_over};

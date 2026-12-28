@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::mem::{size_of, zeroed};
 use std::os::windows::io::AsRawHandle;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -21,9 +21,10 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::StationsAndDesktops::{CreateDesktopW, HDESK, SetThreadDesktop};
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GR_GDIOBJECTS,
-    GR_USEROBJECTS, GetGuiResources, GetProcessHandleCount, GetProcessTimes, PROCESS_INFORMATION,
-    ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+    DETACHED_PROCESS, GR_GDIOBJECTS, GR_USEROBJECTS, GetGuiResources, GetProcessHandleCount,
+    GetProcessTimes, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, ResumeThread,
+    STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
 
@@ -119,6 +120,16 @@ impl Stage {
     }
 
     fn spawn(&self, command: &str, env: &[(&str, &str)], log: Option<&File>) -> HANDLE {
+        self.spawn_with(CREATE_NO_WINDOW, command, env, log)
+    }
+
+    fn spawn_with(
+        &self,
+        console: PROCESS_CREATION_FLAGS,
+        command: &str,
+        env: &[(&str, &str)],
+        log: Option<&File>,
+    ) -> HANDLE {
         let is_new = |name: &str| {
             env.iter()
                 .any(|(other, _)| other.eq_ignore_ascii_case(name))
@@ -143,7 +154,7 @@ impl Stage {
                 startup.hStdError = handle;
             }
             let mut info: PROCESS_INFORMATION = zeroed();
-            let flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+            let flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | console;
             let is_there = CreateProcessW(
                 std::ptr::null(),
                 command.as_mut_ptr(),
@@ -178,6 +189,22 @@ impl Stage {
         }
     }
 
+    /// Has a program without a console run this, as Explorer does after signing in.
+    pub fn sign_in(&self, command: &str) {
+        let own = std::env::current_exe().unwrap();
+        let explorer = format!("\"{}\" --exact another_program --ignored", own.display());
+        let folder = self.folder().display().to_string();
+        let env = [(program::COMMAND, command), ("LOCALAPPDATA", &folder)];
+        self.spawn_with(DETACHED_PROCESS, &explorer, &env, None);
+    }
+
+    pub fn has_console_window(&self) -> bool {
+        let class = wide("ConsoleWindowClass");
+        // SAFETY: the text ends with a zero.
+        let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+        !hwnd.is_null()
+    }
+
     pub fn start(&mut self) {
         self.aura = Some(self.launch());
         until("aura-win answers", || win32::ask("state").is_ok());
@@ -202,6 +229,10 @@ impl Stage {
 
     pub fn config(&self) -> std::path::Display<'_> {
         self.config.display()
+    }
+
+    pub fn config_path(&self) -> &Path {
+        &self.config
     }
 
     /// Another aura-win.

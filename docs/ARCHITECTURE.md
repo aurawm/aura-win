@@ -56,6 +56,11 @@ it a tile again gets one that covers its neighbours. Whoever resizes a tile star
 boundaries are, not from where they would be without such windows, and gets no further than there
 is room.
 
+**Sign-in.** `win32::autostart` puts `aura-win start` into the list `Run` of the user in the
+registry. What the settings of Windows have turned off there stays off. aura-win is a program for
+the console, and would get one with a window at sign-in. Its manifest, which `build.rs` puts in,
+says that it wants none unless it is started from one.
+
 **Workspaces.** Windows of other workspaces are moved below all screens and are not hidden, so
 the taskbar still knows them.
 

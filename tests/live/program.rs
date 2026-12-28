@@ -1,19 +1,24 @@
 //! A program with windows that can be told to misbehave. It is this same test binary,
 //! started again on another desktop.
 
-use std::mem::zeroed;
+use std::mem::{size_of, zeroed};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{
+    CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE, GWLP_USERDATA,
-    GetMessageW, GetWindowLongPtrW, GetWindowLongW, MINMAXINFO, MSG, RegisterClassW,
+    GetMessageW, GetWindowLongPtrW, GetWindowLongW, MINMAXINFO, MSG, RegisterClassW, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
     WM_APP, WM_GETMINMAXINFO, WNDCLASSW, WS_DLGFRAME, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows_sys::core::{PCWSTR, w};
 
+/// What to run instead of opening windows.
+pub const COMMAND: &str = "AURA_WIN_TEST_COMMAND";
 /// Says how many windows the program opens.
 pub const WINDOWS: &str = "AURA_WIN_TEST_WINDOWS";
 /// The titles of these are "<name> <number>".
@@ -149,5 +154,36 @@ pub fn run(count: usize) {
             TranslateMessage(&raw const message);
             DispatchMessageW(&raw const message);
         }
+    }
+}
+
+/// Runs a command like a program that knows nothing about consoles. If Windows opens one, it
+/// is hidden: Windows would hand any other over to the terminal of the user, and that shows
+/// it on the desktop that everybody sees.
+pub fn start(command: &str) {
+    let mut command = wide(command);
+    // SAFETY: the text ends with a zero, and the size tells Windows which structure this is.
+    // Nobody needs the handles any more.
+    unsafe {
+        let mut startup: STARTUPINFOW = zeroed();
+        startup.cb = size_of::<STARTUPINFOW>() as u32;
+        startup.dwFlags = STARTF_USESHOWWINDOW;
+        startup.wShowWindow = SW_HIDE as u16;
+        let mut info: PROCESS_INFORMATION = zeroed();
+        let is_there = CreateProcessW(
+            std::ptr::null(),
+            command.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+            &raw const startup,
+            &raw mut info,
+        );
+        assert_ne!(is_there, 0, "{}", std::io::Error::last_os_error());
+        CloseHandle(info.hThread);
+        CloseHandle(info.hProcess);
     }
 }

@@ -20,6 +20,7 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 - After aura-win is killed, all windows go back. One that hangs meanwhile goes back later.
 - Opening and closing 200 windows leaves no additional windows, handles or memory behind.
 - With 30 windows and nothing to do, it used no measurable processor time in 10 s.
+- What `autostart on` has Windows run starts aura-win, and no console shows up.
 - `start`, `stop`, `do`, `state`, reloading, and mistakes in the configuration.
 
 On a real desktop:
@@ -52,7 +53,9 @@ refuse to move, to get smaller or to stay, focus that is stolen or denied, and r
   when it was to get wider. That is fixed, but only tests have shown it.
 - Dragging or resizing a window with the mouse on a real desktop.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales.
+- Signing in after `autostart on`. The list in the registry was only tested with a copy.
 - Running for a whole day.
+- Windows 11 before 24H2, where a console shows up for a moment at sign-in.
 - Windows 10.
 
 This file describes present reality, not planned work. Keep plans in
