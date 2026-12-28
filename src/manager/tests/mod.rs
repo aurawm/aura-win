@@ -3,6 +3,7 @@
 mod away;
 mod crowd;
 mod fake;
+mod keys;
 mod mouse;
 mod pointing;
 mod random;

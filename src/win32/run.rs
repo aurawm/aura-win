@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
@@ -150,9 +150,6 @@ pub fn run(options: Options) -> Result<()> {
     };
     let mouse = Mouse::new(sender)?;
     mouse.listen(config.focus_follows_mouse);
-    if let Some(keyboard) = &keyboard {
-        keyboard.bind(config.bindings());
-    }
     let mut state = State {
         manager: Manager::new(Win32::new(), config),
         config_path,
@@ -167,7 +164,9 @@ pub fn run(options: Options) -> Result<()> {
         is_due: true,
         away: Away::new(),
         is_locked: false,
+        gives_all_keys: false,
     };
+    state.bind_keys();
     state.work(&messages);
     drop(state);
     info!("aura-win ends");
@@ -193,6 +192,8 @@ struct State {
     is_due: bool,
     away: Away,
     is_locked: bool,
+    /// Whether the window with the focus gets the keys that something is bound to.
+    gives_all_keys: bool,
 }
 
 impl State {
@@ -250,6 +251,7 @@ impl State {
                 }
             }
         }
+        self.share_keys();
         self.watchdog.look(start);
         self.looked_at = self.now();
         let took = self.looked_at - start;
@@ -300,11 +302,13 @@ impl State {
 
     /// Says whether to go on.
     fn perform(&mut self, action: &Action) -> Result<bool> {
+        let has_keys = self.keyboard.is_some();
+        ensure!(*action != Action::TakeKeys || has_keys, "it has no keys");
         // It has to see that something comes of it.
         self.is_due = true;
         let now = self.now();
         match self.manager.perform(action, now)? {
-            Request::Nothing => {}
+            Request::Nothing => self.share_keys(),
             Request::Quit => return Ok(false),
             Request::Reload => self.reload()?,
         }
@@ -314,13 +318,26 @@ impl State {
     fn reload(&mut self) -> Result<()> {
         let path = &self.config_path;
         let config = Config::load(path).map_err(|err| anyhow::anyhow!(explain(&err, path)))?;
-        if let Some(keyboard) = &self.keyboard {
-            keyboard.bind(config.bindings());
-        }
         self.mouse.listen(config.focus_follows_mouse);
         self.manager.reconfigure(config);
+        self.bind_keys();
         info!("the configuration is in use");
         Ok(())
+    }
+
+    /// Leaves the keys to the window with the focus, if that is to get all of them.
+    fn share_keys(&mut self) {
+        let gives_all_keys = self.manager.gives_all_keys();
+        if self.gives_all_keys != gives_all_keys {
+            self.gives_all_keys = gives_all_keys;
+            self.bind_keys();
+        }
+    }
+
+    fn bind_keys(&self) {
+        if let Some(keyboard) = &self.keyboard {
+            keyboard.bind(self.manager.bindings(self.gives_all_keys));
+        }
     }
 }
 

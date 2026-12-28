@@ -4,8 +4,8 @@ Last reviewed: 2026-12-29
 
 ## Current State
 
-The first step, reliable tiling, is implemented. It is in use on a real desktop, so far for up to two
-hours at a time.
+The first step, reliable tiling, is implemented. It is in use on a real desktop, so far for up to
+two hours at a time.
 
 ## Verified
 
@@ -57,6 +57,8 @@ With a desktop that only exists in tests:
 
 - No tab bar: windows that share a slot show no sign of the others.
 - Windows of an administrator are left alone, and lie above or below the tiles.
+- Programs cannot ask for all keys, so their user has to give them with `take-keys`, once for every
+  window. If a program opens another window, that does not get them.
 - As long as a window that aura-win leaves alone has the focus, pointing at another one does
   nothing. It takes a click or a key. Menus that a program draws itself may close when the mouse
   leaves them for another window.
@@ -75,12 +77,13 @@ With a desktop that only exists in tests:
 
 - Resizing next to a window that cannot get small, on a real desktop. A tile got narrower there
   when it was to get wider. That is fixed, but only tests have shown it.
-- What pointing does to menus, launchers and dialogs of real programs. Windows says nothing about the
-  mouse on a desktop that nobody sees, so tests cannot show it.
+- What pointing does to menus, launchers and dialogs of real programs. Windows says nothing about
+  the mouse on a desktop that nobody sees, so tests cannot show it.
 - Dragging or resizing a window with a real mouse, and what Windows does itself with one that is
   dropped at an edge of the screen.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.
+- `take-keys` with a real game or remote desktop. Tests only show that Windows gives the keys back.
 - Signing in after `autostart on`. The list in the registry was only tested with a copy.
 - Running for a whole day.
 - Windows 11 before 24H2, where a console shows up for a moment at sign-in.

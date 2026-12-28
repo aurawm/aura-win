@@ -166,6 +166,8 @@ pub enum Action {
     Look(Side),
     /// By the number that programs hear.
     ShowWindow(u32),
+    /// Gives all keys to the window with the focus, or takes them back.
+    TakeKeys,
     Reload,
     Quit,
     None,
@@ -244,6 +246,7 @@ impl FromStr for Action {
             ("next-tab", _) => Self::NextTab,
             ("previous-tab", _) => Self::PreviousTab,
             ("scratchpad", _) => Self::Scratchpad,
+            ("take-keys", _) => Self::TakeKeys,
             ("reload", _) => Self::Reload,
             ("quit", _) => Self::Quit,
             ("none", _) => Self::None,

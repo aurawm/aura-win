@@ -324,6 +324,10 @@ fn a_new_configuration_counts_and_a_broken_one_does_not() {
     });
     let mistake = aura_win::win32::ask("do fly").unwrap_err().to_string();
     assert!(mistake.contains("not an action"), "{mistake}");
+    let mistake = aura_win::win32::ask("do take-keys")
+        .unwrap_err()
+        .to_string();
+    assert!(mistake.contains("no keys"), "{mistake}");
 }
 
 #[test]

@@ -418,6 +418,35 @@ mod tests {
 
     const F24: Key = 0x87;
 
+    /// Whether another program could have F24 now.
+    fn is_f24_free() -> bool {
+        let work = || {
+            let nobody = std::ptr::null_mut();
+            // SAFETY: this only takes numbers, and gives the key back at once.
+            unsafe {
+                RegisterHotKey(nobody, 1, 0, F24.into()) != 0 && UnregisterHotKey(nobody, 1) != 0
+            }
+        };
+        thread::spawn(work).join().unwrap()
+    }
+
+    #[test]
+    fn keys_that_are_given_away_are_free_for_others() {
+        let mut desk = Desk::new(channel().0);
+        let binding = Binding {
+            held: NOTHING,
+            key: F24,
+            action: Action::Workspace(6),
+        };
+        assert!(is_f24_free());
+        for _ in 0..3 {
+            desk.bind(vec![binding.clone()]);
+            assert!(desk.hook.is_none() && !is_f24_free());
+            desk.bind(Vec::new());
+            assert!(is_f24_free());
+        }
+    }
+
     fn press_f24() {
         // SAFETY: both inputs are complete, and Windows gets their number and size.
         unsafe {

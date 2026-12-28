@@ -12,6 +12,7 @@ mod errand;
 mod focus;
 mod hand;
 mod judge;
+mod keys;
 mod os;
 mod pointing;
 mod report;
@@ -107,6 +108,8 @@ pub struct Manager<O> {
     calm_at: f64,
     /// Where the cursor was when the mouse has said something last, or aura-win has moved it.
     pointed_to: Option<Vec2>,
+    /// Windows that get all keys while they have the focus.
+    with_all_keys: HashSet<Handle>,
 }
 
 impl<O: Os> Manager<O> {
@@ -131,6 +134,7 @@ impl<O: Os> Manager<O> {
             ticked_at: 0.0,
             calm_at: f64::NEG_INFINITY,
             pointed_to: None,
+            with_all_keys: HashSet::new(),
             now: 0.0,
         }
     }
@@ -154,6 +158,7 @@ impl<O: Os> Manager<O> {
             return;
         }
         let windows = self.os.windows();
+        self.forget_keys();
         self.look_at_apps();
         self.learn_sizes();
         self.adopt(&windows);

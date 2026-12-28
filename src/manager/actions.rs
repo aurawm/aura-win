@@ -24,6 +24,7 @@ impl<O: Os> Manager<O> {
             Action::Spawn(command) => self.os.run(command),
             Action::Terminal => self.os.run(&self.config.terminal),
             Action::Close => self.close_focused()?,
+            Action::TakeKeys => self.take_keys()?,
             Action::None => {}
             _ => {
                 ensure!(!self.shell.screens().is_empty(), "there is no screen");
@@ -110,6 +111,7 @@ impl<O: Os> Manager<O> {
             Action::Terminal
             | Action::Spawn(_)
             | Action::Close
+            | Action::TakeKeys
             | Action::Reload
             | Action::Quit
             | Action::None => {}

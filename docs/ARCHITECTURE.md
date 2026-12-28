@@ -97,7 +97,9 @@ it was. When aura-win ends for any reason, whoever is left reads the notes: aura
 watchdog, or `aura-win rescue`.
 
 **Keys.** Windows tells aura-win about registered combinations. Only those that it refuses to
-register need a keyboard hook, which is put in place again every 30 seconds.
+register need a keyboard hook, which is put in place again every 30 seconds. While a window has the
+focus that is to get all keys, aura-win gives back all of them but the one for `take-keys`.
+`manager::keys` knows these windows, and `run` compares that with the focus after every look.
 
 ## Constraints
 

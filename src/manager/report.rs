@@ -58,6 +58,8 @@ struct WindowReport<'a> {
     is_visible: bool,
     is_focused: bool,
     is_floating: bool,
+    /// Whether it gets all keys while it has the focus.
+    has_all_keys: bool,
     /// Whether it only floats because there is not enough room for it as a tile.
     is_out_of_room: bool,
     fullscreen: Option<&'static str>,
@@ -127,6 +129,7 @@ impl<O: Os> Manager<O> {
                 is_visible: window.is_visible(),
                 is_focused: shell.focused() == Some(*id),
                 is_floating: window.is_floating(),
+                has_all_keys: self.with_all_keys.contains(&app.handle),
                 is_out_of_room: shell.is_out_of_room(*id),
                 fullscreen: shell.fullscreen_kind(*id).map(|kind| match kind {
                     FullscreenKind::Pseudo => "pseudo",

@@ -148,5 +148,10 @@ fullscreen = "pseudo"
 "mod+s" = "scratchpad"
 "mod+shift+s" = "send-to scratchpad"
 
+# For games and remote desktops: the window with the focus gets all keys, also those that
+# something is bound to here. Its border has no colour then. The same key takes them back, and
+# they are back as long as another window has the focus.
+"mod+shift+g" = "take-keys"
+
 "mod+shift+c" = "reload"
 "mod+shift+e" = "quit"

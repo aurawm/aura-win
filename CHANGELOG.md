@@ -21,6 +21,8 @@ headings that have no entries for a release.
   meanwhile, and a tile lands exactly where that room was.
 - A window gets the focus when the mouse points at it, and the cursor goes along when a key takes
   you to another window or screen. `focus-follows-mouse` and `cursor-follows-focus` turn that off.
+- `take-keys` gives all keys to a game or a remote desktop while it has the focus, and takes them
+  back.
 - `aura-win autostart on` and `off`: whether it starts when the user signs in.
 - Windows that cannot be as small as their tile get more room from the others. If there is not
   enough, they float until there is.
