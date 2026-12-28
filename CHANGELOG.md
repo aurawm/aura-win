@@ -21,6 +21,9 @@ headings that have no entries for a release.
   meanwhile, and a tile lands exactly where that room was.
 - A window gets the focus when the mouse points at it, and the cursor goes along when a key takes
   you to another window or screen. `focus-follows-mouse` and `cursor-follows-focus` turn that off.
+- A bar at the top of each screen shows the workspaces that have windows, which one you are on, the
+  title of the focused window, the date and the time. A click on a number goes to that workspace.
+  `bar-height` in the configuration says how high it is, and 0 turns it off.
 - Windows that share a slot have tabs with their titles above them. A click on a tab shows its
   window, and a tile that you hold on the middle of another one becomes a tab. `tab-height` in the
   configuration says how high the tabs are, and 0 turns them off.

@@ -50,6 +50,9 @@ With the mouse, drag a tile by its title bar to put it somewhere else: the other
 where it would land, and escape puts it back. Drag an edge to resize it together with what is
 next to it.
 
+The bar at the top of each screen shows the workspaces with windows, the title of the focused
+window and the time. A click on a number goes to that workspace. `bar-height = 0` turns it off.
+
 Several windows can share a slot. Then they have tabs above them, and a click on a tab shows its
 window. To make a tile a tab, use the key or hold it on the middle of another tile for a moment. To
 make a tab a tile again, move it with a key or drag its window away.

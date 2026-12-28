@@ -28,6 +28,9 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   with tabs in 8 s.
 - What `autostart on` has Windows run starts aura-win, and no console shows up.
 - `start`, `stop`, `do`, `state`, reloading, and mistakes in the configuration.
+- The bar at the top of the screen takes room from the tiles and lies behind them. A click on a
+  number goes to that workspace. It comes and goes with the configuration, and is gone after a
+  crash.
 - The bar with tabs is right above its window and comes right behind it in the order of windows,
   also when that covers other tiles. A click on a tab shows its window. The bar is gone with its
   workspace, above a window that has the whole screen, once its window is alone, and after a crash,
@@ -54,6 +57,7 @@ With a desktop that only exists in tests:
 - Monitors that come and go, lost events, windows that refuse to move, to get smaller or to stay,
   windows that are dragged and resized, focus that is stolen or denied, and random mixtures of
   these.
+- Every screen has one bar with its own workspaces, also while monitors come and go.
 - Tabs, also for a window that cannot get small, and a tile that becomes a tab by dragging it. Every
   slot with several windows has one bar, and no bar covers a tile.
 - The focus follows the mouse, and the cursor follows the focus, also together with all of the
@@ -64,6 +68,11 @@ With a desktop that only exists in tests:
 
 ## Partial or Missing
 
+- A window that Windows itself has maximised covers the bar at the top of the screen, and so does a
+  floating one that somebody puts there. The bar does not show which part of a workspace one sees,
+  and has no place for what other programs have to say.
+- Windows that aura-win leaves alone do not know of the bar, because it is not registered with
+  Windows. They may open on top of it.
 - A tab gets the new title of its window up to a second later, does not say that a window wants to
   be looked at, and cannot be dragged. Dragging the window itself takes it out of the slot.
 - Windows of an administrator are left alone, and lie above or below the tiles.
@@ -93,6 +102,8 @@ With a desktop that only exists in tests:
   dropped at an edge of the screen.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.
+- The bar at the top of a real screen: whether it stays in sight above the desktop with its icons,
+  also after "show desktop" and when Explorer has restarted.
 - Tabs on a real desktop: what they look like there, clicks with a real mouse, and whether the bar
   keeps up with a window that somebody drags.
 - `take-keys` with a real game or remote desktop. Tests only show that Windows gives the keys back.

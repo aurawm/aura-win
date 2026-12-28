@@ -212,6 +212,11 @@ impl Rect {
         Self::new(self.x + by.x, self.y + by.y, self.w, self.h)
     }
 
+    /// Smaller by this much on the left and on the right.
+    pub fn inset_across(self, by: f64) -> Self {
+        Self::new(self.x + by, self.y, (self.w - 2.0 * by).max(0.0), self.h)
+    }
+
     /// Shrinks the rectangle by `d` on every side, never below 1x1.
     pub fn inset(self, d: f64) -> Self {
         let size = vec2((self.w - 2.0 * d).max(1.0), (self.h - 2.0 * d).max(1.0));

@@ -11,13 +11,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use anyhow::{Context, Result};
 use tracing::{error, info};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, SIZE, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
-use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, DT_LEFT, EndPaint, GetDC, GetTextExtentPoint32W, HDC, ReleaseDC,
-};
+use windows_sys::Win32::Graphics::Gdi::{BeginPaint, DT_LEFT, EndPaint, GetDC, HDC, ReleaseDC};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
@@ -72,7 +70,7 @@ impl Guide {
     pub fn new() -> Result<Self> {
         let (contents, new_contents) = channel();
         let work = move || Board::default().work(&new_contents);
-        let thread = panel::start("guide", CLASS, Some(procedure), work);
+        let thread = panel::start("guide", &[CLASS], Some(procedure), work);
         let thread = thread.context("cannot show the keys")?;
         Ok(Self { thread, contents })
     }
@@ -202,24 +200,10 @@ fn is_meant(pressed: &[Key], held: Modifiers, own: &[(Modifiers, Key)]) -> bool 
 fn measure<T>(window: HWND, font: &Font, then: impl FnOnce(&dyn Fn(&str) -> f64) -> T) -> T {
     // SAFETY: the device context is given back below.
     let dc = unsafe { GetDC(window) };
-    let result = font.using(dc, || then(&|text| width_of(dc, text)));
+    let result = font.using(dc, || then(&|text| panel::width_of(dc, text)));
     // SAFETY: as above.
     unsafe { ReleaseDC(window, dc) };
     result
-}
-
-fn width_of(dc: HDC, text: &str) -> f64 {
-    let text: Vec<u16> = text.encode_utf16().collect();
-    let mut size = SIZE { cx: 0, cy: 0 };
-    // SAFETY: Windows gets the length of the text, and writes to a structure that is ours.
-    let is_known =
-        unsafe { GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &raw mut size) } != 0;
-    // It does not measure very long ones.
-    if is_known {
-        size.cx.into()
-    } else {
-        f64::INFINITY
-    }
 }
 
 fn draw(dc: HDC, sheet: &Sheet) {

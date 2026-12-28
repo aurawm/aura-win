@@ -56,6 +56,8 @@ impl Default for Config {
 pub struct Layout {
     pub gap: u16,
     pub margin: u16,
+    /// Zero for no bar.
+    pub bar_height: u16,
     /// Zero for no tabs.
     pub tab_height: u16,
     pub fullscreen: FullscreenKind,
@@ -66,6 +68,7 @@ impl Default for Layout {
         Self {
             gap: 10,
             margin: 10,
+            bar_height: 26,
             tab_height: 26,
             fullscreen: FullscreenKind::Pseudo,
         }

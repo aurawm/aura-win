@@ -45,10 +45,9 @@ impl<O: Os> Manager<O> {
         self.apply();
     }
 
-    pub(super) fn show_tab_bars(&mut self) {
+    pub(super) fn tab_bars(&self) -> Vec<TabBar> {
         let bars = self.apps.keys().filter_map(|id| self.tab_bar(*id));
-        let bars = bars.collect();
-        self.os.show_tab_bars(bars);
+        bars.collect()
     }
 
     fn tab_bar(&self, id: WindowId) -> Option<TabBar> {
@@ -74,11 +73,9 @@ impl<O: Os> Manager<O> {
             _ => (id, TabLook::Hidden),
         };
         let window = self.apps.get(&id)?.handle;
-        // Programs change it all the time.
-        let title = self.os.names(window).title;
         Some(Tab {
             window,
-            title,
+            title: self.title(window),
             look,
         })
     }

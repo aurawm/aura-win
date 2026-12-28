@@ -4,12 +4,11 @@ use aura_win::geom::Rect;
 use aura_win::manager::{Handle, Os};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GW_HWNDNEXT, GetWindow, PostMessageW, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SetWindowPos, WM_LBUTTONDOWN,
+    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
 };
 
 use crate::program;
-use crate::stage::{Stage, colors, is_close, until, wait};
+use crate::stage::{Stage, click, colors, is_behind, is_close, until, wait};
 
 const HEIGHT: f64 = 26.0;
 /// The background, the tab that is shown, and its title.
@@ -28,26 +27,10 @@ fn is_above(stage: &Stage, title: &str) -> bool {
     stage.is_settled(&[title]) && is_close(place_of(stage, *bar), place)
 }
 
-/// Whether the second window comes somewhere behind the first one.
-fn is_behind(front: Handle, back: Handle) -> bool {
-    // SAFETY: Windows checks the handle, and does not ask the programs.
-    let next = |window: &HWND| unsafe { GetWindow(*window, GW_HWNDNEXT) };
-    let mut behind = std::iter::successors(Some(front.0 as HWND), |window| Some(next(window)))
-        .take_while(|window| !window.is_null());
-    behind.any(|window| window == back.0 as HWND)
-}
-
 fn put_behind(window: Handle, front: Handle) {
     let flags = SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
     // SAFETY: Windows checks both handles, and does not wait for the program.
     unsafe { SetWindowPos(window.0 as HWND, front.0 as HWND, 0, 0, 0, 0, flags) };
-}
-
-/// Clicks a bar so far from its left edge, as a part of its width.
-fn click(stage: &Stage, bar: Handle, share: f64) {
-    let x = (place_of(stage, bar).w * share) as isize;
-    // SAFETY: Windows checks the handle, and does not wait for the program.
-    unsafe { PostMessageW(bar.0 as HWND, WM_LBUTTONDOWN, 0, x | (5 << 16)) };
 }
 
 /// Has two of the windows share a slot, and says which ones: the one behind, and the one that is
@@ -84,12 +67,12 @@ fn a_click_on_a_tab_shows_the_window_behind() {
 
     // The order of the tabs stays the same, so one of these two is the one behind.
     for share in [0.25, 0.75, 0.25] {
-        click(&stage, bar, share);
+        click(bar, place_of(&stage, bar).w * share);
         wait(0.3);
     }
     let first = [hidden, shown].into_iter().find(|t| is_above(&stage, t));
     let first = first.unwrap();
-    click(&stage, bar, 0.75);
+    click(bar, place_of(&stage, bar).w * 0.75);
     let second = if first == hidden { shown } else { hidden };
     until("the other one is shown", || {
         is_above(&stage, second) && !stage.is_on_screen(first)
@@ -128,7 +111,7 @@ fn a_bar_comes_and_goes_with_its_window() {
     until("both are in front", || {
         let bars = stage.bars();
         let [bar] = bars.as_slice() else { return false };
-        let is_wide = place_of(&stage, *bar).w > stage.os.monitors()[0].usable.w * 0.9;
+        let is_wide = place_of(&stage, *bar).w > stage.usable().w * 0.9;
         is_wide && is_behind(stage.window(shown), *bar) && is_behind(*bar, alone)
     });
     // As if somebody had clicked both of them. Windows only puts the windows on top.
@@ -155,7 +138,7 @@ fn a_bar_is_gone_once_its_window_is_alone() {
     stage.tell(hidden, program::CLOSE, 0);
     until("there is none", || stage.bars().is_empty());
     until("its window has all the room", || {
-        let whole = stage.os.monitors()[0].usable.inset(10.0);
+        let whole = stage.usable().inset(10.0);
         is_close(stage.frame(shown), whole)
     });
 }

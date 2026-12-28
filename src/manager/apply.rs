@@ -26,7 +26,7 @@ impl<O: Os> Manager<O> {
         for id in ids {
             self.apply_to(id);
         }
-        self.show_tab_bars();
+        self.show_bars();
         self.mark_focused();
     }
 

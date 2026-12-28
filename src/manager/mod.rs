@@ -8,6 +8,7 @@
 
 mod actions;
 mod apply;
+mod bars;
 mod errand;
 mod focus;
 mod hand;
@@ -39,6 +40,7 @@ use sizes::Sizing;
 use upheaval::Retreat;
 
 pub use actions::Request;
+pub use bars::{Bars, ScreenBar, WorkspaceMark};
 pub use judge::{Verdict, judge};
 pub use os::{Handle, Look, Monitor, Os};
 pub use tabs::{Tab, TabBar, TabLook};
@@ -154,6 +156,13 @@ impl<O: Os> Manager<O> {
     pub fn reconfigure(&mut self, config: Config) {
         self.shell.reconfigure(&config.settings());
         self.config = config;
+        for Monitor {
+            name, area, usable, ..
+        } in self.screens.known()
+        {
+            let usable = self.below_bar(*usable);
+            self.shell.update_screen(name, *area, usable);
+        }
         if let Some(handle) = self.marked.take() {
             self.os.set_border(handle, None);
         }
@@ -267,7 +276,8 @@ impl<O: Os> Manager<O> {
                 info!("screen {name} at {area:?}");
                 self.shell.add_screen(name.clone(), area);
             }
-            self.shell.update_screen(&name, area, usable);
+            self.shell
+                .update_screen(&name, area, self.below_bar(usable));
         }
         // Windows moves windows around by itself when that happens.
         for app in self.apps.values_mut() {

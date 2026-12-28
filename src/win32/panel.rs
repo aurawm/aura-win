@@ -6,13 +6,13 @@ use std::sync::mpsc::channel;
 use std::thread;
 
 use anyhow::{Context, Result, bail};
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{HWND, RECT, SIZE};
 use windows_sys::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush,
     DRAW_TEXT_FORMAT, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC,
-    DeleteObject, DrawTextW, FW_NORMAL, FillRect, HDC, HFONT, SelectObject, SetBkMode,
-    SetTextColor, TRANSPARENT,
+    DeleteObject, DrawTextW, FW_NORMAL, FillRect, GetTextExtentPoint32W, HDC, HFONT, SelectObject,
+    SetBkMode, SetPixel, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -23,21 +23,42 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::{color_ref, to_pixels, wide};
 use crate::config::Color;
-use crate::geom::{Rect, Vec2};
+use crate::geom::{Rect, Vec2, vec2};
 
 pub const BACKGROUND: Color = Color([0x14, 0x15, 0x1f]);
 pub const TEXT: Color = Color([0xc0, 0xca, 0xf5]);
+/// The text of what is not shown.
+pub const DIMMED: Color = Color([0x7b, 0x82, 0x9f]);
+/// Behind the text of what is.
+pub const MARK: Color = Color([0x2f, 0x33, 0x48]);
 const FONT: &str = "Segoe UI";
 
-/// Starts a thread for windows of a new class. Everybody can post messages to it from now on.
+/// In a bar: space around a mark and beside texts, and how large the letters are, all of that as
+/// parts of its height.
+pub const MARGIN: f64 = 0.12;
+pub const PADDING: f64 = 0.4;
+pub const LETTERS: f64 = 0.54;
+/// How round a mark is, as a part of its own height.
+const RADIUS: f64 = 0.25;
+
+/// So much of one colour on top of another one.
+pub fn blend(on: Color, color: Color, share: f64) -> Color {
+    let part = |i: usize| {
+        let (on, color) = (f64::from(on.0[i]), f64::from(color.0[i]));
+        (on + (color - on) * share.clamp(0.0, 1.0)).round() as u8
+    };
+    Color([part(0), part(1), part(2)])
+}
+
+/// Starts a thread for windows of new classes. Everybody can post messages to it from now on.
 pub fn start(
     name: &str,
-    class: &str,
+    classes: &[&str],
     procedure: WNDPROC,
     work: impl FnOnce() + Send + 'static,
 ) -> Result<u32> {
     let (ready, is_ready) = channel();
-    let class = wide(class);
+    let classes: Vec<_> = classes.iter().map(wide).collect();
     let work = move || {
         // SAFETY: looking for a message has Windows create a queue, so that nothing that
         // somebody posts from now on gets lost.
@@ -46,7 +67,7 @@ pub fn start(
             PeekMessageW(&raw mut message, null_mut(), 0, 0, PM_NOREMOVE);
             GetCurrentThreadId()
         };
-        let is_known = register_class(&class, procedure);
+        let is_known = classes.iter().all(|class| register_class(class, procedure));
         let _ = ready.send(is_known.then_some(thread));
         if is_known {
             work();
@@ -192,6 +213,45 @@ pub fn write(dc: HDC, text: &str, place: Rect, color: Color, how: DRAW_TEXT_FORM
     }
 }
 
+/// In px, in the font that `dc` writes in.
+pub fn width_of(dc: HDC, text: &str) -> f64 {
+    let text: Vec<u16> = text.encode_utf16().collect();
+    if text.is_empty() {
+        return 0.0;
+    }
+    let mut size = SIZE { cx: 0, cy: 0 };
+    // SAFETY: Windows gets the length of the text, and writes to a structure that is ours.
+    let is_known =
+        unsafe { GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &raw mut size) } != 0;
+    // It does not measure very long ones.
+    if is_known {
+        size.cx.into()
+    } else {
+        f64::INFINITY
+    }
+}
+
+/// Windows would only draw round corners with steps.
+pub fn draw_mark(dc: HDC, place: Rect, color: Color) {
+    let radius = (place.h * RADIUS).round();
+    if place.w < 2.0 * radius || place.h < 2.0 * radius {
+        return;
+    }
+    fill(dc, place, color);
+    let steps = radius as i32;
+    for (x, y) in (0..steps).flat_map(|y| (0..steps).map(move |x| (x, y))) {
+        let at = vec2(f64::from(x) + 0.5, f64::from(y) + 0.5);
+        let covered = radius - (vec2(radius, radius) - at).length() + 0.5;
+        let color = color_ref(blend(BACKGROUND, color, covered));
+        let [left, top] = [place.x as i32 + x, place.y as i32 + y];
+        let [right, bottom] = [place.max().x as i32 - 1 - x, place.max().y as i32 - 1 - y];
+        for (x, y) in [(left, top), (right, top), (left, bottom), (right, bottom)] {
+            // SAFETY: this only takes numbers, and Windows checks them.
+            unsafe { SetPixel(dc, x, y, color) };
+        }
+    }
+}
+
 /// Does something with a picture that nobody sees, of the same kind as those of `dc`.
 pub fn in_memory<T>(dc: HDC, size: Vec2, work: impl FnOnce(HDC) -> T) -> T {
     let [.., w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));
@@ -210,18 +270,33 @@ pub fn in_memory<T>(dc: HDC, size: Vec2, work: impl FnOnce(HDC) -> T) -> T {
 /// All pixels of what somebody draws, from the left to the right and from the top to the bottom.
 #[cfg(test)]
 pub fn picture(size: Vec2, draw: impl FnOnce(HDC)) -> Vec<u32> {
-    use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+    use windows_sys::Win32::Graphics::Gdi::{
+        BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetCurrentObject, GetDC, GetDIBits,
+        OBJ_BITMAP, ReleaseDC,
+    };
 
     let [.., w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));
-    // SAFETY: the device context of the screen is given back.
+    let mut pixels = vec![0_u32; (w * h) as usize];
+    // SAFETY: the device context of the screen is given back. The buffer has room for as many
+    // pixels as the structure says, and a negative height puts the first line at the top.
     unsafe {
+        let mut info: BITMAPINFO = zeroed();
+        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        (info.bmiHeader.biWidth, info.bmiHeader.biHeight) = (w, -h);
+        (info.bmiHeader.biPlanes, info.bmiHeader.biBitCount) = (1, 32);
         let screen = GetDC(null_mut());
-        let pixels = in_memory(screen, size, |dc| {
+        in_memory(screen, size, |dc| {
             draw(dc);
-            let all = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
-            all.map(|(x, y)| GetPixel(dc, x, y)).collect()
+            let (bitmap, to) = (
+                GetCurrentObject(dc, OBJ_BITMAP as u32),
+                pixels.as_mut_ptr().cast(),
+            );
+            let lines = GetDIBits(dc, bitmap, 0, h as u32, to, &raw mut info, DIB_RGB_COLORS);
+            assert_eq!(lines, h);
         });
         ReleaseDC(null_mut(), screen);
-        pixels
     }
+    // Here it has red first.
+    let turned = |pixel: u32| (pixel & 0xFF) << 16 | pixel & 0xFF00 | (pixel >> 16) & 0xFF;
+    pixels.into_iter().map(turned).collect()
 }

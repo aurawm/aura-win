@@ -20,7 +20,7 @@ fn the_page_about_the_keys_comes_and_goes() {
     until("it is a tile", || stage.is_settled(&["app 0"]));
     let before = stage.frame("app 0");
     let (page, place) = open(&stage);
-    let usable = stage.os.monitors()[0].usable;
+    let usable = stage.usable();
     assert!(
         (place.center() - usable.center()).length() < 2.0,
         "{place:?}"

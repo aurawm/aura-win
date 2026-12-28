@@ -33,6 +33,10 @@ border-focused = "#7dcfff"
 # Space between tiles, and between tiles and the screen edges, in px.
 gap = 10
 margin = 10
+# Each screen has a bar at the top, this many px high. It says which workspaces there are, which
+# one you are on, what the window is called that has the focus, and what time it is. A click on
+# a number goes to that workspace. The letters grow with it. 0 is for no bar.
+bar-height = 26
 # Windows that share a slot have tabs with their titles above them, this many px high. The
 # letters grow with it. A click on a tab shows its window. 0 is for no tabs: then nothing
 # shows that there are other windows, and a tile does not become a tab by dragging it.

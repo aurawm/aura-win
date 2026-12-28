@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Handle, Look, Monitor, Os, TabBar};
+use crate::manager::{Bars, Handle, Look, Monitor, Os};
 use crate::rules::Names;
 
 pub const DESKTOP: Handle = Handle(1);
@@ -108,7 +108,7 @@ pub struct Desktop {
     /// Everything that aura-win has asked for.
     pub requests: Vec<String>,
     pub commands: Vec<String>,
-    pub bars: Vec<TabBar>,
+    pub bars: Bars,
     last: isize,
 }
 
@@ -306,6 +306,7 @@ impl Os for FakeOs {
         });
         let bar = desktop
             .bars
+            .of_windows
             .iter()
             .find(|b| b.place.contains(desktop.cursor));
         let window = window.map(|window| window.handle);
@@ -364,7 +365,7 @@ impl Os for FakeOs {
         }
     }
 
-    fn show_tab_bars(&mut self, bars: Vec<TabBar>) {
+    fn show_bars(&mut self, bars: Bars) {
         self.0.borrow_mut().bars = bars;
     }
 

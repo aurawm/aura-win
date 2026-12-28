@@ -5,6 +5,7 @@
 //! nothing, so a change only counts once it has lasted.
 
 use super::os::Monitor;
+use crate::geom::Rect;
 
 /// How long a change has to last, in seconds.
 const SETTLING_TIME: f64 = 1.0;
@@ -70,6 +71,17 @@ impl Screens {
         self.next = None;
         self.known.clone_from(&found);
         Change::Settled(found)
+    }
+
+    /// The monitors that count for now.
+    pub fn known(&self) -> &[Monitor] {
+        &self.known
+    }
+
+    /// The part of one of them that Windows leaves to windows.
+    pub fn usable(&self, name: &str) -> Option<Rect> {
+        let monitor = self.known.iter().find(|monitor| monitor.name == name);
+        monitor.map(|monitor| monitor.usable)
     }
 
     /// When somebody has to look again.

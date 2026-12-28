@@ -18,7 +18,7 @@ impl Room {
             TabLook::Landing => format!("{{{}}}", tab.title),
         };
         let bar = |bar: &TabBar| bar.tabs.iter().map(title).collect::<Vec<_>>().join(" ");
-        self.desktop().bars.iter().map(bar).collect()
+        self.desktop().bars.of_windows.iter().map(bar).collect()
     }
 
     /// Two windows in one slot, of which the second one is shown.
@@ -42,7 +42,7 @@ impl Room {
 fn windows_that_share_a_slot_have_tabs_and_take_turns() {
     let (mut room, [a, b]) = Room::with_tabs("");
     assert_eq!(room.bars(), ["a [b]"]);
-    let bar = room.desktop().bars[0].clone();
+    let bar = room.desktop().bars.of_windows[0].clone();
     assert_eq!((bar.place, bar.window), (TABS, b));
     assert_eq!(room.frame(b), BELOW_TABS);
     assert!(!room.is_on_screen(a));
@@ -135,7 +135,7 @@ fn whoever_wants_no_tabs_gets_none() {
     let (mut room, [_, b]) = Room::with_tabs("[layout]\ntab-height = 0");
     assert!(room.bars().is_empty());
     assert_eq!(room.frame(b), WHOLE);
-    room.manager.reconfigure(Config::default());
+    room.manager.reconfigure(without_bar(""));
     room.wait(0.5);
     assert_eq!(room.bars(), ["a [b]"]);
     assert_eq!(room.frame(b), BELOW_TABS);
@@ -198,10 +198,10 @@ fn pointing_at_a_bar_is_like_pointing_at_the_window_below_it() {
     let (mut room, [_, b]) = Room::with_tabs("");
     // Next to tabs, a new window becomes one of them.
     let c = room.open("c");
-    assert_eq!(room.desktop().bars[0].tabs.len(), 3);
+    assert_eq!(room.desktop().bars.of_windows[0].tabs.len(), 3);
     room.act("move right");
     assert_eq!(room.desktop().foreground, Some(c));
-    let bar = room.desktop().bars[0].clone();
+    let bar = room.desktop().bars.of_windows[0].clone();
     assert_eq!(bar.window, b);
     for by in [0.0, 5.0] {
         room.desktop().cursor = bar.place.center() + vec2(by, 0.0);

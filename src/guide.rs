@@ -45,6 +45,8 @@ const MOUSE: [(&str, &str); 2] = [
     ("drag a title bar", "put a tile somewhere else"),
     ("drag an edge", "resize a tile and what is next to it"),
 ];
+/// Only if there is a bar.
+const BAR: [(&str, &str); 1] = [("click a number in the bar", "go to that workspace")];
 /// Only if there are tabs.
 const TABS: [(&str, &str); 2] = [
     ("click a tab", "show its window"),
@@ -52,8 +54,10 @@ const TABS: [(&str, &str); 2] = [
 ];
 
 pub fn entries(config: &Config) -> Vec<Entry> {
-    let has_tabs = config.layout.tab_height > 0;
-    let mouse = MOUSE.iter().chain(TABS.iter().filter(|_| has_tabs));
+    let (has_bar, has_tabs) = (config.layout.bar_height > 0, config.layout.tab_height > 0);
+    let bar = BAR.iter().filter(|_| has_bar);
+    let mouse = MOUSE.iter().chain(bar);
+    let mouse = mouse.chain(TABS.iter().filter(|_| has_tabs));
     let mouse = mouse.map(|(hand, purpose)| Entry {
         keys: (*hand).into(),
         purpose: (*purpose).into(),
@@ -349,12 +353,14 @@ mod tests {
     }
 
     #[test]
-    fn tabs_are_only_mentioned_if_there_are_any() {
-        let has_tabs = |config: &str| {
+    fn tabs_and_the_bar_are_only_mentioned_if_there_are_any() {
+        let has = |hand: &str, config: &str| {
             let entries = entries(&Config::parse(config).unwrap());
-            entries.iter().any(|entry| entry.keys == "click a tab")
+            entries.iter().any(|entry| entry.keys == hand)
         };
-        assert!(has_tabs(""));
-        assert!(!has_tabs("[layout]\ntab-height = 0"));
+        let (tab, number) = ("click a tab", "click a number in the bar");
+        assert!(has(tab, "") && has(number, ""));
+        assert!(!has(tab, "[layout]\ntab-height = 0"));
+        assert!(!has(number, "[layout]\nbar-height = 0"));
     }
 }

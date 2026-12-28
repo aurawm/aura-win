@@ -6,7 +6,7 @@
 
 use anyhow::Result;
 
-use super::tabs::TabBar;
+use super::bars::Bars;
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::rules::Names;
@@ -107,9 +107,8 @@ pub trait Os {
     fn give_focus(&mut self, window: Option<Handle>);
     /// Nothing for the usual one.
     fn set_border(&mut self, window: Handle, color: Option<Color>);
-    /// The bars above windows that share a slot. These are all there are to be. It costs next to
-    /// nothing to say the same again.
-    fn show_tab_bars(&mut self, bars: Vec<TabBar>);
+    /// These are all there are to be. It costs next to nothing to say the same again.
+    fn show_bars(&mut self, bars: Bars);
     fn close(&mut self, window: Handle);
     fn move_cursor(&mut self, to: Vec2);
     fn run(&mut self, command: &str);

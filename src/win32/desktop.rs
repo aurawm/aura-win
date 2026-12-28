@@ -30,14 +30,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::BOOL;
 
+use super::bars::{self, BarWindows};
 use super::hands::Hands;
 use super::monitors::Monitors;
 use super::run::Message;
-use super::tabs::{self, TabBars};
 use super::{color_ref, home, narrow, process, screens, to_pixels, to_rect};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Handle, Look, Monitor, Os, TabBar};
+use crate::manager::{Bars, Handle, Look, Monitor, Os};
 use crate::rules::Names;
 
 /// Longer titles are cut off. Nobody writes a rule for them.
@@ -57,7 +57,7 @@ pub struct Win32 {
     /// Finding out which program a window belongs to takes longer than all the rest.
     programs: RefCell<HashMap<(Handle, u32), String>>,
     /// Nobody draws them if there is nobody to hear of the clicks.
-    tab_bars: Option<TabBars>,
+    bars: Option<BarWindows>,
 }
 
 impl Win32 {
@@ -66,17 +66,17 @@ impl Win32 {
             hands: Hands::new(),
             monitors: Monitors::default(),
             programs: RefCell::new(HashMap::new()),
-            tab_bars: None,
+            bars: None,
         }
     }
 
-    /// With tabs, for a manager that hears when somebody clicks one.
-    pub(super) fn with_tabs(clicks: Sender<Message>) -> Self {
-        let tab_bars = TabBars::new(clicks)
-            .inspect_err(|err| error!("nobody can show tabs: {err:#}"))
+    /// With bars, for a manager that hears when somebody clicks one.
+    pub(super) fn with_bars(clicks: Sender<Message>) -> Self {
+        let bars = BarWindows::new(clicks)
+            .inspect_err(|err| error!("nobody can show bars: {err:#}"))
             .ok();
         Self {
-            tab_bars,
+            bars,
             ..Self::new()
         }
     }
@@ -258,7 +258,7 @@ fn program_of(process: u32) -> String {
 impl Os for Win32 {
     fn windows(&self) -> Vec<Handle> {
         let all = shown_windows().into_iter();
-        // Those of aura-win itself are messages and tabs.
+        // Those of aura-win itself are messages and bars.
         let others = all.filter(|hwnd| !is_own(*hwnd));
         others.map(Handle::from).collect()
     }
@@ -322,8 +322,8 @@ impl Os for Win32 {
             (hwnd, IsWindowEnabled(hwnd) != 0)
         };
         if is_own(hwnd) {
-            let is_bar = class_of(hwnd) == tabs::CLASS;
-            return is_bar.then(|| tabs::window_below(hwnd)).flatten();
+            let has_tabs = class_of(hwnd) == bars::TABS;
+            return has_tabs.then(|| bars::window_below(hwnd)).flatten();
         }
         (!hwnd.is_null() && is_enabled).then(|| hwnd.into())
     }
@@ -360,9 +360,9 @@ impl Os for Win32 {
         home::set_border(window, color.map(color_ref));
     }
 
-    fn show_tab_bars(&mut self, bars: Vec<TabBar>) {
-        if let Some(tab_bars) = &mut self.tab_bars {
-            tab_bars.show(bars);
+    fn show_bars(&mut self, bars: Bars) {
+        if let Some(windows) = &mut self.bars {
+            windows.show(bars);
         }
     }
 

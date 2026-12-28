@@ -1056,6 +1056,12 @@ impl Shell {
         self.cells[self.active_cell()].focus.last().copied()
     }
 
+    /// The window that would have the focus if the user went to that screen.
+    pub fn focused_on(&self, screen: usize) -> Option<WindowId> {
+        let workspace = self.screens.get(screen)?.workspace;
+        self.cells[self.view(workspace)].focus.last().copied()
+    }
+
     /// Focuses a window and brings it to the front, even if another one is fullscreen.
     pub fn focus(&mut self, id: WindowId) {
         self.give_focus(id);

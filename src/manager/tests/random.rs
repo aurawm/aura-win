@@ -179,6 +179,31 @@ impl Room {
         assert!(apps.values().all(|app| self.desktop().has(app.handle)));
         self.check_focus();
         self.check_tab_bars();
+        self.check_screen_bars();
+    }
+
+    /// Every screen has one, and only what fills the screen covers it.
+    fn check_screen_bars(&self) {
+        let shell = &self.manager.shell;
+        let bars = self.desktop().bars.of_screens.clone();
+        assert_eq!(bars.len(), self.desktop().monitors.len());
+        assert_eq!(bars.iter().filter(|bar| bar.is_active).count(), 1);
+        for (bar, screen) in bars.iter().zip(shell.screens()) {
+            assert!(!bar.place.overlaps(screen.usable), "{bar:?}");
+            assert!(screen.area.contains(bar.place.center()));
+            let mut shown = bar.workspaces.iter().filter(|mark| mark.is_shown);
+            assert_eq!(
+                shown.next().map(|mark| mark.number),
+                Some(screen.workspace + 1)
+            );
+            assert_eq!(shown.next(), None);
+        }
+        let numbers = bars.iter().flat_map(|bar| &bar.workspaces);
+        let mut numbers: Vec<_> = numbers.map(|mark| mark.number).collect();
+        let count = numbers.len();
+        numbers.sort_unstable();
+        numbers.dedup();
+        assert_eq!(numbers.len(), count, "{bars:?}");
     }
 
     /// Every window that shares its slot and can be seen has a bar, and that covers no tile.
@@ -189,7 +214,7 @@ impl Room {
             window.is_visible() && window.tabs().len() > 1 && !shell.covers_screen(*id)
         };
         let with_tabs: Vec<_> = self.manager.apps.keys().copied().filter(is_there).collect();
-        let bars = self.desktop().bars.clone();
+        let bars = self.desktop().bars.of_windows.clone();
         assert_eq!(bars.len(), with_tabs.len());
         for (bar, id) in bars.iter().zip(with_tabs) {
             assert_eq!(bar.window, self.manager.apps[&id].handle);
@@ -243,7 +268,7 @@ impl Room {
 
 fn live_through(seed: u64, has_events: bool) {
     let mut dice = Dice(seed);
-    let mut room = Room::with("", |desktop| {
+    let mut room = Room::with_bar("", |desktop| {
         desktop.monitors.push(monitor("B", 1920.0));
     });
     room.has_events = has_events;

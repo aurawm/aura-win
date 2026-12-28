@@ -1,6 +1,7 @@
 //! The manager on a desktop that only exists in memory.
 
 mod away;
+mod bars;
 mod crowd;
 mod fake;
 mod keys;
@@ -21,6 +22,12 @@ const FRAME: f64 = 0.01;
 /// How often aura-win looks even if it hears nothing.
 const RESYNC: f64 = 1.0;
 
+fn without_bar(config: &str) -> Config {
+    let mut config = Config::parse(config).unwrap();
+    config.layout.bar_height = 0;
+    config
+}
+
 /// A desktop with aura-win on it.
 struct Room {
     os: FakeOs,
@@ -33,7 +40,16 @@ struct Room {
 }
 
 impl Room {
+    /// Without a bar, so that everything is easy to calculate.
     fn with(config: &str, prepare: impl FnOnce(&mut Desktop)) -> Self {
+        Self::with_config(without_bar(config), prepare)
+    }
+
+    fn with_bar(config: &str, prepare: impl FnOnce(&mut Desktop)) -> Self {
+        Self::with_config(Config::parse(config).unwrap(), prepare)
+    }
+
+    fn with_config(config: Config, prepare: impl FnOnce(&mut Desktop)) -> Self {
         let os = FakeOs::default();
         {
             let mut desktop = os.0.borrow_mut();
@@ -43,7 +59,6 @@ impl Room {
             desktop.foreground = Some(DESKTOP);
             prepare(&mut desktop);
         }
-        let config = Config::parse(config).unwrap();
         let mut room = Self {
             manager: Manager::new(os.clone(), config),
             os,

@@ -32,7 +32,9 @@ use windows_sys::Win32::System::Threading::{
     GetProcessTimes, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, ResumeThread,
     STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW, PostMessageW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, FindWindowW, GW_HWNDNEXT, GetWindow, PostMessageW, WM_LBUTTONDOWN,
+};
 
 use crate::program;
 
@@ -44,6 +46,8 @@ unsafe extern "system" {
 }
 
 const GENERIC_ALL: u32 = 0x1000_0000;
+/// How high the bar at the top of a screen is.
+pub const BAR: f64 = 26.0;
 static COUNT: AtomicU32 = AtomicU32::new(0);
 
 pub struct Stage {
@@ -290,7 +294,16 @@ impl Stage {
 
     /// The bars with tabs that can be seen.
     pub fn bars(&self) -> Vec<Handle> {
-        let class = wide("aura-win tabs");
+        self.shown("aura-win tabs")
+    }
+
+    /// The bars at the top of screens.
+    pub fn screen_bars(&self) -> Vec<Handle> {
+        self.shown("aura-win bar")
+    }
+
+    fn shown(&self, class: &str) -> Vec<Handle> {
+        let class = wide(class);
         // SAFETY: the text ends with a zero.
         let next = |last: HWND| unsafe {
             FindWindowExW(null_mut(), last, class.as_ptr(), std::ptr::null())
@@ -330,6 +343,12 @@ impl Stage {
 
     pub fn frame(&self, title: &str) -> Rect {
         self.look(title).frame
+    }
+
+    /// What the taskbar and the bar of aura-win leave of the screen.
+    pub fn usable(&self) -> Rect {
+        let Rect { x, y, w, h } = self.os.monitors()[0].usable;
+        Rect::new(x, y + BAR, w, h - BAR)
     }
 
     pub fn is_on_screen(&self, title: &str) -> bool {
@@ -445,4 +464,19 @@ pub fn colors(window: Handle, size: Vec2) -> HashSet<u32> {
         ReleaseDC(null_mut(), screen);
         colors
     }
+}
+
+/// Whether the second window comes somewhere behind the first one.
+pub fn is_behind(front: Handle, back: Handle) -> bool {
+    // SAFETY: Windows checks the handle, and does not ask the programs.
+    let next = |window: &HWND| unsafe { GetWindow(*window, GW_HWNDNEXT) };
+    let mut behind = std::iter::successors(Some(front.0 as HWND), |window| Some(next(window)))
+        .take_while(|window| !window.is_null());
+    behind.any(|window| window == back.0 as HWND)
+}
+
+/// Clicks a window so far from its left edge, in px.
+pub fn click(window: Handle, x: f64) {
+    // SAFETY: Windows checks the handle, and does not wait for the program.
+    unsafe { PostMessageW(window.0 as HWND, WM_LBUTTONDOWN, 0, x as isize | (5 << 16)) };
 }

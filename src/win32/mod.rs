@@ -6,6 +6,7 @@
 
 mod autostart;
 mod away;
+mod bars;
 mod desktop;
 mod guide;
 mod hands;
@@ -19,6 +20,7 @@ mod pipe;
 mod process;
 mod run;
 mod screens;
+mod status;
 mod tabs;
 
 pub use autostart::{Autostart, Status, command as autostart_command};

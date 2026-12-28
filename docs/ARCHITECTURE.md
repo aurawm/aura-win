@@ -8,7 +8,7 @@
  listener ──┼─ messages ─▶ run (one thread) ─▶ manager ─▶ shell, layout, physics
  pipe ──────┘                                    │
                                                  ▼ trait Os
-                                    win32::desktop ─▶ hands, tabs (threads)
+                                    win32::desktop ─▶ hands, bars (threads)
  watchdog: a second process that waits for the first one to end
 ```
 
@@ -108,12 +108,19 @@ the focus, so that does not have to go back anywhere. It closes with any key and
 while it is open, and only then, that thread asks Windows every 15 ms what is held down. Escape is
 registered meanwhile, so that the window with the focus does not hear it.
 
-**Tabs.** After every look `manager::tabs` says which bars there are to be: where, for which window,
-and with which titles. `win32::tabs` draws them, on a thread of its own, and only does something
-about what has changed. Each bar is a window that comes right behind the one that it belongs to, so
-whatever covers that covers the bar as well. Windows puts a window on top when somebody clicks it,
-but not its bar, so that thread also compares the order each time. A click arrives as a message like
-a key does. A bar never has the focus, and pointing at it counts as pointing at its window.
+**Bars.** After every look `manager::bars` says which bars there are to be: one at the top of each
+screen, and one above every slot with several windows, which comes from `manager::tabs`. Each says
+where it is and what is in it. `win32::bars` shows them, on a thread of its own, and only does
+something about what has changed. `win32::status` and `win32::tabs` draw them, and know what a click
+is for. That arrives as a message, like a key does. No bar ever has the focus.
+
+The bar at the top of a screen lies behind all windows, so whatever fills the screen covers it. The
+room for it comes from what Windows says is usable, before the shell hears of that. It is not
+registered with Windows, which could leave a gap after a crash.
+
+A bar with tabs comes right behind the window that it belongs to, so whatever covers that covers the
+bar as well. Windows puts a window on top when somebody clicks it, but not its bar, so that thread
+also compares the order each time. Pointing at such a bar counts as pointing at its window.
 `win32::panel` is what the bars and the page about the keys have in common.
 
 **Dark screens.** Any input switches the screens on again, also when a program makes it up. So

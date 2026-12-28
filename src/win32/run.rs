@@ -37,6 +37,8 @@ pub enum Message {
     Point,
     /// Somebody has clicked the tab of this window.
     Tab(Handle),
+    /// Somebody has clicked the number of this workspace.
+    Workspace(usize),
     Act(Action),
     Ask {
         request: String,
@@ -156,7 +158,7 @@ pub fn run(options: Options) -> Result<()> {
     let mouse = Mouse::new(sender.clone())?;
     mouse.listen(config.focus_follows_mouse);
     let mut state = State {
-        manager: Manager::new(Win32::with_tabs(sender), config),
+        manager: Manager::new(Win32::with_bars(sender), config),
         config_path,
         keyboard,
         mouse,
@@ -275,11 +277,14 @@ impl State {
             Message::Look => self.is_due = true,
             Message::Point if self.is_locked => {}
             Message::Point => self.manager.point(self.now()),
-            Message::Tab(_) if self.is_locked => {}
+            Message::Tab(_) | Message::Workspace(_) if self.is_locked => {}
             Message::Tab(window) => {
-                self.is_due = true;
                 self.manager.show_tab(window, self.now());
-                self.share_keys();
+                self.follow_up();
+            }
+            Message::Workspace(number) => {
+                self.manager.show_workspace(number, self.now());
+                self.follow_up();
             }
             Message::Quit => return false,
             Message::Act(action) => match self.perform(&action) {
@@ -300,6 +305,12 @@ impl State {
             }
         }
         true
+    }
+
+    /// After a click, somebody has to see that something comes of it.
+    fn follow_up(&mut self) {
+        self.is_due = true;
+        self.share_keys();
     }
 
     /// Nothing if this is the end.

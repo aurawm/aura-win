@@ -7,6 +7,7 @@
 #![cfg(windows)]
 
 mod autostart;
+mod bars;
 mod guide;
 mod mouse;
 mod program;
@@ -40,7 +41,7 @@ fn another_program() {
 
 /// The screen without bars and the margin.
 fn whole(stage: &Stage) -> Rect {
-    stage.os.monitors()[0].usable.inset(10.0)
+    stage.usable().inset(10.0)
 }
 
 #[test]
@@ -143,7 +144,7 @@ fn everything_is_as_before_once_it_has_stopped() {
     stage.open("app", 3);
     let titles = ["app 0", "app 1", "app 2"];
     stage.tell("app 1", program::SHOW, SW_MAXIMIZE as usize);
-    let screen = stage.os.monitors()[0].usable;
+    let screen = stage.usable();
     until("it is maximised", || {
         let look = stage.look("app 1");
         // Windows calls it that a moment before it gets any larger.
@@ -316,7 +317,7 @@ fn there_is_only_one_on_a_desktop() {
 #[test]
 fn a_new_configuration_counts_and_a_broken_one_does_not() {
     let stage = Stage::with("[layout]\nmargin = 0", 1);
-    let usable = stage.os.monitors()[0].usable;
+    let usable = stage.usable();
     until("there is no margin", || {
         is_close(stage.frame("app 0"), usable)
     });
@@ -358,7 +359,7 @@ fn it_starts_and_stops_in_the_background() {
     assert!(log.contains("line 2"), "{log}");
     stage.rewrite_config("[layout]\nmargin = 40");
     assert!(stage.has_ended(stage.command("do reload")));
-    let usable = stage.os.monitors()[0].usable;
+    let usable = stage.usable();
     until("there is a margin", || {
         is_close(stage.frame("app 0"), usable.inset(40.0))
     });
@@ -455,7 +456,7 @@ fn minimised_windows_come_back_to_where_they_are_sent() {
     let [maximised, tile, parked] = ["app 0", "app 1", "app 2"];
     stage.tell(maximised, program::SHOW, SW_MAXIMIZE as usize);
     // Windows says so a moment before it is as large as the screen.
-    let whole = stage.os.monitors()[0].usable;
+    let whole = stage.usable();
     until("it is maximised", || {
         let look = stage.look(maximised);
         look.is_maximised && look.outer.w >= whole.w
