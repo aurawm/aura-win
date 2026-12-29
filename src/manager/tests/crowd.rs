@@ -98,11 +98,14 @@ impl Room {
         assert!(requests.is_empty(), "it goes on: {requests:?}");
         let (shell, desktop) = (&self.manager.shell, self.desktop());
         let is_forced = self.manager.apps.keys().any(|id| shell.is_tile_anyway(*id));
+        let is_seen = |id: &WindowId| shell.window(*id).unwrap().is_visible();
+        let mut seen = self.manager.apps.keys().filter(|id| is_seen(id));
+        // Nobody sees the tiles behind it, so they only get their room once it is gone.
+        let is_covered = seen.any(|id| shell.is_fullscreen(*id));
         let mut tiles = Vec::new();
         for (id, app) in &self.manager.apps {
-            let window = shell.window(*id).unwrap();
-            let is_large = shell.is_fullscreen(*id);
-            if !window.is_visible() || window.is_floating() || is_large || is_forced {
+            let is_floating = shell.window(*id).unwrap().is_floating();
+            if !is_seen(id) || is_floating || is_covered || is_forced {
                 continue;
             }
             let fake = desktop.windows.iter().find(|w| w.handle == app.handle);
