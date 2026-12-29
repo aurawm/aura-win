@@ -33,4 +33,5 @@ A behavior change also adds a `CHANGELOG.md` entry.
 
 Describe the problem, the change, verification performed, and known limitations.
 
-Project-specific commands and review requirements: <add or link them here>.
+GitHub checks the format, the lints and the unit tests. It cannot run the live tests, so run them
+yourself and say how that went. The commands are under "Development" in [README.md](README.md).
