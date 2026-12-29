@@ -17,6 +17,13 @@ modifier = "alt"
 # Command for the "terminal" action.
 terminal = "wt"
 
+# Command for the bar at the top of each screen, "" for none. The bar shows the last line that it
+# has written next to the time, and nothing if that is empty. The command can go on and write a
+# line whenever there is something new. If it ends, its line stays, and it runs again 10 s later.
+# If it fails, the line goes. It has no window and the same rights as aura-win, and "reload" starts
+# it from the beginning.
+status-command = ""
+
 # Whether a window gets the focus as soon as the mouse points at it. It does not come to the
 # front. Nothing happens while you hold a button or have a menu open, or as long as something
 # has the focus that aura-win leaves alone, such as the start menu.

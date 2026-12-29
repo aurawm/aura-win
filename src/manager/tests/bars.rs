@@ -126,6 +126,24 @@ fn whoever_wants_no_bar_gets_none() {
 }
 
 #[test]
+fn every_bar_shows_what_the_command_says() {
+    let mut room = with_two_screens();
+    let status = |room: &Room| {
+        let bars = room.desktop().bars.of_screens.clone();
+        bars.into_iter().map(|bar| bar.status).collect::<Vec<_>>()
+    };
+    assert_eq!(status(&room), ["", ""]);
+    room.manager.set_status("CPU 5 %".into());
+    room.wait(1.1);
+    assert_eq!(status(&room), ["CPU 5 %"; 2]);
+    let report: serde_json::Value = serde_json::from_str(&room.manager.report().unwrap()).unwrap();
+    assert_eq!(report["status"], "CPU 5 %");
+    room.manager.set_status(String::new());
+    room.wait(1.1);
+    assert_eq!(status(&room), ["", ""]);
+}
+
+#[test]
 fn a_bar_is_never_most_of_a_screen() {
     let room = Room::with_bar("[layout]\nbar-height = 5000", |_| {});
     let bar = room.desktop().bars.of_screens[0].place;

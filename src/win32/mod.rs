@@ -8,6 +8,7 @@ mod autostart;
 mod away;
 mod bars;
 mod desktop;
+mod feed;
 mod guide;
 mod hands;
 mod home;

@@ -33,6 +33,9 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 - The bar at the top of the screen takes room from the tiles and lies behind them. A click on a
   number goes to that workspace. It comes and goes with the configuration, and is gone after a
   crash.
+- What a command writes is in the bar at once. The command ends with all that it has started when
+  the configuration changes, when aura-win ends and after a crash. With a new line from PowerShell
+  every 2 s, aura-win used 0.03 s of processor time in 20 s.
 - The bar with tabs is right above its window and comes right behind it in the order of windows,
   also when that covers other tiles. A click on a tab shows its window. The bar is gone with its
   workspace, above a window that has the whole screen, once its window is alone, and after a crash,

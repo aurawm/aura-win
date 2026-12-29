@@ -9,6 +9,7 @@
  pipe ──────┘                                    │
                                                  ▼ trait Os
                                     win32::desktop ─▶ hands, bars (threads)
+ feed: a thread that listens to the command for the bar, and rings like the listener
  watchdog: a second process that waits for the first one to end
 ```
 
@@ -128,6 +129,12 @@ A bar with tabs comes right behind the window that it belongs to, so whatever co
 bar as well. Windows puts a window on top when somebody clicks it, but not its bar, so that thread
 also compares the order each time. Pointing at such a bar counts as pointing at its window.
 `win32::panel` is what the bars and the page about the keys have in common.
+
+**The command for the bar.** `win32::feed` runs it and keeps the last line that it has written. A
+new one only rings the bell, and `run` reads the line before the next look. So the main thread never
+waits for the command, and one that writes all the time is read at most 20 times a second. The
+command belongs to a job of Windows with all that it starts. It begins suspended and is in there
+before it does anything, and Windows ends the job once aura-win is gone, however that happens.
 
 **Dark screens.** Any input switches the screens on again, also when a program makes it up. So
 `screens-off` waits until nobody holds a key any more. And before it gives the focus to a window,

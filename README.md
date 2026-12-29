@@ -53,6 +53,20 @@ next to it.
 The bar at the top of each screen shows the workspaces with windows, the title of the focused
 window and the time. A click on a number goes to that workspace. `bar-height = 0` turns it off.
 
+Next to the time it can show whatever a command of yours writes, always the last line:
+
+```toml
+status-command = 'powershell -NoProfile -ExecutionPolicy Bypass -File "C:\bar.ps1"'
+```
+
+```powershell
+while ($true) {
+    $system = Get-CimInstance Win32_OperatingSystem
+    '{0:n1} GB free' -f ($system.FreePhysicalMemory / 1MB)
+    Start-Sleep 5
+}
+```
+
 Several windows can share a slot. Then they have tabs above them, and a click on a tab shows its
 window. To make a tile a tab, use the key or hold it on the middle of another tile for a moment. To
 make a tab a tile again, move it with a key or drag its window away.

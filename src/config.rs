@@ -26,6 +26,8 @@ pub const WORKSPACES: usize = 10;
 pub struct Config {
     pub modifier: Modifier,
     pub terminal: String,
+    /// What the bars show next to the time is the last line that this says. Empty for nothing.
+    pub status_command: String,
     pub focus_follows_mouse: bool,
     pub cursor_follows_focus: bool,
     #[serde(deserialize_with = "color_or_nothing")]
@@ -41,6 +43,7 @@ impl Default for Config {
         Self {
             modifier: Modifier::Alt,
             terminal: "wt".into(),
+            status_command: String::new(),
             focus_follows_mouse: true,
             cursor_follows_focus: true,
             border_focused: Some(ACCENT),

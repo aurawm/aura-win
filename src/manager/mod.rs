@@ -116,6 +116,8 @@ pub struct Manager<O> {
     pointed_to: Option<Vec2>,
     /// Whether windows get all keys while they have the focus, if their user has said so.
     chosen_keys: HashMap<Handle, bool>,
+    /// What the command of the user says for the bars.
+    status: String,
 }
 
 impl<O: Os> Manager<O> {
@@ -141,6 +143,7 @@ impl<O: Os> Manager<O> {
             calm_at: f64::NEG_INFINITY,
             pointed_to: None,
             chosen_keys: HashMap::new(),
+            status: String::new(),
             now: 0.0,
         }
     }

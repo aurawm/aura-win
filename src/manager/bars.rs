@@ -27,6 +27,8 @@ pub struct ScreenBar {
     pub workspaces: Vec<WorkspaceMark>,
     /// What the window is called that has the focus there, or would. Empty if there is none.
     pub title: String,
+    /// What the command of the user says, the same on every screen.
+    pub status: String,
     /// Whether the user is on this screen.
     pub is_active: bool,
 }
@@ -49,6 +51,11 @@ impl<O: Os> Manager<O> {
         self.settle();
         self.wish_for_focus(false);
         self.apply();
+    }
+
+    /// What bars show next to the time from the next look on.
+    pub fn set_status(&mut self, status: String) {
+        self.status = status;
     }
 
     pub(super) fn show_bars(&mut self) {
@@ -81,6 +88,7 @@ impl<O: Os> Manager<O> {
             place: place.round(),
             workspaces: workspaces.collect(),
             title: self.title_on(index).unwrap_or_default(),
+            status: self.status.clone(),
             is_active: index == self.shell.active_screen(),
         })
     }

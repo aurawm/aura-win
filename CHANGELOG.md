@@ -24,6 +24,8 @@ headings that have no entries for a release.
 - A bar at the top of each screen shows the workspaces that have windows, which one you are on, the
   title of the focused window, the date and the time. A click on a number goes to that workspace.
   `bar-height` in the configuration says how high it is, and 0 turns it off.
+- The bar can show the last line that a command of yours has written, next to the time.
+  `status-command` in the configuration says which command. It ends together with aura-win.
 - Windows that share a slot have tabs with their titles above them. A click on a tab shows its
   window, and a tile that you hold on the middle of another one becomes a tab. `tab-height` in the
   configuration says how high the tabs are, and 0 turns them off.

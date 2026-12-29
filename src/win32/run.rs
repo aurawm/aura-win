@@ -19,6 +19,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::BOOL;
 
 use super::away::{Away, Presence};
+use super::feed::Feed;
 use super::guide::{Contents, Guide};
 use super::keyboard::Keyboard;
 use super::listener::{Bell, listen};
@@ -175,8 +176,10 @@ pub fn run(options: Options) -> Result<()> {
         is_locked: false,
         gives_all_keys: false,
         guide: None,
+        feed: None,
     };
     state.bind_keys();
+    state.feed_bars();
     state.work(&messages);
     drop(state);
     info!("aura-win ends");
@@ -206,6 +209,8 @@ struct State {
     gives_all_keys: bool,
     /// Only there once somebody has asked for it.
     guide: Option<Guide>,
+    /// Only there if the user has a command for the bars.
+    feed: Option<Feed>,
 }
 
 impl State {
@@ -254,6 +259,8 @@ impl State {
         self.is_due = false;
         // Before it looks, so that it hears of what happens meanwhile.
         self.bell.silence();
+        let status = self.feed.as_ref().map(Feed::text);
+        self.manager.set_status(status.unwrap_or_default());
         if !self.is_locked {
             match is_recent && self.manager.is_in_hand() {
                 true => self.manager.follow(start),
@@ -350,8 +357,24 @@ impl State {
         self.mouse.listen(config.focus_follows_mouse);
         self.manager.reconfigure(config);
         self.bind_keys();
+        self.feed_bars();
         info!("the configuration is in use");
         Ok(())
+    }
+
+    /// Runs the command for the bars from the beginning, because it may say something else now.
+    fn feed_bars(&mut self) {
+        // The last one ends first.
+        self.feed = None;
+        let config = self.manager.config();
+        let command = config.status_command.trim();
+        if command.is_empty() || config.layout.bar_height == 0 {
+            return;
+        }
+        let bell = self.bell.clone();
+        self.feed = Feed::new(command, move || bell.ring())
+            .inspect_err(|err| warn!("the status-command does not run: {err:#}"))
+            .ok();
     }
 
     /// Shows what the keys do, or stops doing so.

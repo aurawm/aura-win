@@ -21,8 +21,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
+    QueryInformationJobObject, SetInformationJobObject,
 };
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::StationsAndDesktops::{CreateDesktopW, HDESK, SetThreadDesktop};
@@ -278,6 +279,22 @@ impl Stage {
     pub fn kill(&mut self) {
         // SAFETY: this is a process that this has started.
         unsafe { TerminateProcess(self.aura.take().unwrap(), 9) };
+    }
+
+    /// How many programs this has started that still run, together with all that they have started.
+    pub fn processes(&self) -> u32 {
+        let kind = JobObjectBasicAccountingInformation;
+        // SAFETY: the job is ours, and the size tells Windows how much it may write.
+        unsafe {
+            let mut facts: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = zeroed();
+            let size = size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32;
+            let place = (&raw mut facts).cast();
+            assert_ne!(
+                QueryInformationJobObject(self.job, kind, place, size, null_mut()),
+                0
+            );
+            facts.ActiveProcesses
+        }
     }
 
     pub fn has_ended(&self, process: HANDLE) -> bool {

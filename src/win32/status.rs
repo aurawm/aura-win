@@ -1,5 +1,5 @@
 //! What the bar at the top of a screen looks like: the workspaces on the left, the title in the
-//! middle, and the clock on the right.
+//! middle, and on the right what the command of the user says, and the clock.
 
 use std::ptr::null;
 
@@ -7,7 +7,7 @@ use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::Globalization::{
     DATE_SHORTDATE, GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS,
 };
-use windows_sys::Win32::Graphics::Gdi::{DT_CENTER, HDC};
+use windows_sys::Win32::Graphics::Gdi::{DT_CENTER, DT_LEFT, HDC};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 use super::narrow;
@@ -18,6 +18,8 @@ use crate::manager::{ScreenBar, WorkspaceMark};
 
 /// How wide the place for a number is, as a part of the height.
 const NUMBER: f64 = 1.1;
+/// How much of the bar the command may fill, as a part of its width. The title needs some as well.
+const STATUS: f64 = 0.4;
 /// No date and no time is that long.
 const LONGEST: usize = 80;
 
@@ -68,16 +70,39 @@ pub fn draw(dc: HDC, bar: &ScreenBar, clock: &str) {
             draw_number(dc, mark, bar.is_active, place);
         }
         let left = number * bar.workspaces.len() as f64;
-        let right = (panel::width_of(dc, clock) + 2.0 * padding).min(size.x);
-        let place = Rect::new(size.x - right, 0.0, right, size.y);
+        let width = (panel::width_of(dc, clock) + 2.0 * padding).min(size.x);
+        let place = Rect::new(size.x - width, 0.0, width, size.y);
         panel::write(dc, clock, place, TEXT, DT_CENTER);
-        // In the middle of the bar, and not of what is left of it.
-        let title = whole.inset_across(left.max(right) + padding);
-        if title.w >= 1.0 {
-            let color = if bar.is_active { TEXT } else { DIMMED };
-            panel::write(dc, &bar.title, title, color, DT_CENTER);
-        }
+        let right = draw_status(dc, &bar.status, left, place, padding);
+        draw_title(dc, bar, [left + padding, right - padding]);
     });
+}
+
+/// Says where the place for that begins, or the one of the clock if there is nothing to show.
+fn draw_status(dc: HDC, status: &str, left: f64, clock: Rect, padding: f64) -> f64 {
+    let end = clock.x - padding;
+    let most = (end - left - padding).min((clock.max().x * STATUS).floor());
+    let width = panel::width_of(dc, status).min(most);
+    if width < 1.0 {
+        return clock.x;
+    }
+    let place = Rect::new(end - width, 0.0, width, clock.h);
+    panel::write(dc, status, place, TEXT, DT_LEFT);
+    place.x - padding
+}
+
+/// In the middle of the bar if there is room, or else of what is left of it.
+fn draw_title(dc: HDC, bar: &ScreenBar, [left, right]: [f64; 2]) {
+    let size = bar.place.size();
+    let centred = Rect::from_min_size(Vec2::ZERO, size).inset_across(left.max(size.x - right));
+    let place = match panel::width_of(dc, &bar.title) <= centred.w {
+        true => centred,
+        false => Rect::new(left, 0.0, right - left, size.y),
+    };
+    if place.w >= 1.0 {
+        let color = if bar.is_active { TEXT } else { DIMMED };
+        panel::write(dc, &bar.title, place, color, DT_CENTER);
+    }
 }
 
 fn draw_number(dc: HDC, mark: &WorkspaceMark, is_active: bool, place: Rect) {
@@ -107,6 +132,7 @@ mod tests {
             place: Rect::new(1920.0, 40.0, width, 26.0),
             workspaces: [1, 3, 10].map(mark).into(),
             title: "a title".into(),
+            status: String::new(),
             is_active,
         }
     }
@@ -137,11 +163,62 @@ mod tests {
         assert!(count(true, 840, 900, TEXT) > 10 && count(true, 500, 800, TEXT) == 0);
     }
 
+    /// Which columns of a bar have any text in them that is not about workspaces.
+    fn columns(bar: &ScreenBar) -> Vec<usize> {
+        let width = bar.place.w as usize;
+        let pixels = panel::picture(bar.place.size(), |dc| draw(dc, bar, "12:34"));
+        let is_text = |x: &usize| {
+            let mut rows = pixels.chunks(width);
+            rows.any(|row| row[*x] != color_ref(BACKGROUND))
+        };
+        (87..width).filter(is_text).collect()
+    }
+
+    #[test]
+    fn what_the_command_says_is_left_of_the_clock() {
+        let without = bar(900.0, true);
+        let with = ScreenBar {
+            status: "CPU 5 %".into(),
+            ..without.clone()
+        };
+        let (before, after) = (columns(&without), columns(&with));
+        let new: Vec<_> = after.iter().filter(|x| !before.contains(x)).collect();
+        assert!(new.len() > 20, "{new:?}");
+        assert!(new.iter().all(|x| (700..850).contains(*x)), "{new:?}");
+        // The title and the clock stay where they are.
+        assert!(before.iter().all(|x| after.contains(x)));
+    }
+
+    #[test]
+    fn a_long_title_makes_way_for_what_the_command_says() {
+        let words = |count| "word ".repeat(count);
+        let bar = |title: String, status: String| ScreenBar {
+            title,
+            status,
+            ..bar(900.0, true)
+        };
+        // A gap of so many columns tells one text from the next.
+        let texts = |bar: &ScreenBar| {
+            let columns = columns(bar);
+            1 + columns.windows(2).filter(|x| x[1] - x[0] > 12).count()
+        };
+        assert_eq!(texts(&bar(words(100), String::new())), 2);
+        assert_eq!(texts(&bar(words(100), words(4))), 3);
+        // However much both of them have to say, the clock is still there.
+        assert_eq!(texts(&bar(words(100), words(1000))), 3);
+        let clock = |bar: &ScreenBar| columns(bar).iter().filter(|x| **x >= 860).count();
+        let alone = clock(&bar(String::new(), String::new()));
+        assert_eq!(clock(&bar(words(100), words(1000))), alone);
+    }
+
     #[test]
     fn it_can_draw_bars_that_are_far_too_small() {
-        for width in [1.0, 30.0, 100.0] {
-            let size = vec2(width, 26.0);
-            let picture = panel::picture(size, |dc| draw(dc, &bar(width, true), "12:34"));
+        for width in [1.0, 30.0, 100.0, 170.0] {
+            let bar = ScreenBar {
+                status: "CPU 5 %".into(),
+                ..bar(width, true)
+            };
+            let picture = panel::picture(bar.place.size(), |dc| draw(dc, &bar, "12:34"));
             assert!(!picture.is_empty());
         }
     }

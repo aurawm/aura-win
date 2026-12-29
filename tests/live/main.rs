@@ -13,6 +13,7 @@ mod guide;
 mod mouse;
 mod program;
 mod stage;
+mod status;
 mod tabs;
 
 use std::fs::File;

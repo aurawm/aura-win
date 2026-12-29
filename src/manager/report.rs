@@ -12,6 +12,8 @@ struct Report<'a> {
     screens: Vec<ScreenReport<'a>>,
     workspaces: Vec<WorkspaceReport<'a>>,
     windows: Vec<WindowReport<'a>>,
+    /// What the command for the bars says.
+    status: &'a str,
 }
 
 #[derive(Serialize)]
@@ -84,6 +86,7 @@ impl<O: Os> Manager<O> {
             screens: self.report_screens(),
             workspaces: (0..WORKSPACES).map(|i| self.report_workspace(i)).collect(),
             windows: self.report_windows(),
+            status: &self.status,
         };
         Ok(serde_json::to_string(&report)?)
     }
