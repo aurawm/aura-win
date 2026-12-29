@@ -19,6 +19,9 @@ headings that have no entries for a release.
   windows of all programs, with keys, rules and a configuration that can be reloaded.
 - Tiles can be dragged and resized with the mouse. The others make room or follow the edge
   meanwhile, and a tile lands exactly where that room was.
+- With `mod` held down a window can be taken anywhere, tiles as well as those that float: the left
+  button moves it, and the right one resizes it at the closest corner. The program does not hear of
+  these clicks, unless it fills the screen or gets all keys. `drag-with-modifier` turns that off.
 - A window gets the focus when the mouse points at it, and the cursor goes along when a key takes
   you to another window or screen. `focus-follows-mouse` and `cursor-follows-focus` turn that off.
 - A bar at the top of each screen shows the workspaces that have windows, which one you are on, the

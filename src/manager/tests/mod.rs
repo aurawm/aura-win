@@ -5,6 +5,7 @@ mod bars;
 mod crowd;
 mod fake;
 mod following;
+mod grasp;
 mod keys;
 mod known;
 mod layers;
@@ -61,6 +62,7 @@ impl Room {
             let mut desktop = os.0.borrow_mut();
             desktop.now = 100.0;
             desktop.cursor = vec2(10.0, 10.0);
+            desktop.has_cursor = true;
             desktop.monitors = vec![monitor("A", 0.0)];
             desktop.foreground = Some(DESKTOP);
             prepare(&mut desktop);

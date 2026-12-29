@@ -11,6 +11,7 @@ mod apply;
 mod bars;
 mod errand;
 mod focus;
+mod grasp;
 mod hand;
 mod judge;
 mod keys;
@@ -36,6 +37,7 @@ use crate::rules::{Names, Rule};
 use crate::shell::{CellId, Floating, Shell, Spot, WindowId};
 use errand::{Errand, Goal};
 use focus::{Focus, Front, Turn};
+use grasp::Grasp;
 use hand::{Hand, Large};
 use memory::Memory;
 use minimise::Minimised;
@@ -45,6 +47,7 @@ use upheaval::Retreat;
 
 pub use actions::Request;
 pub use bars::{Bars, ScreenBar, WorkspaceMark};
+pub use grasp::Purpose;
 pub use judge::{Verdict, judge};
 pub use os::{Handle, Look, Monitor, Os};
 pub use tabs::{Tab, TabBar, TabLook};
@@ -97,6 +100,8 @@ pub struct Manager<O> {
     /// How windows were that somebody has put away.
     remembered: HashMap<Handle, Memory>,
     minimised: Minimised,
+    /// The window that somebody has taken hold of with a key and a button.
+    grasp: Option<Grasp>,
     /// Those that aura-win is not allowed to move.
     forbidden: HashSet<Handle>,
     focus: Focus,
@@ -137,6 +142,7 @@ impl<O: Os> Manager<O> {
             ids: HashMap::new(),
             remembered: HashMap::new(),
             minimised: Minimised::default(),
+            grasp: None,
             forbidden: HashSet::new(),
             focus: Focus::default(),
             disagreed: None,
@@ -194,6 +200,7 @@ impl<O: Os> Manager<O> {
         let windows = self.os.windows();
         self.forget_keys();
         self.look_at_apps();
+        self.follow_cursor();
         self.learn_sizes();
         self.adopt(&windows);
         self.follow_focus();
@@ -208,6 +215,7 @@ impl<O: Os> Manager<O> {
     pub fn follow(&mut self, now: f64) {
         self.now = now;
         self.look_at_apps();
+        self.follow_cursor();
         self.learn_sizes();
         self.settle();
         self.apply();

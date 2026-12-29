@@ -4,6 +4,8 @@
 //! Punctuation is named after the US keyboard, because Windows numbers those keys by
 //! position and not by what is printed on them.
 
+use std::fmt;
+
 /// A virtual key, as Windows numbers them.
 pub type Key = u16;
 
@@ -15,6 +17,20 @@ pub struct Modifiers {
     pub shift: bool,
     /// The Windows key.
     pub logo: bool,
+}
+
+/// In front of a key, with a plus after each.
+impl fmt::Display for Modifiers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let all = [
+            (self.logo, "super+"),
+            (self.ctrl, "ctrl+"),
+            (self.alt, "alt+"),
+            (self.shift, "shift+"),
+        ];
+        let mut held = all.iter().filter(|(is_held, _)| *is_held);
+        held.try_for_each(|(_, name)| f.write_str(name))
+    }
 }
 
 /// Every key that is not a letter, a digit or a function key. The first name of a key is

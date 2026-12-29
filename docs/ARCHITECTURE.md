@@ -63,7 +63,17 @@ counts is where the window is and not the cursor, which may have gone on. A slow
 asked again once it has done something about the last request. Windows says that nobody holds a
 window any more shortly before it puts it back or snaps it to an edge, so aura-win waits 15 ms.
 
-**Pointing.** `win32::mouse` asks Windows for a copy of what the mouse sends (raw input). There is
+**A key and a button.** With the modifier held, a button takes hold of a window anywhere on it, and
+no program may hear of that click. Only a hook can see to that, but it holds up every movement of
+the mouse until it is done with it. So `win32::buttons` only has one while the key is held, on a
+thread that does nothing else. To know when that is, it gets a copy of what the keyboard sends and
+looks for that key alone. The hook is new each time, and once a second meanwhile, because Windows
+quietly removes those that take too long. It keeps a click if the window has the note of aura-win,
+which takes no answer from anybody else. `manager::grasp` then has the window follow the cursor, at
+most about 140 times a second, and the shell does the rest as with any window in the hand. If the
+screen is locked meanwhile, nobody hears that the button comes up, so aura-win lets go by itself.
+
+**Pointing.** `win32::mouse` asks Windows for a copy of what the mouse sends (raw input). That takes
 no hook that could hold up the cursor. As with events, a message only says that somebody should
 look, at most about 60 times a second. `manager::pointing` gives the focus to the window under the
 cursor if that has moved since. It does nothing while a button is held or a menu is open, while a

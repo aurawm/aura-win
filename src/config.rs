@@ -30,6 +30,8 @@ pub struct Config {
     pub status_command: String,
     pub focus_follows_mouse: bool,
     pub cursor_follows_focus: bool,
+    /// Whether a button takes hold of a window while the modifier is held.
+    pub drag_with_modifier: bool,
     #[serde(deserialize_with = "color_or_nothing")]
     pub border_focused: Option<Color>,
     pub layout: Layout,
@@ -46,6 +48,7 @@ impl Default for Config {
             status_command: String::new(),
             focus_follows_mouse: true,
             cursor_follows_focus: true,
+            drag_with_modifier: true,
             border_focused: Some(ACCENT),
             layout: Layout::default(),
             rule: rules::built_in(),
@@ -123,6 +126,20 @@ pub enum Modifier {
     Alt,
     Ctrl,
     Shift,
+}
+
+impl Modifier {
+    /// What is held if this comes on top.
+    pub fn with(self, held: Modifiers) -> Modifiers {
+        let mut held = held;
+        match self {
+            Self::Super => held.logo = true,
+            Self::Alt => held.alt = true,
+            Self::Ctrl => held.ctrl = true,
+            Self::Shift => held.shift = true,
+        }
+        held
+    }
 }
 
 impl FromStr for Modifier {
@@ -327,16 +344,10 @@ impl FromStr for Keys {
 
 impl Keys {
     fn with(self, main: Modifier) -> Modifiers {
-        let mut held = self.held;
-        if self.main {
-            match main {
-                Modifier::Super => held.logo = true,
-                Modifier::Alt => held.alt = true,
-                Modifier::Ctrl => held.ctrl = true,
-                Modifier::Shift => held.shift = true,
-            }
+        match self.main {
+            true => main.with(self.held),
+            false => self.held,
         }
-        held
     }
 }
 
@@ -350,17 +361,7 @@ pub struct Binding {
 
 impl fmt::Display for Binding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (is_held, name) in [
-            (self.held.logo, "super"),
-            (self.held.ctrl, "ctrl"),
-            (self.held.alt, "alt"),
-            (self.held.shift, "shift"),
-        ] {
-            if is_held {
-                write!(f, "{name}+")?;
-            }
-        }
-        f.write_str(&keys::name_of(self.key))
+        write!(f, "{}{}", self.held, keys::name_of(self.key))
     }
 }
 

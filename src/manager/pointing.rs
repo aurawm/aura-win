@@ -66,6 +66,7 @@ impl<O: Os> Manager<O> {
     fn follows_mouse(&self) -> bool {
         self.config.focus_follows_mouse
             && !self.is_unsettled
+            && !self.is_in_hand()
             && !self.os.foreground().is_some_and(|w| self.is_attached(w))
     }
 

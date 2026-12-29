@@ -94,6 +94,11 @@ pub fn claim(window: Handle, look: &Look) -> bool {
     unsafe { SetPropW(hwnd, NOTE, home.to_note() as usize as _) != 0 }
 }
 
+/// Whether aura-win has noted down where this window is, as it does with all that it manages.
+pub fn is_claimed(hwnd: HWND) -> bool {
+    note_of(hwnd).is_some()
+}
+
 fn note_of(hwnd: HWND) -> Option<Home> {
     // SAFETY: Windows checks the handle, and the property is only a number.
     Home::from_note(unsafe { GetPropW(hwnd, NOTE) } as usize as u64)

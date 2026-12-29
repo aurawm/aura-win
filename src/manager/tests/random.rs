@@ -5,6 +5,7 @@
 use super::away::{HABITS, small};
 use super::fake::FakeWindow;
 use super::*;
+use crate::manager::Purpose;
 
 /// How many lives to go through. Each has some 500 things happen.
 const SEEDS: u64 = 12;
@@ -146,9 +147,30 @@ impl Room {
         }
     }
 
+    /// Somebody takes hold of a window with a key and a button, moves the mouse or lets go. The
+    /// button may come up without anybody hearing of it.
+    fn use_mouse(&mut self, dice: &mut Dice) {
+        let all: Vec<_> = self.desktop().windows.iter().map(|w| w.handle).collect();
+        let now = self.desktop().now;
+        let at = self.desktop().cursor;
+        match dice.roll(8) {
+            0 | 1 if !self.is_locked => {
+                let purpose = [Purpose::Carry, Purpose::Resize][dice.roll(2)];
+                if let Some(window) = dice.pick(&all) {
+                    self.manager.grasp(window, at, purpose, now);
+                }
+            }
+            2 | 3 if !self.is_locked => self.manager.pull(now),
+            4 => self.manager.release(now),
+            _ => {}
+        }
+    }
+
     /// Everybody lets go, and all programs go on.
     fn calm_down(&mut self) {
         self.unlock();
+        let now = self.desktop().now;
+        self.manager.release(now);
         {
             let mut desktop = self.desktop();
             if desktop.monitors.is_empty() {
@@ -297,6 +319,7 @@ fn live_through(seed: u64, has_events: bool) {
                 let now = room.desktop().now;
                 room.manager.point(now);
             }
+            room.use_mouse(&mut dice);
             room.wait(dice.roll(20) as f64 * 0.01);
         }
         room.calm_down();

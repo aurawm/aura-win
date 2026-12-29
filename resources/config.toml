@@ -35,6 +35,11 @@ focus-follows-mouse = true
 # Whether the cursor goes to the middle of a window that you focus or move with a key, and to
 # the other screen with you. If not, the next movement of the mouse may take the focus back.
 cursor-follows-focus = true
+# Whether you can take hold of a window anywhere on it, not only at its title bar and its edges:
+# hold "mod" down and drag with the left button to move it, or with the right one to resize it at
+# the closest corner. Programs do not hear of these clicks, so set this to false if you need them
+# there. They do hear of them while they fill the screen or get all keys.
+drag-with-modifier = true
 
 # The border of the window you work in. "" leaves it as Windows draws it. Windows 10
 # does not show it.

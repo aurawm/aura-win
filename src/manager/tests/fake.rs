@@ -103,6 +103,8 @@ pub struct Desktop {
     pub monitors: Vec<Monitor>,
     pub foreground: Option<Handle>,
     pub cursor: Vec2,
+    /// Whether Windows says where that is.
+    pub has_cursor: bool,
     /// Whether somebody holds a button of the mouse or has a menu open.
     pub is_mouse_busy: bool,
     /// Whether Windows lets anybody change the focus.
@@ -297,7 +299,8 @@ impl Os for FakeOs {
     }
 
     fn cursor(&self) -> Option<Vec2> {
-        Some(self.0.borrow().cursor)
+        let desktop = self.0.borrow();
+        desktop.has_cursor.then_some(desktop.cursor)
     }
 
     fn pointed_at(&self) -> Option<Handle> {

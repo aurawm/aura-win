@@ -16,7 +16,6 @@ use std::thread;
 use anyhow::{Context, Result};
 use tracing::{error, info, warn};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
 };
@@ -26,11 +25,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer,
-    LLKHF_UP, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
-    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_TIMER,
+    CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, KillTimer, LLKHF_UP,
+    MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WH_KEYBOARD_LL, WM_APP,
+    WM_HOTKEY, WM_TIMER,
 };
 
+use super::hook::Hook;
 use super::run::Message;
 use crate::config::Binding;
 use crate::keys::{Key, Modifiers};
@@ -133,7 +133,7 @@ thread_local! {
 struct Desk {
     sender: Sender<Message>,
     registered: Vec<Binding>,
-    hook: Option<HHOOK>,
+    hook: Hook,
     /// Says when to put the hook in place again. 0 if there is none.
     timer: usize,
 }
@@ -143,7 +143,7 @@ impl Desk {
         Self {
             sender,
             registered: Vec::new(),
-            hook: None,
+            hook: Hook::new(WH_KEYBOARD_LL, Some(on_key)),
             timer: 0,
         }
     }
@@ -165,7 +165,7 @@ impl Desk {
                         let caught = CATCH.with_borrow(|c| c.bindings.get(index).cloned());
                         self.press(caught.as_ref());
                     }
-                    WM_TIMER if self.hook.is_some() => self.put_hook_in_place(),
+                    WM_TIMER if self.hook.is_there() => self.hook.put_in_place(),
                     _ => {
                         DispatchMessageW(&raw const message);
                     }
@@ -214,37 +214,18 @@ impl Desk {
                 "somebody else has these keys, so they need a hook: {}",
                 names.join(", ")
             );
-            self.put_hook_in_place();
+            self.hook.put_in_place();
             if self.timer == 0 {
                 // SAFETY: this only takes numbers. The timer sends messages to this thread.
                 self.timer = unsafe { SetTimer(std::ptr::null_mut(), 0, RENEW_EVERY, None) };
             }
             return;
         }
-        if let Some(hook) = self.hook.take() {
-            // SAFETY: this is a hook that this thread has put in place.
-            unsafe { UnhookWindowsHookEx(hook) };
-        }
+        self.hook.remove();
         if self.timer != 0 {
             // SAFETY: this is a timer that this thread has started.
             unsafe { KillTimer(std::ptr::null_mut(), self.timer) };
             self.timer = 0;
-        }
-    }
-
-    /// Windows does not say when it has removed a hook. A new one is always there.
-    fn put_hook_in_place(&mut self) {
-        // SAFETY: the callback lives as long as the program, whose own handle this is. The
-        // old hook goes last, so that there always is one.
-        unsafe {
-            let program = GetModuleHandleW(std::ptr::null());
-            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), program, 0);
-            if hook.is_null() {
-                return error!("Windows does not allow a hook for the keyboard");
-            }
-            if let Some(old) = self.hook.replace(hook) {
-                UnhookWindowsHookEx(old);
-            }
         }
     }
 }
@@ -274,7 +255,7 @@ fn register(index: usize, binding: &Binding) -> bool {
 
 /// Programs and Windows open a menu if somebody presses alt or the Windows key and nothing
 /// else. They have not heard of our key, so they get to hear another one.
-fn press_nobodys_key() {
+pub(super) fn press_nobodys_key() {
     // SAFETY: both inputs are complete, and Windows gets their number and size.
     unsafe {
         let mut inputs: [INPUT; 2] = zeroed();
@@ -448,7 +429,7 @@ mod tests {
         assert!(is_f24_free());
         for _ in 0..3 {
             desk.bind(vec![binding.clone()]);
-            assert!(desk.hook.is_none() && !is_f24_free());
+            assert!(!desk.hook.is_there() && !is_f24_free());
             desk.bind(Vec::new());
             assert!(is_f24_free());
         }

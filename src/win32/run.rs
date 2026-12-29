@@ -19,6 +19,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::BOOL;
 
 use super::away::{Away, Presence};
+use super::buttons::Buttons;
 use super::feed::{Click, Feed};
 use super::guide::{Contents, Guide};
 use super::keyboard::Keyboard;
@@ -27,8 +28,10 @@ use super::mouse::Mouse;
 use super::pipe::{self, ERROR, OK};
 use super::{Win32, home, process, wide};
 use crate::config::{ACCENT, Action, Config, explain};
+use crate::geom::Vec2;
 use crate::guide::entries;
-use crate::manager::{Handle, Manager, Request};
+use crate::keys::Modifiers;
+use crate::manager::{Handle, Manager, Purpose, Request};
 
 /// Something that the manager should know.
 pub enum Message {
@@ -36,6 +39,15 @@ pub enum Message {
     Look,
     /// Something has happened to the mouse.
     Point,
+    /// Somebody has taken hold of a window, with the cursor at this place.
+    Grasp {
+        window: Handle,
+        at: Vec2,
+        purpose: Purpose,
+    },
+    /// The mouse has moved since, and has let go of it.
+    Pull,
+    Release,
     /// Somebody has clicked the tab of this window.
     Tab(Handle),
     /// Somebody has clicked the number of this workspace.
@@ -159,6 +171,10 @@ pub fn run(options: Options) -> Result<()> {
         true => None,
         false => Some(Keyboard::new(sender.clone())?),
     };
+    let buttons = match options.without_keys {
+        true => None,
+        false => Some(Buttons::new(sender.clone())?),
+    };
     super::screens::watch();
     let mouse = Mouse::new(sender.clone())?;
     mouse.listen(config.focus_follows_mouse);
@@ -166,6 +182,7 @@ pub fn run(options: Options) -> Result<()> {
         manager: Manager::new(Win32::with_bars(sender), config),
         config_path,
         keyboard,
+        buttons,
         mouse,
         bell,
         watchdog: Watchdog::default(),
@@ -177,6 +194,7 @@ pub fn run(options: Options) -> Result<()> {
         away: Away::new(),
         is_locked: false,
         gives_all_keys: false,
+        modifier: None,
         guide: None,
         feed: None,
     };
@@ -193,6 +211,7 @@ struct State {
     manager: Manager<Win32>,
     config_path: PathBuf,
     keyboard: Option<Keyboard>,
+    buttons: Option<Buttons>,
     mouse: Mouse,
     bell: Bell,
     watchdog: Watchdog,
@@ -209,6 +228,8 @@ struct State {
     is_locked: bool,
     /// Whether the window with the focus gets the keys that something is bound to.
     gives_all_keys: bool,
+    /// What has to be held for a button to take hold of a window.
+    modifier: Option<Modifiers>,
     /// Only there once somebody has asked for it.
     guide: Option<Guide>,
     /// Only there if the user has a command for the bars.
@@ -263,7 +284,10 @@ impl State {
         self.bell.silence();
         let status = self.feed.as_ref().map(Feed::text);
         self.manager.set_status(status.unwrap_or_default());
-        if !self.is_locked {
+        if self.is_locked {
+            // Nobody hears that a button comes up.
+            self.manager.release(start);
+        } else {
             match is_recent && self.manager.is_in_hand() {
                 true => self.manager.follow(start),
                 false => {
@@ -289,6 +313,23 @@ impl State {
             Message::Look => self.is_due = true,
             Message::Point if self.is_locked => {}
             Message::Point => self.manager.point(self.now()),
+            Message::Grasp { .. } if self.is_locked => {}
+            Message::Grasp {
+                window,
+                at,
+                purpose,
+            } => {
+                self.manager.grasp(window, at, purpose, self.now());
+                self.follow_up();
+            }
+            Message::Pull => {
+                self.buttons.iter().for_each(Buttons::silence);
+                self.manager.pull(self.now());
+            }
+            Message::Release => {
+                self.manager.release(self.now());
+                self.follow_up();
+            }
             Message::Tab(_) | Message::Workspace(_) if self.is_locked => {}
             Message::Tab(window) => {
                 self.manager.show_tab(window, self.now());
@@ -402,12 +443,18 @@ impl State {
         Ok(())
     }
 
-    /// Leaves the keys to the window with the focus, if that is to get all of them.
+    /// Leaves the keys, and clicks with one, to the window with the focus, if that is to get
+    /// all of them.
     fn share_keys(&mut self) {
         let gives_all_keys = self.manager.gives_all_keys();
         if self.gives_all_keys != gives_all_keys {
             self.gives_all_keys = gives_all_keys;
             self.bind_keys();
+        }
+        let modifier = self.manager.modifier_for_mouse(gives_all_keys);
+        if self.modifier != modifier {
+            self.modifier = modifier;
+            self.buttons.iter().for_each(|it| it.listen(modifier));
         }
     }
 

@@ -212,7 +212,7 @@ impl<O: Os> Manager<O> {
 
     /// Whether somebody moves or resizes a window right now.
     pub fn is_in_hand(&self) -> bool {
-        self.apps.values().any(|app| app.hand.is_some())
+        self.grasp.is_some() || self.apps.values().any(|app| app.hand.is_some())
     }
 
     fn follow_hand(&mut self, id: WindowId, cursor: Option<Vec2>) {

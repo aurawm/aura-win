@@ -57,6 +57,9 @@ On a real desktop:
 - After it had stopped, every window that it had managed was where it had been.
 - Keys arrive both ways, registered and with the hook (F24).
 - The focus follows a real mouse, and the cursor goes along with a key.
+- A click with alt takes hold of a window, and that window hears nothing of it. It hears of clicks
+  without alt, also right after alt came up (`cargo test --lib -- --ignored only_a_click`, which
+  moves the mouse of whoever runs it for a second).
 - `aura windows` recognises Alacritty, Apple Music, Discord, LM Studio, Thunderbird, Waterfox
   and WezTerm as tiles.
 
@@ -66,6 +69,10 @@ With a desktop that only exists in tests:
   windows that are dragged and resized, focus that is stolen or denied, and random mixtures of
   these.
 - Every screen has one bar with its own workspaces, also while monitors come and go.
+- Taking a window anywhere with a key and a button: it follows the cursor, the others make room, and
+  it stays where it was let go. It may hang, disappear or fill the screen, and the screen may be
+  locked meanwhile. A mouse that moves 1,000 times a second does not make it move more often than
+  about 140 times.
 - Tabs, also for a window that cannot get small, and a tile that becomes a tab by dragging it. Every
   slot with several windows has one bar, and no bar covers a tile.
 - The focus follows the mouse, and the cursor follows the focus, also together with all of the
@@ -116,6 +123,8 @@ With a desktop that only exists in tests:
   the mouse on a desktop that nobody sees, so tests cannot show it.
 - Dragging or resizing a window with a real mouse, and what Windows does itself with one that is
   dropped at an edge of the screen.
+- How well the windows of real programs keep up with the cursor when somebody takes them with a key
+  and a button.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.
 - The bar at the top of a real screen: whether it stays in sight above the desktop with its icons,

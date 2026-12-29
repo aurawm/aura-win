@@ -52,6 +52,10 @@ With the mouse, drag a tile by its title bar to put it somewhere else: the other
 where it would land, and escape puts it back. Drag an edge to resize it together with what is
 next to it.
 
+With alt held down you can take a window anywhere: drag with the left button to move it, or with the
+right one to resize it at the closest corner. The program below does not hear of these clicks. If
+you need them there, turn that off with `drag-with-modifier = false`.
+
 The bar at the top of each screen shows the workspaces with windows, the title of the focused
 window and the time. A click on a number goes to that workspace. `bar-height = 0` turns it off.
 

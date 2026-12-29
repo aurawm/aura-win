@@ -3,6 +3,7 @@
 
 use crate::config::{Action, Binding, Config, FullscreenKind};
 use crate::geom::{Rect, Vec2, vec2};
+use crate::keys::Modifiers;
 
 /// Around everything, between two columns, and between keys and what they do, in px.
 const MARGIN: f64 = 22.0;
@@ -40,10 +41,15 @@ pub struct Page {
     pub texts: Vec<Text>,
 }
 
-/// What the mouse does. It cannot be configured.
+/// What the mouse does.
 const MOUSE: [(&str, &str); 2] = [
     ("drag a title bar", "put a tile somewhere else"),
     ("drag an edge", "resize a tile and what is next to it"),
+];
+/// Only if windows can be taken anywhere, and after the key for that.
+const ANYWHERE: [(&str, &str); 2] = [
+    ("left drag", "move the window, wherever you hold it"),
+    ("right drag", "resize it at the closest corner"),
 ];
 /// Only if there is a bar.
 const BAR: [(&str, &str); 1] = [("click a number in the bar", "go to that workspace")];
@@ -62,8 +68,14 @@ pub fn entries(config: &Config) -> Vec<Entry> {
         keys: (*hand).into(),
         purpose: (*purpose).into(),
     });
+    let held = config.modifier.with(Modifiers::default());
+    let anywhere = ANYWHERE.iter().filter(|_| config.drag_with_modifier);
+    let anywhere = anywhere.map(|(hand, purpose)| Entry {
+        keys: format!("{held}{hand}"),
+        purpose: (*purpose).into(),
+    });
     let mut entries = from_keys(&config.bindings(), config.layout.fullscreen);
-    entries.extend(mouse);
+    entries.extend(anywhere.chain(mouse));
     entries
 }
 
@@ -274,6 +286,7 @@ mod tests {
         );
         assert_eq!(keys("go to the next workspace in use"), "alt+page down");
         assert_eq!(keys("resize a tile and what is next to it"), "drag an edge");
+        assert_eq!(keys("resize it at the closest corner"), "alt+right drag");
     }
 
     #[test]
@@ -290,6 +303,10 @@ mod tests {
         let whole = keys("give the window the whole screen");
         assert_eq!(whole, Some("super+f, super+shift+f"));
         assert_eq!(keys("fill the screen, except for the taskbar"), None);
+        let anywhere = "move the window, wherever you hold it";
+        assert_eq!(keys(anywhere), Some("super+left drag"));
+        let page = self::page("drag-with-modifier = false");
+        assert_eq!(super::tests::keys(&page, anywhere), None);
     }
 
     /// As if every letter was 7 px wide.

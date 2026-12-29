@@ -31,6 +31,9 @@ impl<O: Os> Manager<O> {
     }
 
     pub(super) fn goal(&self, id: WindowId) -> Option<Goal> {
+        if let Some(rect) = self.carried_to(id) {
+            return Some(Goal::At(rect));
+        }
         match self.is_seen(id) {
             true => self.shell.contents(id).map(|rect| Goal::At(rect.round())),
             false => Some(Goal::Parked),
@@ -113,7 +116,8 @@ impl<O: Os> Manager<O> {
     fn can_choose(&self, id: WindowId, goal: Goal) -> bool {
         let is_floating = self.shell.window(id).is_some_and(|w| w.is_floating());
         let is_usual = !self.shell.is_fullscreen(id) && !self.apps[&id].look.is_maximised;
-        is_floating && is_usual && goal != Goal::Parked && !self.is_upheaval()
+        let is_carried = self.carried_to(id).is_some();
+        is_floating && is_usual && !is_carried && goal != Goal::Parked && !self.is_upheaval()
     }
 
     fn give_in(&mut self, id: WindowId, goal: Goal) {
