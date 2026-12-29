@@ -33,7 +33,7 @@ ends that. It starts the program from where it is now, so do that again if you m
 | alt+shift+h, j, k, l or arrows | move the window |
 | alt+ctrl+h, j, k, l | resize it |
 | alt+1 to alt+0 | go to a workspace |
-| alt+shift+1 to alt+shift+0 | send the window there |
+| alt+shift+1 to alt+shift+0 | send the window there; with `take-to` instead of `send-to` you go along |
 | alt+return | open a terminal |
 | alt+ctrl+shift+h, j, k, l | make it a tab of the window on that side |
 | alt+n, alt+shift+n | show the next tab, or the previous one |

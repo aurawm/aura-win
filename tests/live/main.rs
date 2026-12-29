@@ -72,6 +72,17 @@ fn windows_become_tiles_and_workspaces_take_turns() {
         all.iter().all(|title| stage.is_on_screen(title)) && stage.is_settled(&all)
     });
     assert!(!stage.is_on_screen("app 3"));
+    // One of them comes along to the other workspace, and goes back again.
+    stage.act("take-to 2");
+    until("two of them stay behind", || {
+        let left = all.iter().filter(|title| !stage.is_on_screen(title));
+        left.count() == 2 && stage.is_on_screen("app 3") && stage.is_settled(&all)
+    });
+    stage.act("take-to 1");
+    until("they are together again", || {
+        all.iter().all(|title| stage.is_on_screen(title)) && stage.is_settled(&all)
+    });
+    assert!(!stage.is_on_screen("app 3"));
     stage.tell("app 1", program::CLOSE, 0);
     stage.tell("app 2", program::CLOSE, 0);
     until("the last one has all the room", || {

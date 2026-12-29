@@ -52,6 +52,8 @@ const ACTIONS: &[&str] = &[
     "send-to 1",
     "send-to 2",
     "send-to 3",
+    "take-to 1",
+    "take-to 3",
     "send-to scratchpad",
     "scratchpad",
     "toggle-floating",

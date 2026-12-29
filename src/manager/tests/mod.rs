@@ -14,6 +14,7 @@ mod pointing;
 mod random;
 mod sizes;
 mod tabs;
+mod taking;
 
 use std::cell::RefMut;
 

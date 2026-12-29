@@ -35,6 +35,8 @@ headings that have no entries for a release.
 - Launchers and small tools are left alone without a rule of your own: the Command Palette and the
   other tools of PowerToys, and videos that a browser keeps on top. Dialogs of Firefox and its
   relatives float. A rule with `ignore = false` or `floating = false` changes that.
+- `take-to` sends a window to a workspace as `send-to` does, and takes you there as well. No key
+  does that until you bind one.
 - `minimise` minimises a window, and `restore` brings back the one that was minimised last, also if
   that was with the mouse. They are on `mod+m` and `mod+shift+m`.
 - `focus floating` goes to the floating window that was used last, or back to the tiles. It is on

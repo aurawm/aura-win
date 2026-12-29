@@ -91,6 +91,10 @@ impl<O: Os> Manager<O> {
                 }
             }
             Action::SendTo(index) => shell.send_to(index),
+            Action::TakeTo(index) => {
+                shell.send_to(index);
+                return Ok(focused.is_some_and(|id| shell.show(id)));
+            }
             Action::Look(side) => {
                 shell.look_side(side);
             }

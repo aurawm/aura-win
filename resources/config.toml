@@ -125,6 +125,7 @@ ignore = true
 # Actions besides those below:
 #   spawn <command>     runs a command, or opens a file or an address
 #   show-window <n>     goes to the window with that number in "aura state"
+#   take-to <n>         sends the window to that workspace as "send-to" does, and goes there as well
 [binds]
 "mod+return" = "terminal"
 "mod+q" = "close"

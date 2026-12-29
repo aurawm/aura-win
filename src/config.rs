@@ -176,6 +176,8 @@ pub enum Action {
     /// The one that was used before this one.
     LastWorkspace,
     SendTo(usize),
+    /// The same, but the user goes along.
+    TakeTo(usize),
     /// Brings the windows of the scratchpad, or puts them away.
     Scratchpad,
     /// Sends the focused window there.
@@ -258,6 +260,7 @@ impl FromStr for Action {
             }
             ("send-to", Some("scratchpad")) => return Ok(Self::Stow),
             ("send-to", _) => return Ok(Self::SendTo(workspace(name, argument)?)),
+            ("take-to", _) => return Ok(Self::TakeTo(workspace(name, argument)?)),
             ("toggle-fullscreen", _) => {
                 return Ok(Self::ToggleFullscreen(fullscreen(name, argument)?));
             }
@@ -615,6 +618,7 @@ mod tests {
             ("[binds]\n\"mod+nokey\" = \"close\"".into(), "nokey"),
             (bind("explode"), "explode"),
             (bind("workspace 12"), "from 1 to 10"),
+            (bind("take-to scratchpad"), "from 1 to 10"),
             (bind("focus sideways"), "needs a side"),
             (bind("focus sideways"), "floating works as well"),
             (bind("close all"), "takes no argument"),
