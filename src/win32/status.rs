@@ -57,38 +57,77 @@ pub fn workspace_at(bar: &ScreenBar, x: f64) -> Option<usize> {
     mark.flatten().map(|mark| mark.number)
 }
 
+/// One of the texts that the command has put between tabs.
+struct Part<'a> {
+    /// Counted from 1.
+    number: usize,
+    text: &'a str,
+    place: Rect,
+}
+
+fn padding(bar: &ScreenBar) -> f64 {
+    (bar.place.h * PADDING).round()
+}
+
+/// The place for the clock, and the parts of what the command says, from the right to the left.
+/// The first one is what gets cut off if there is not enough room.
+fn arrange<'a>(dc: HDC, bar: &'a ScreenBar, clock: &str) -> (Rect, Vec<Part<'a>>) {
+    let (size, padding) = (bar.place.size(), padding(bar));
+    let width = (panel::width_of(dc, clock) + 2.0 * padding).min(size.x);
+    let clock = Rect::new(size.x - width, 0.0, width, size.y);
+    let mut end = clock.x - padding;
+    let left = width_of_number(bar) * bar.workspaces.len() as f64;
+    let begin = (left + padding).max(end - (size.x * STATUS).floor());
+    let mut parts = Vec::new();
+    let texts: Vec<_> = bar.status.split('\t').enumerate().collect();
+    for (index, text) in texts.into_iter().rev() {
+        let width = panel::width_of(dc, text).min(end - begin);
+        if width < 1.0 {
+            continue;
+        }
+        let place = Rect::new(end - width, 0.0, width, size.y);
+        end = place.x - 2.0 * padding;
+        parts.push(Part {
+            number: index + 1,
+            text,
+            place,
+        });
+    }
+    (clock, parts)
+}
+
+/// The number of the part at `x` of what the command says, from the left edge of the bar.
+pub fn part_at(dc: HDC, bar: &ScreenBar, clock: &str, x: f64) -> Option<usize> {
+    let padding = padding(bar);
+    let is_there = |part: &&Part| {
+        let Rect { x: left, w, .. } = part.place;
+        (left - padding..left + w + padding).contains(&x)
+    };
+    Font::new(bar.place.h * LETTERS).using(dc, || {
+        let (_, parts) = arrange(dc, bar, clock);
+        parts.iter().find(is_there).map(|part| part.number)
+    })
+}
+
 pub fn draw(dc: HDC, bar: &ScreenBar, clock: &str) {
-    let size = bar.place.size();
-    let whole = Rect::from_min_size(Vec2::ZERO, size);
+    let (size, padding) = (bar.place.size(), padding(bar));
     let font = Font::new(size.y * LETTERS);
-    let padding = (size.y * PADDING).round();
-    panel::fill(dc, whole, BACKGROUND);
+    panel::fill(dc, Rect::from_min_size(Vec2::ZERO, size), BACKGROUND);
     font.using(dc, || {
         let number = width_of_number(bar);
         for (index, mark) in bar.workspaces.iter().enumerate() {
             let place = Rect::new(number * index as f64, 0.0, number, size.y);
             draw_number(dc, mark, bar.is_active, place);
         }
-        let left = number * bar.workspaces.len() as f64;
-        let width = (panel::width_of(dc, clock) + 2.0 * padding).min(size.x);
-        let place = Rect::new(size.x - width, 0.0, width, size.y);
+        let (place, parts) = arrange(dc, bar, clock);
         panel::write(dc, clock, place, TEXT, DT_CENTER);
-        let right = draw_status(dc, &bar.status, left, place, padding);
+        for part in &parts {
+            panel::write(dc, part.text, part.place, TEXT, DT_LEFT);
+        }
+        let left = number * bar.workspaces.len() as f64;
+        let right = parts.last().map_or(place.x, |part| part.place.x - padding);
         draw_title(dc, bar, [left + padding, right - padding]);
     });
-}
-
-/// Says where the place for that begins, or the one of the clock if there is nothing to show.
-fn draw_status(dc: HDC, status: &str, left: f64, clock: Rect, padding: f64) -> f64 {
-    let end = clock.x - padding;
-    let most = (end - left - padding).min((clock.max().x * STATUS).floor());
-    let width = panel::width_of(dc, status).min(most);
-    if width < 1.0 {
-        return clock.x;
-    }
-    let place = Rect::new(end - width, 0.0, width, clock.h);
-    panel::write(dc, status, place, TEXT, DT_LEFT);
-    place.x - padding
 }
 
 /// In the middle of the bar if there is room, or else of what is left of it.
@@ -211,11 +250,78 @@ mod tests {
         assert_eq!(clock(&bar(words(100), words(1000))), alone);
     }
 
+    /// Where each part begins and ends for clicks.
+    fn areas(bar: &ScreenBar) -> Vec<(usize, usize, usize)> {
+        let mut areas: Vec<(usize, usize, usize)> = Vec::new();
+        panel::picture(bar.place.size(), |dc| {
+            for x in 0..bar.place.w as usize {
+                let Some(part) = part_at(dc, bar, "12:34", x as f64) else {
+                    continue;
+                };
+                match areas.last_mut() {
+                    Some(last) if last.0 == part && last.2 == x => last.2 = x + 1,
+                    _ => areas.push((part, x, x + 1)),
+                }
+            }
+        });
+        areas
+    }
+
+    #[test]
+    fn a_click_is_for_the_part_under_it() {
+        let with = |status: &str| ScreenBar {
+            status: status.into(),
+            ..bar(900.0, true)
+        };
+        assert_eq!(areas(&with("")), []);
+        assert_eq!(areas(&with("one")).len(), 1);
+        let bar = with("a song\tvol 5\t\tmic");
+        let areas = areas(&bar);
+        // An empty part takes no room, but it counts.
+        assert_eq!(
+            areas.iter().map(|area| area.0).collect::<Vec<_>>(),
+            [1, 2, 4]
+        );
+        for pair in areas.windows(2) {
+            assert_eq!(pair[0].2, pair[1].1, "{areas:?}");
+        }
+        // Every text is inside of its own part, with some room on both sides.
+        let columns = columns(&bar);
+        for (_, begin, end) in &areas {
+            let inside: Vec<_> = columns
+                .iter()
+                .filter(|x| (begin..end).contains(x))
+                .collect();
+            assert!(inside.len() > 10 && *inside[0] >= begin + 9, "{inside:?}");
+            assert!(**inside.last().unwrap() < end - 8, "{inside:?}");
+        }
+        // The clock and the title belong to nobody.
+        assert!(areas[0].1 > 600 && areas[2].2 < 860, "{areas:?}");
+    }
+
+    #[test]
+    fn the_first_part_makes_way_for_the_others() {
+        let with = |status: String| ScreenBar {
+            status,
+            ..bar(900.0, true)
+        };
+        let width = |area: &(usize, usize, usize)| area.2 - area.1;
+        let short = areas(&with("a song\tvol 5\tmic".into()));
+        let long = areas(&with(format!("{}\tvol 5\tmic", "a song ".repeat(50))));
+        assert_eq!(long.len(), 3);
+        assert_eq!(long[1..], short[1..]);
+        assert!(width(&long[0]) > width(&short[0]));
+        assert!(long[0].1 >= 900 * 4 / 10, "{long:?}");
+        // One that has no room at all is not there.
+        let crowded = areas(&with(format!("first\t{}", "word ".repeat(100))));
+        assert_eq!(crowded.iter().map(|area| area.0).collect::<Vec<_>>(), [2]);
+    }
+
     #[test]
     fn it_can_draw_bars_that_are_far_too_small() {
         for width in [1.0, 30.0, 100.0, 170.0] {
             let bar = ScreenBar {
-                status: "CPU 5 %".into(),
+                status: "a song\tCPU 5 %".into(),
                 ..bar(width, true)
             };
             let picture = panel::picture(bar.place.size(), |dc| draw(dc, &bar, "12:34"));

@@ -4,7 +4,7 @@
 //! whatever covers that covers the bar as well. The one at the top of a screen comes behind all
 //! windows. All of them go away together with aura-win, even if that crashes.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem::zeroed;
 use std::ptr::{null, null_mut};
@@ -23,10 +23,12 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, DispatchMessageW, GW_HWNDNEXT, GWLP_USERDATA, GetMessageW,
     GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, IsWindowVisible, MA_NOACTIVATE, MSG,
-    PostThreadMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, WM_APP,
-    WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_PAINT, WM_QUIT,
+    PostThreadMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
+    WHEEL_DELTA, WM_APP, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
+    WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN,
 };
 
+use super::feed::Click;
 use super::run::Message;
 use super::{panel, status, tabs, to_pixels, to_rect};
 use crate::geom::{Rect, Vec2};
@@ -150,11 +152,18 @@ impl Picture {
         }
     }
 
-    /// What a click at `x` is for, from the left edge.
-    fn click(&self, x: f64) -> Option<Message> {
+    /// What it is for if somebody does this at `x`, from the left edge.
+    fn click(&self, window: HWND, x: f64, click: Click) -> Option<Message> {
+        let is_left = click == Click::Left;
         match self {
-            Self::Tabs(bar) => tabs::tab_under(bar, x).map(Message::Tab),
-            Self::Status(bar, _) => status::workspace_at(bar, x).map(Message::Workspace),
+            Self::Tabs(bar) => tabs::tab_under(bar, x)
+                .filter(|_| is_left)
+                .map(Message::Tab),
+            Self::Status(bar, clock) => match status::workspace_at(bar, x) {
+                Some(number) => is_left.then_some(Message::Workspace(number)),
+                None => panel::with_dc_of(window, |dc| status::part_at(dc, bar, clock, x))
+                    .map(|part| Message::Status(part, click)),
+            },
         }
     }
 }
@@ -162,6 +171,8 @@ impl Picture {
 thread_local! {
     /// What the windows of this thread show.
     static SHOWN: RefCell<HashMap<HWND, Picture>> = RefCell::new(HashMap::new());
+    /// How far the wheel has turned since the last whole notch.
+    static TURNED: Cell<i32> = const { Cell::new(0) };
     static CLICKS: RefCell<Option<Sender<Message>>> = const { RefCell::new(None) };
 }
 
@@ -292,8 +303,26 @@ fn is_right_behind(bar: HWND, window: HWND) -> bool {
     behind.find(|other| *other == bar || covers(*other)) == Some(bar)
 }
 
-fn click(window: HWND, x: f64) {
-    let message = SHOWN.with_borrow(|shown| shown.get(&window)?.click(x));
+/// How many whole notches the wheel has turned by now, and what is left of the next one. Some
+/// wheels and all touchpads send less than one at a time.
+fn notches(before: i32, turned: i32) -> (i32, i32) {
+    let has_turned_back = before.signum() * turned.signum() < 0;
+    let turned = if has_turned_back { 0 } else { before } + turned;
+    let notch = WHEEL_DELTA as i32;
+    (turned / notch, turned % notch)
+}
+
+fn turn_wheel(window: HWND, turned: i32, x: f64) {
+    let (count, rest) = notches(TURNED.get(), turned);
+    TURNED.set(rest);
+    let way = if count > 0 { Click::Up } else { Click::Down };
+    for _ in 0..count.abs() {
+        click(window, x, way);
+    }
+}
+
+fn click(window: HWND, x: f64, click: Click) {
+    let message = SHOWN.with_borrow(|shown| shown.get(&window)?.click(window, x, click));
     let Some(message) = message else { return };
     // If nobody listens any more, aura-win is about to end.
     CLICKS.with_borrow(|clicks| {
@@ -330,13 +359,37 @@ unsafe extern "system" fn procedure(
         // The picture covers all of it.
         WM_ERASEBKGND => 1,
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
-        WM_LBUTTONDOWN => {
-            click(window, f64::from(lparam as i16));
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
+            let is_left = message == WM_LBUTTONDOWN;
+            let which = if is_left { Click::Left } else { Click::Right };
+            click(window, f64::from(lparam as i16), which);
+            0
+        }
+        // This one says where it is on the screen, and not in the window.
+        WM_MOUSEWHEEL => {
+            let x = f64::from(lparam as i16) - place_of(window).x;
+            turn_wheel(window, i32::from((wparam >> 16) as i16), x);
             0
         }
         // Its size is right already.
         WM_DPICHANGED => 0,
         // SAFETY: this passes on what Windows has said.
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wheel_counts_in_whole_notches() {
+        assert_eq!(notches(0, 120), (1, 0));
+        assert_eq!(notches(0, -360), (-3, 0));
+        assert_eq!(notches(0, 50), (0, 50));
+        assert_eq!(notches(50, 80), (1, 10));
+        assert_eq!(notches(-100, -30), (-1, -10));
+        // Whoever turns it back does not have to make up for what was there before.
+        assert_eq!(notches(110, -120), (-1, 0));
     }
 }

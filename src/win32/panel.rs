@@ -11,8 +11,8 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribut
 use windows_sys::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush,
     DRAW_TEXT_FORMAT, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC,
-    DeleteObject, DrawTextW, FW_NORMAL, FillRect, GetTextExtentPoint32W, HDC, HFONT, SelectObject,
-    SetBkMode, SetPixel, SetTextColor, TRANSPARENT,
+    DeleteObject, DrawTextW, FW_NORMAL, FillRect, GetDC, GetTextExtentPoint32W, HDC, HFONT,
+    ReleaseDC, SelectObject, SetBkMode, SetPixel, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -213,6 +213,16 @@ pub fn write(dc: HDC, text: &str, place: Rect, color: Color, how: DRAW_TEXT_FORM
     }
 }
 
+/// Has something measure texts as they are in this window.
+pub fn with_dc_of<T>(window: HWND, work: impl FnOnce(HDC) -> T) -> T {
+    // SAFETY: Windows checks the window. The device context is given back below.
+    let dc = unsafe { GetDC(window) };
+    let result = work(dc);
+    // SAFETY: as above.
+    unsafe { ReleaseDC(window, dc) };
+    result
+}
+
 /// In px, in the font that `dc` writes in.
 pub fn width_of(dc: HDC, text: &str) -> f64 {
     let text: Vec<u16> = text.encode_utf16().collect();
@@ -271,8 +281,7 @@ pub fn in_memory<T>(dc: HDC, size: Vec2, work: impl FnOnce(HDC) -> T) -> T {
 #[cfg(test)]
 pub fn picture(size: Vec2, draw: impl FnOnce(HDC)) -> Vec<u32> {
     use windows_sys::Win32::Graphics::Gdi::{
-        BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetCurrentObject, GetDC, GetDIBits,
-        OBJ_BITMAP, ReleaseDC,
+        BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetCurrentObject, GetDIBits, OBJ_BITMAP,
     };
 
     let [.., w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));

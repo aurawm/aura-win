@@ -36,6 +36,8 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 - What a command writes is in the bar at once. The command ends with all that it has started when
   the configuration changes, when aura-win ends and after a crash. With a new line from PowerShell
   every 2 s, aura-win used 0.03 s of processor time in 20 s.
+- The command hears of left and right clicks and of the wheel on each part of its text. One that
+  does not listen holds up nobody.
 - The bar with tabs is right above its window and comes right behind it in the order of windows,
   also when that covers other tiles. A click on a tab shows its window. The bar is gone with its
   workspace, above a window that has the whole screen, once its window is alone, and after a crash,
@@ -114,6 +116,8 @@ With a desktop that only exists in tests:
   Windows does to windows then is only known from what others have written about it.
 - The bar at the top of a real screen: whether it stays in sight above the desktop with its icons,
   also after "show desktop" and when Explorer has restarted.
+- The wheel above the bar with a real mouse. Windows only sends it there if "Scroll inactive windows
+  when hovering over them" is on in its settings, which is how it comes.
 - Tabs on a real desktop: what they look like there, clicks with a real mouse, and whether the bar
   keeps up with a window that somebody drags.
 - Rules with `follow = true` and real programs. Whether a program that somebody has started gets the

@@ -19,7 +19,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::BOOL;
 
 use super::away::{Away, Presence};
-use super::feed::Feed;
+use super::feed::{Click, Feed};
 use super::guide::{Contents, Guide};
 use super::keyboard::Keyboard;
 use super::listener::{Bell, listen};
@@ -40,6 +40,8 @@ pub enum Message {
     Tab(Handle),
     /// Somebody has clicked the number of this workspace.
     Workspace(usize),
+    /// Somebody has used the mouse on this part of what the command for the bars says.
+    Status(usize, Click),
     Act(Action),
     Ask {
         request: String,
@@ -295,6 +297,10 @@ impl State {
             Message::Workspace(number) => {
                 self.manager.show_workspace(number, self.now());
                 self.follow_up();
+            }
+            Message::Status(part, click) => {
+                let feed = self.feed.iter().filter(|_| !self.is_locked);
+                feed.for_each(|feed| feed.click(part, click));
             }
             Message::Quit => return false,
             Message::Act(action) => match self.perform(&action) {

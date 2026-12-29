@@ -67,6 +67,9 @@ while ($true) {
 }
 ```
 
+Tabs divide the line into parts. The command can read what the mouse does with them, one line each:
+`2 left` and `2 right` are clicks on the second part, and `2 up` and `2 down` come from the wheel.
+
 Several windows can share a slot. Then they have tabs above them, and a click on a tab shows its
 window. To make a tile a tab, use the key or hold it on the middle of another tile for a moment. To
 make a tab a tile again, move it with a key or drag its window away.

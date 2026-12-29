@@ -27,7 +27,7 @@ pub struct ScreenBar {
     pub workspaces: Vec<WorkspaceMark>,
     /// What the window is called that has the focus there, or would. Empty if there is none.
     pub title: String,
-    /// What the command of the user says, the same on every screen.
+    /// What the command of the user says, the same on every screen. Tabs are between its parts.
     pub status: String,
     /// Whether the user is on this screen.
     pub is_active: bool,

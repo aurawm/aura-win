@@ -15,7 +15,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
-use windows_sys::Win32::Graphics::Gdi::{BeginPaint, DT_LEFT, EndPaint, GetDC, HDC, ReleaseDC};
+use windows_sys::Win32::Graphics::Gdi::{BeginPaint, DT_LEFT, EndPaint, HDC};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
@@ -198,12 +198,9 @@ fn is_meant(pressed: &[Key], held: Modifiers, own: &[(Modifiers, Key)]) -> bool 
 
 /// Calls something with a function that says how wide a text is in this font.
 fn measure<T>(window: HWND, font: &Font, then: impl FnOnce(&dyn Fn(&str) -> f64) -> T) -> T {
-    // SAFETY: the device context is given back below.
-    let dc = unsafe { GetDC(window) };
-    let result = font.using(dc, || then(&|text| panel::width_of(dc, text)));
-    // SAFETY: as above.
-    unsafe { ReleaseDC(window, dc) };
-    result
+    panel::with_dc_of(window, |dc| {
+        font.using(dc, || then(&|text| panel::width_of(dc, text)))
+    })
 }
 
 fn draw(dc: HDC, sheet: &Sheet) {

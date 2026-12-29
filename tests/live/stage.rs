@@ -37,7 +37,7 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, FindWindowW, GW_HWNDNEXT, GetPropW, GetWindow, GetWindowThreadProcessId,
-    PostMessageW, WM_LBUTTONDOWN,
+    PostMessageW, WHEEL_DELTA, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_RBUTTONDOWN,
 };
 
 use crate::program;
@@ -547,6 +547,20 @@ pub fn is_behind(front: Handle, back: Handle) -> bool {
 
 /// Clicks a window so far from its left edge, in px.
 pub fn click(window: Handle, x: f64) {
+    post(window, WM_LBUTTONDOWN, 0, x);
+}
+
+pub fn right_click(window: Handle, x: f64) {
+    post(window, WM_RBUTTONDOWN, 0, x);
+}
+
+/// Turns the wheel by so many notches while the cursor is there on the screen.
+pub fn turn_wheel(window: Handle, x: f64, notches: i32) {
+    let turned = notches * WHEEL_DELTA as i32;
+    post(window, WM_MOUSEWHEEL, (turned << 16) as u32 as usize, x);
+}
+
+fn post(window: Handle, message: u32, wparam: usize, x: f64) {
     // SAFETY: Windows checks the handle, and does not wait for the program.
-    unsafe { PostMessageW(window.0 as HWND, WM_LBUTTONDOWN, 0, x as isize | (5 << 16)) };
+    unsafe { PostMessageW(window.0 as HWND, message, wparam, x as isize | (5 << 16)) };
 }

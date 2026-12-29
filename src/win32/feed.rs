@@ -2,12 +2,16 @@
 //!
 //! It runs without a window, and a thread of its own listens to it. It ends together with
 //! aura-win, even if that crashes, and so does everything that it has started.
+//!
+//! Tabs divide a line into parts. The command reads what somebody does with the mouse on one of
+//! them, such as "2 left", one line each. Whatever comes of that is up to the command.
 
-use std::io::Read;
+use std::fmt;
+use std::io::{Read, Write};
 use std::mem::zeroed;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::ptr::null;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -36,12 +40,38 @@ const PAUSE: Duration = Duration::from_secs(10);
 const LEAST_PAUSE: Duration = Duration::from_millis(50);
 /// How much to listen to at once, in bytes. That is as much as waits there for somebody.
 const CHUNK: usize = 64 * 1024;
-/// No bar has room for more letters.
+/// No bar has room for a part with more letters, or for more parts.
 const LONGEST: usize = 500;
+const MOST_PARTS: usize = 50;
+
+/// What somebody does with the mouse on a part of the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Click {
+    Left,
+    Right,
+    /// The wheel turns away from the user.
+    Up,
+    Down,
+}
+
+impl fmt::Display for Click {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Up => "up",
+            Self::Down => "down",
+        })
+    }
+}
+
+/// Where clicks go as long as the command runs.
+type Clicks = Arc<Mutex<Option<Sender<String>>>>;
 
 /// Goes on until this is gone.
 pub struct Feed {
     text: Arc<Mutex<String>>,
+    clicks: Clicks,
     job: Arc<Job>,
     /// The thread hears when this is gone.
     goes_on: Option<Sender<()>>,
@@ -59,11 +89,12 @@ impl Feed {
         ring: impl Fn() + Send + 'static,
     ) -> Result<Self> {
         let (goes_on, is_over) = channel();
-        let (text, job) = (Arc::default(), Arc::new(Job::new()?));
+        let (text, clicks, job) = (Arc::default(), Clicks::default(), Arc::new(Job::new()?));
         let listener = Listener {
             command: command.into(),
             pause,
             text: Arc::clone(&text),
+            clicks: Arc::clone(&clicks),
             job: Arc::clone(&job),
             is_over,
             ring,
@@ -72,9 +103,19 @@ impl Feed {
         thread.spawn(move || listener.work())?;
         Ok(Self {
             text,
+            clicks,
             job,
             goes_on: Some(goes_on),
         })
+    }
+
+    /// Tells the command about it, if it runs. Parts are counted from 1.
+    pub fn click(&self, part: usize, click: Click) {
+        let clicks = self.clicks.lock();
+        if let Some(clicks) = clicks.ok().as_ref().and_then(|clicks| clicks.as_ref()) {
+            // It may just have ended.
+            let _ = clicks.send(format!("{part} {click}\n"));
+        }
     }
 
     /// What the bars are to show now.
@@ -96,6 +137,7 @@ struct Listener<R> {
     command: String,
     pause: Duration,
     text: Arc<Mutex<String>>,
+    clicks: Clicks,
     job: Arc<Job>,
     is_over: Receiver<()>,
     ring: R,
@@ -106,6 +148,7 @@ impl<R: Fn()> Listener<R> {
         let mut was_fine = true;
         loop {
             let result = self.listen();
+            self.pass_clicks_to(None);
             // Nothing that it has left behind may pile up.
             self.job.end_all();
             if self.is_over_after(Duration::ZERO) {
@@ -134,6 +177,11 @@ impl<R: Fn()> Listener<R> {
     fn listen(&self) -> Result<()> {
         let mut child = self.start()?;
         let mut output = child.stdout.take().context("nobody can hear it")?;
+        let input = child.stdin.take().context("it cannot hear anybody")?;
+        let (clicks, all_clicks) = channel();
+        let thread = thread::Builder::new().name("clicks".into());
+        thread.spawn(move || pass_on(&all_clicks, input))?;
+        self.pass_clicks_to(Some(clicks));
         let mut lines = Lines::default();
         let mut piece = vec![0; CHUNK];
         loop {
@@ -156,6 +204,12 @@ impl<R: Fn()> Listener<R> {
         Ok(())
     }
 
+    fn pass_clicks_to(&self, now: Option<Sender<String>>) {
+        if let Ok(mut clicks) = self.clicks.lock() {
+            *clicks = now;
+        }
+    }
+
     fn start(&self) -> Result<Child> {
         // Most programs speak UTF-8 if their console does.
         let line = format!("/D /S /C \"chcp 65001 >nul & {}\"", self.command);
@@ -164,7 +218,7 @@ impl<R: Fn()> Listener<R> {
             .raw_arg(line)
             .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
         command
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = command.spawn().context("Windows does not start it")?;
@@ -189,6 +243,15 @@ impl<R: Fn()> Listener<R> {
             *text = line;
             drop(text);
             (self.ring)();
+        }
+    }
+}
+
+/// Has the command read them. One that does not only holds up this thread, until it ends.
+fn pass_on(clicks: &Receiver<String>, mut input: ChildStdin) {
+    for click in clicks {
+        if input.write_all(click.as_bytes()).is_err() {
+            return;
         }
     }
 }
@@ -297,9 +360,18 @@ fn readable(line: &[u8]) -> String {
         Ok(text) => text.into(),
         Err(_) => in_code_page(line),
     };
-    let text = text.trim_start_matches('\u{feff}').replace('\t', " ");
-    let letters = text.trim().chars().filter(|letter| !letter.is_control());
-    letters.take(LONGEST).collect::<String>().trim_end().into()
+    let text = text
+        .trim_start_matches('\u{feff}')
+        .trim_matches(['\r', ' ']);
+    let parts = text.split('\t').map(|part| {
+        let letters = part.trim().chars().filter(|letter| !letter.is_control());
+        letters
+            .take(LONGEST)
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    });
+    parts.take(MOST_PARTS).collect::<Vec<_>>().join("\t")
 }
 
 /// For programs that write as Windows did before there was UTF-8.
@@ -371,7 +443,9 @@ mod tests {
 
     #[test]
     fn a_line_is_only_text() {
-        assert_eq!(readable(b"  CPU\t5 %\x07 \r"), "CPU 5 %");
+        assert_eq!(readable(b"  CPU 5 %\x07 \r"), "CPU 5 %");
+        // Tabs are between parts, and one may be empty.
+        assert_eq!(readable(b"\ta song \t vol\x1b 5\t\r"), "\ta song\tvol 5\t");
         assert_eq!(readable("\u{feff}音楽 ♪".as_bytes()), "音楽 ♪");
         // Not every program knows UTF-8.
         assert!(readable(b"caf\xe9 5").ends_with('5'));
@@ -396,6 +470,37 @@ mod tests {
     fn it_understands_every_letter() {
         let feed = feed("powershell -NoProfile -Command \"'♪ 音楽 é'\"", LONG);
         until("it has said that", || feed.text() == "♪ 音楽 é");
+    }
+
+    #[test]
+    fn a_command_hears_of_clicks_while_it_runs() {
+        let command = "powershell -NoProfile -Command \"$line = 'on'; \
+            while ($line) { $line; $line = [Console]::In.ReadLine() }\"";
+        let feed = feed(command, LONG);
+        until("it has begun", || feed.text() == "on");
+        for (part, click, expected) in [
+            (2, Click::Left, "2 left"),
+            (1, Click::Right, "1 right"),
+            (10, Click::Up, "10 up"),
+            (3, Click::Down, "3 down"),
+        ] {
+            feed.click(part, click);
+            until("it has heard that", || feed.text() == expected);
+        }
+    }
+
+    #[test]
+    fn nobody_waits_for_a_command_that_does_not_listen() {
+        let feed = feed("echo deaf& ping -n 60 127.0.0.1 >nul", LONG);
+        feed.click(1, Click::Left);
+        until("it has begun", || feed.text() == "deaf");
+        let start = Instant::now();
+        // Far more than Windows keeps for it.
+        for _ in 0..50_000 {
+            feed.click(1, Click::Left);
+        }
+        drop(feed);
+        assert!(start.elapsed().as_secs_f64() < 1.0, "{:?}", start.elapsed());
     }
 
     #[test]

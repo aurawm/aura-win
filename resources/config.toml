@@ -22,6 +22,10 @@ terminal = "wt"
 # line whenever there is something new. If it ends, its line stays, and it runs again 10 s later.
 # If it fails, the line goes. It has no window and the same rights as aura-win, and "reload" starts
 # it from the beginning.
+#
+# Tabs divide a line into parts. Whenever somebody uses the mouse on one of them, the command can
+# read a line: "2 left" or "2 right" for a click on the second part, "2 up" or "2 down" for the
+# wheel. What comes of that is up to the command.
 status-command = ""
 
 # Whether a window gets the focus as soon as the mouse points at it. It does not come to the

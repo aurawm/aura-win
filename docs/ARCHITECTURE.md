@@ -136,6 +136,11 @@ waits for the command, and one that writes all the time is read at most 20 times
 command belongs to a job of Windows with all that it starts. It begins suspended and is in there
 before it does anything, and Windows ends the job once aura-win is gone, however that happens.
 
+Tabs divide the line into parts. `win32::status` knows which one a click is for. The command gets a
+line about it, from a thread that does nothing else, because the command may not listen. aura-win
+itself does nothing with the text, so a title from the web that ends up in there cannot run
+anything.
+
 **Dark screens.** Any input switches the screens on again, also when a program makes it up. So
 `screens-off` waits until nobody holds a key any more. And before it gives the focus to a window,
 aura-win makes up a movement of the mouse by nothing, because Windows only listens to the program
