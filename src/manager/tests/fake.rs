@@ -24,6 +24,8 @@ pub enum Mood {
     Hung,
     /// Does what it is told once it goes on, but Windows has not noticed yet.
     Busy,
+    /// Needs so long for everything that it is told, in seconds, one after the other.
+    Slow(f64),
     /// Only comes in multiples of this size, and rather a bit larger than too small.
     Terminal(f64),
     /// Never gets smaller than this.
@@ -239,10 +241,17 @@ impl Desktop {
 
     fn enqueue(&mut self, handle: Handle, order: Order) {
         self.requests.push(format!("{order:?} for {handle:?}"));
-        let at = self.now + REACTION;
-        if self.has(handle) {
-            self.window(handle).queue.push((at, order));
+        let now = self.now;
+        if !self.has(handle) {
+            return;
         }
+        let window = self.window(handle);
+        let free_at = window.queue.last().map_or(now, |(at, _)| at.max(now));
+        let at = match window.mood {
+            Mood::Slow(seconds) => free_at + seconds,
+            _ => now + REACTION,
+        };
+        window.queue.push((at, order));
     }
 }
 

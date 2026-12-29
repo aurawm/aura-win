@@ -5,7 +5,8 @@
 //! became of it, ask again, and know when to leave it at that.
 
 use super::os::is_same;
-use crate::geom::Rect;
+use super::sizes::is_same_corner;
+use crate::geom::{Rect, Vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Goal {
@@ -137,6 +138,12 @@ impl Errand {
             State::Due | State::Done => false,
         };
         is_over && !is_same(at, self.last_from)
+    }
+
+    /// Whether the window can only be where it is because of the last request, if that has asked
+    /// for this corner. Otherwise it may still be busy with an earlier one.
+    pub fn is_proof(&self, corner: Vec2) -> bool {
+        !is_same_corner(self.last_from.min(), corner)
     }
 
     /// Whether the request that is about to be sent may ask for something else, to find out

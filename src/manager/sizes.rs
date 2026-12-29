@@ -4,7 +4,8 @@
 //! becomes of a request. A window that has gone to its corner but is a lot larger than it was
 //! asked to be does not get any smaller. Two other cases look much like that:
 //!
-//! - If it already was in that corner nothing happens at all, as with a program that is slow.
+//! - If it already was in that corner nothing happens at all, as with a program that is slow. If
+//!   it does get smaller, that may be because of an earlier request.
 //! - Terminals only come in whole characters, so they may be a bit too large at any size.
 //!
 //! So then there is a test: the window is asked to go a few px past its corner, and to be a
@@ -38,9 +39,13 @@ pub(super) struct Sizing {
     is_terminal: bool,
 }
 
-fn has_same_corner(a: Rect, b: Rect) -> bool {
-    let off = a.min() - b.min();
+pub(super) fn is_same_corner(a: Vec2, b: Vec2) -> bool {
+    let off = a - b;
     off.x.abs().max(off.y.abs()) <= ROUNDING
+}
+
+fn has_same_corner(a: Rect, b: Rect) -> bool {
+    is_same_corner(a.min(), b.min())
 }
 
 fn each(a: Vec2, b: Vec2, of: impl Fn(f64, f64) -> f64) -> Vec2 {
@@ -117,7 +122,8 @@ impl<O: Os> Manager<O> {
             return;
         };
         let (asked, frame) = (app.sizing.asked, app.look.frame);
-        if !app.errand.is_answered(frame, now) || !has_same_corner(asked, frame) {
+        let is_answered = app.errand.is_answered(frame, now) && app.errand.is_proof(asked.min());
+        if !is_answered || !has_same_corner(asked, frame) {
             return;
         }
         let size = refused(asked, frame);
