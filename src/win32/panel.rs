@@ -6,7 +6,7 @@ use std::sync::mpsc::channel;
 use std::thread;
 
 use anyhow::{Context, Result, bail};
-use windows_sys::Win32::Foundation::{HWND, RECT, SIZE};
+use windows_sys::Win32::Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, RECT, SIZE};
 use windows_sys::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush,
@@ -90,7 +90,7 @@ fn register_class(name: &[u16], procedure: WNDPROC) -> bool {
         class.hInstance = GetModuleHandleW(null());
         class.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
         class.lpszClassName = name.as_ptr();
-        RegisterClassW(&raw const class) != 0
+        RegisterClassW(&raw const class) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS
     }
 }
 

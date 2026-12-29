@@ -49,7 +49,7 @@ pub use actions::Request;
 pub use bars::{Bars, ScreenBar, WorkspaceMark};
 pub use grasp::Purpose;
 pub use judge::{Verdict, judge};
-pub use os::{Handle, Look, Monitor, Os};
+pub use os::{Handle, Look, Monitor, Os, is_same};
 pub use tabs::{Tab, TabBar, TabLook};
 
 /// How long a window may be hidden before it counts as closed, in seconds. Some programs

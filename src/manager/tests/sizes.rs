@@ -215,28 +215,32 @@ fn a_tile_between_two_that_need_room_can_be_made_larger() {
 /// While it is still busy with what it was asked before, it looks as if it did not get smaller.
 #[test]
 fn a_slow_program_that_somebody_resizes_with_a_key_can_still_get_small() {
-    for pace in [0.05, 0.12, 0.25] {
-        let mut room = Room::with("", |_| {});
-        room.desktop().cursor = vec2(1900.0, 500.0);
-        let a = room.open("a");
-        let b = room.open("b");
-        room.wait(1.0);
-        assert_eq!([room.frame(a), room.frame(b)], [LEFT, RIGHT]);
-        room.desktop().window(a).mood = Mood::Slow(pace);
-        for _ in 0..8 {
-            let now = room.desktop().now;
-            room.manager
-                .perform(&"resize left".parse().unwrap(), now)
-                .unwrap();
-            room.wait(0.033);
-            assert_eq!(room.need(a), Vec2::ZERO, "{pace}");
+    for glide_time in [0, 200] {
+        for pace in [0.05, 0.12, 0.25] {
+            let mut config = without_bar("");
+            config.layout.glide_time = glide_time;
+            let mut room = Room::with_config(config, |_| {});
+            room.desktop().cursor = vec2(1900.0, 500.0);
+            let a = room.open("a");
+            let b = room.open("b");
+            room.wait(1.0);
+            assert_eq!([room.frame(a), room.frame(b)], [LEFT, RIGHT]);
+            room.desktop().window(a).mood = Mood::Slow(pace);
+            for _ in 0..8 {
+                let now = room.desktop().now;
+                room.manager
+                    .perform(&"resize left".parse().unwrap(), now)
+                    .unwrap();
+                room.wait(0.033);
+                assert_eq!(room.need(a), Vec2::ZERO, "{glide_time} {pace}");
+            }
+            for _ in 0..100 {
+                room.wait(0.05);
+                assert_eq!(room.need(a), Vec2::ZERO, "{glide_time} {pace}");
+            }
+            let edge = room.frame(a).max().x;
+            assert!(edge < LEFT.max().x - 300.0, "{edge}");
+            assert_eq!(room.frame(b).x, edge + 10.0);
         }
-        for _ in 0..100 {
-            room.wait(0.05);
-            assert_eq!(room.need(a), Vec2::ZERO, "{pace}");
-        }
-        let edge = room.frame(a).max().x;
-        assert!(edge < LEFT.max().x - 300.0, "{edge}");
-        assert_eq!(room.frame(b).x, edge + 10.0);
     }
 }

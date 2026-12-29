@@ -22,6 +22,10 @@ headings that have no entries for a release.
 - With `mod` held down a window can be taken anywhere, tiles as well as those that float: the left
   button moves it, and the right one resizes it at the closest corner. The program does not hear of
   these clicks, unless it fills the screen or gets all keys. `drag-with-modifier` turns that off.
+- Windows glide to their new place and size when tiles change places, make room, turn from side by
+  side to one above the other, or get larger with a key. The graphics card does that. Programs draw
+  their window only once, and one does not see them do it. `glide-time` in the configuration says
+  how long it takes. 0 turns it off, and so does the setting "Animation effects" of Windows.
 - A window gets the focus when the mouse points at it, and the cursor goes along when a key takes
   you to another window or screen. `focus-follows-mouse` and `cursor-follows-focus` turn that off.
 - A bar at the top of each screen shows the workspaces that have windows, which one you are on, the

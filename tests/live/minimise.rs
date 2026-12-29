@@ -9,7 +9,7 @@ const ALL: [&str; 3] = ["app 0", "app 1", "app 2"];
 
 impl Stage {
     /// The title of the window that has the focus as far as aura-win knows.
-    fn focused(&self) -> String {
+    pub fn focused(&self) -> String {
         let state = self.state();
         let mut windows = state["windows"].as_array().unwrap().iter();
         let focused = windows.find(|window| window["is_focused"] == true);

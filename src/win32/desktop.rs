@@ -32,6 +32,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::BOOL;
 
 use super::bars::{self, BarWindows};
+use super::glider::Glider;
 use super::hands::Hands;
 use super::monitors::Monitors;
 use super::run::Message;
@@ -54,6 +55,7 @@ const IN_MENU: u32 = GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE;
 
 pub struct Win32 {
     hands: Hands,
+    glider: Glider,
     monitors: Monitors,
     /// Finding out which program a window belongs to takes longer than all the rest.
     programs: RefCell<HashMap<(Handle, u32), String>>,
@@ -65,6 +67,7 @@ impl Win32 {
     pub fn new() -> Self {
         Self {
             hands: Hands::new(),
+            glider: Glider::new(),
             monitors: Monitors::default(),
             programs: RefCell::new(HashMap::new()),
             bars: None,
@@ -73,13 +76,11 @@ impl Win32 {
 
     /// With bars, for a manager that hears when somebody clicks one.
     pub(super) fn with_bars(clicks: Sender<Message>) -> Self {
-        let bars = BarWindows::new(clicks)
+        let own = Self::new();
+        let bars = BarWindows::new(clicks, own.glider.escort())
             .inspect_err(|err| error!("nobody can show bars: {err:#}"))
             .ok();
-        Self {
-            bars,
-            ..Self::new()
-        }
+        Self { bars, ..own }
     }
 }
 
@@ -93,6 +94,13 @@ impl Default for Win32 {
 pub fn place(hwnd: HWND, outer: Rect) {
     let [x, y, w, h] = to_pixels(outer);
     set_position(hwnd, std::ptr::null_mut(), [x, y, w, h], SWP_NOZORDER);
+}
+
+/// The same, but it stays as large as it is.
+pub fn move_to(hwnd: HWND, corner: Vec2) {
+    let [x, y, ..] = to_pixels(Rect::from_min_size(corner, Vec2::ZERO));
+    let flags = SWP_NOZORDER | SWP_NOSIZE;
+    set_position(hwnd, std::ptr::null_mut(), [x, y, 0, 0], flags);
 }
 
 fn set_position(hwnd: HWND, after: HWND, [x, y, w, h]: [i32; 4], flags: u32) {
@@ -114,7 +122,7 @@ unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
 }
 
 /// Front to back.
-fn shown_windows() -> Vec<HWND> {
+pub fn shown_windows() -> Vec<HWND> {
     let mut found: Vec<HWND> = Vec::new();
     // SAFETY: `collect` only runs during this call, for which the vector lives.
     unsafe { EnumWindows(Some(collect), (&raw mut found) as LPARAM) };
@@ -136,7 +144,7 @@ fn is_own(hwnd: HWND) -> bool {
 }
 
 /// Asks the compositor, which knows without asking the program.
-fn attribute<T: Copy>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, otherwise: T) -> T {
+pub fn attribute<T: Copy>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, otherwise: T) -> T {
     let mut value = otherwise;
     // SAFETY: Windows writes at most as many bytes as the value has.
     let result = unsafe {
@@ -158,7 +166,7 @@ fn thread_info(thread: u32) -> Option<GUITHREADINFO> {
 
 /// Whether somebody moves or resizes the window. Windows itself knows, so nothing depends on
 /// having heard of the beginning and the end.
-fn is_in_hand(hwnd: HWND) -> bool {
+pub fn is_in_hand(hwnd: HWND) -> bool {
     let (thread, _) = owner_of(hwnd);
     let info = (thread != 0).then(|| thread_info(thread)).flatten();
     info.is_some_and(|info| info.flags & GUI_INMOVESIZE != 0 && info.hwndMoveSize == hwnd)
@@ -221,7 +229,7 @@ fn look_at(hwnd: HWND) -> Option<Look> {
     })
 }
 
-fn class_of(hwnd: HWND) -> String {
+pub fn class_of(hwnd: HWND) -> String {
     let mut buffer = [0; LONGEST];
     // SAFETY: Windows gets the length of the buffer.
     unsafe { GetClassNameW(hwnd, buffer.as_mut_ptr(), LONGEST as i32) };
@@ -334,23 +342,32 @@ impl Os for Win32 {
     }
 
     fn place(&mut self, window: Handle, outer: Rect) {
-        place(window.hwnd(), outer);
+        self.glider.place(window, outer);
+    }
+
+    fn glide(&mut self, window: Handle, outer: Rect, time: f64) {
+        self.glider.send(window, outer, time);
+    }
+
+    fn has_heard(&self, window: Handle) -> bool {
+        self.glider.has_asked(window)
     }
 
     fn move_to(&mut self, window: Handle, corner: Vec2) {
-        let [x, y, ..] = to_pixels(Rect::from_min_size(corner, Vec2::ZERO));
-        let flags = SWP_NOZORDER | SWP_NOSIZE;
-        set_position(window.hwnd(), std::ptr::null_mut(), [x, y, 0, 0], flags);
+        self.glider
+            .instead(window, || move_to(window.hwnd(), corner));
     }
 
     fn minimise(&mut self, window: Handle) {
         // SAFETY: Windows checks the handle, and does not wait for the program.
-        unsafe { ShowWindowAsync(window.hwnd(), SW_MINIMIZE) };
+        let minimise = || unsafe { ShowWindowAsync(window.hwnd(), SW_MINIMIZE) };
+        self.glider.instead(window, || _ = minimise());
     }
 
     fn restore(&mut self, window: Handle) {
         // SAFETY: Windows checks the handle, and does not wait for the program.
-        unsafe { ShowWindowAsync(window.hwnd(), SW_SHOWNOACTIVATE) };
+        let restore = || unsafe { ShowWindowAsync(window.hwnd(), SW_SHOWNOACTIVATE) };
+        self.glider.instead(window, || _ = restore());
     }
 
     fn put_below(&mut self, window: Handle, above: Handle) {

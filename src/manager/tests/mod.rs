@@ -5,6 +5,7 @@ mod bars;
 mod crowd;
 mod fake;
 mod following;
+mod gliding;
 mod grasp;
 mod keys;
 mod known;
@@ -32,6 +33,7 @@ const RESYNC: f64 = 1.0;
 fn without_bar(config: &str) -> Config {
     let mut config = Config::parse(config).unwrap();
     config.layout.bar_height = 0;
+    config.layout.glide_time = 0;
     config
 }
 
@@ -47,13 +49,15 @@ struct Room {
 }
 
 impl Room {
-    /// Without a bar, so that everything is easy to calculate.
+    /// Without a bar, and windows jump to their place. So everything is easy to calculate.
     fn with(config: &str, prepare: impl FnOnce(&mut Desktop)) -> Self {
         Self::with_config(without_bar(config), prepare)
     }
 
     fn with_bar(config: &str, prepare: impl FnOnce(&mut Desktop)) -> Self {
-        Self::with_config(Config::parse(config).unwrap(), prepare)
+        let mut config = Config::parse(config).unwrap();
+        config.layout.glide_time = 0;
+        Self::with_config(config, prepare)
     }
 
     fn with_config(config: Config, prepare: impl FnOnce(&mut Desktop)) -> Self {

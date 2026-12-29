@@ -8,7 +8,7 @@
  listener ──┼─ messages ─▶ run (one thread) ─▶ manager ─▶ shell, layout, physics
  pipe ──────┘                                    │
                                                  ▼ trait Os
-                                    win32::desktop ─▶ hands, bars (threads)
+                                    win32::desktop ─▶ hands, bars, glider (threads)
  feed: a thread that listens to the command for the bar, and rings like the listener
  watchdog: a second process that waits for the first one to end
 ```
@@ -19,6 +19,7 @@
 | --- | --- |
 | `geom`, `layout`, `physics`, `shell` | Aura's core: where windows belong. Knows nothing of Windows. |
 | `config`, `rules`, `keys` | What the user can choose. |
+| `glide` | The way that a window takes to its place. |
 | `guide` | What the page about the keys says, and where on it. |
 | `manager` | Compares what there is with what should be, and closes the gap. |
 | `manager::os` | The trait `Os`: all that the manager can see and do. |
@@ -56,6 +57,33 @@ hangs. The next looks check whether a change has come true and ask again, less a
 A window that keeps moving itself is left in peace for some seconds. Only giving the focus has
 no such call, so that happens on the thread `hands`.
 
+**Gliding.** Only pictures glide. The manager asks for that with `Os::glide`, and `win32::glider`
+puts a curtain (`win32::curtain`) in front of that part of the screen: a window with live pictures
+of everything behind it, which the compositor draws, moves and stretches on the graphics card. Once
+it is there, the windows themselves go to their place at once, so a program draws its window once at
+its new size, however slow it is. In the end the curtain fades, and what it shows is what is behind
+it. Clicks go through it. A picture ends where its window really is, since some do not want the size
+that they were asked for. All edges of all windows move alike, so tiles stay next to each other, and
+a bar with tabs goes along with its window. Each step is for the time at which the screen shows it.
+`win32::trips` only thinks about all of that, and does not need Windows for its tests. A curtain
+lies behind everything that is always on top, such as menus and the taskbar. Pictures do not know
+how opaque their window is, and what is blurred behind a window is sharp there. Windows only glide
+on the screen where they are already, and not while somebody holds an edge or that window, or while
+monitors change. If anything about this does not work, they jump.
+
+**Stills.** Explorer and many others that draw with the processor begin with an empty window when
+its size changes, and then draw piece by piece. A live picture shows all of that. So a window that
+gets another size first gets a still (`win32::still`) in front of its live picture. That is a live
+picture as well, on a window of its own that is cloaked, and Windows freezes that one without
+copying anything. The program only hears of its new size after that. The still fades at the end of
+the way, but not before the program has had 0.1 s to draw. Making one takes some milliseconds, so
+there is one for each window for as long as that is open. `SetWindowCompositionAttribute`, which
+freezes a window, is not documented. If it is missing or says no, windows glide without stills.
+
+**Patience.** The manager asks a window again that does not go where it belongs. A window that
+glides only hears of its place once the curtain and the still are there, and that takes much longer
+while a game keeps the graphics card busy. So its time only starts once `Os::has_heard` says so.
+
 **The hand.** Windows itself moves a window that somebody drags. Meanwhile aura-win looks about 60
 times a second, but only at the windows that it knows, and leaves that one alone. `manager::hand`
 tells the shell where it is, so the others are always where they would stay if it was let go. What
@@ -82,13 +110,14 @@ still on its way to another place. When aura-win itself moves the cursor, that d
 
 **Room for windows.** Programs do not say how small their windows can get, and asking them would
 mean to wait. So `manager::sizes` learns it from windows that stay larger than they were asked to
-be. When that is not clear, one request is a test that tells such a window from a terminal, which
-only comes in whole characters, and from a program that is slow. The layout then moves the
-boundaries around the window, but leaves the others 240 by 160 px if they had that. If there is
-not enough room, the window that is furthest from fitting floats until there is. A user who makes
-it a tile again gets one that covers its neighbours. Whoever resizes a tile starts from where the
-boundaries are, not from where they would be without such windows, and gets no further than there
-is room.
+be. That only counts if the window has gone to another corner because of the last request. Otherwise
+a slow program may still be busy with an earlier one. When it is not clear, one request is a test
+that tells such a window from a terminal, which only comes in whole characters, and from a program
+that is slow. The layout then moves the boundaries around the window, but leaves the others 240 by
+160 px if they had that. If there is not enough room, the window that is furthest from fitting
+floats until there is. A user who makes it a tile again gets one that covers its neighbours. Whoever
+resizes a tile starts from where the boundaries are, not from where they would be without such
+windows, and gets no further than there is room.
 
 **Sign-in.** `win32::autostart` puts `aura start` into the list `Run` of the user in the
 registry. What the settings of Windows have turned off there stays off. aura-win is a program for

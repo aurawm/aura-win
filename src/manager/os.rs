@@ -98,6 +98,12 @@ pub trait Os {
     /// whether aura-win may move it at all.
     fn claim(&mut self, window: Handle, look: &Look) -> bool;
     fn place(&mut self, window: Handle, outer: Rect);
+    /// The same, but one can see how it gets there. `time` is how long that is to take, in
+    /// seconds. The window itself is there before that, but only hears of it once nobody sees
+    /// what it does.
+    fn glide(&mut self, window: Handle, outer: Rect, time: f64);
+    /// Whether a window has heard of where it was last asked to go.
+    fn has_heard(&self, window: Handle) -> bool;
     /// Moves a window as it is, even if it is maximised.
     fn move_to(&mut self, window: Handle, corner: Vec2);
     fn minimise(&mut self, window: Handle);

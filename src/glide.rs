@@ -1,0 +1,244 @@
+//! How a window gets from one place to another so that one can follow it with one's eyes.
+//!
+//! Each of its edges glides, as if a spring pulled it that comes to rest without swinging. All of
+//! them take the same time, so windows that are next to each other stay so. If the window is to go
+//! somewhere else meanwhile, it turns without a jolt.
+
+use crate::geom::{Rect, Vec2};
+
+/// How fast the spring pulls: with this, one part in a hundred of the way is left after the time
+/// that a glide is said to take.
+const PACE: f64 = 6.64;
+/// It goes on for this many times as long. What is left then is so little and so slow that nobody
+/// sees it jump.
+const REST: f64 = 1.25;
+/// Nobody needs to follow a shorter way, in px.
+const LEAST_WAY: f64 = 10.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glide {
+    to: Rect,
+    /// The corner at the top left and the one at the bottom right.
+    corners: [Pull; 2],
+    since: f64,
+    /// In seconds.
+    time: f64,
+}
+
+/// How far a corner is from where it belongs at first, and how fast that changes, in px per
+/// second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Pull {
+    way: Vec2,
+    speed: Vec2,
+}
+
+impl Pull {
+    /// The same after so many seconds.
+    fn after(self, seconds: f64, pace: f64) -> Self {
+        let push = self.speed + self.way * pace;
+        let rest = (-pace * seconds).exp();
+        Self {
+            way: (self.way + push * seconds) * rest,
+            speed: (self.speed - push * (pace * seconds)) * rest,
+        }
+    }
+
+    fn is_short(self) -> bool {
+        self.way.x.abs().max(self.way.y.abs()) < LEAST_WAY
+    }
+}
+
+impl Glide {
+    /// Nothing if there is nothing to follow.
+    pub fn new(from: Rect, to: Rect, now: f64, time: f64) -> Option<Self> {
+        Self::at_speed(from, to, [Vec2::ZERO; 2], now, time)
+    }
+
+    /// Goes on from where it is now to somewhere else.
+    pub fn turn(&self, to: Rect, now: f64, time: f64) -> Option<Self> {
+        let speeds = self.corners_at(now).map(|corner| corner.speed);
+        Self::at_speed(self.place(now), to, speeds, now, time)
+    }
+
+    fn at_speed(from: Rect, to: Rect, speeds: [Vec2; 2], now: f64, time: f64) -> Option<Self> {
+        let ways = [from.min() - to.min(), from.max() - to.max()];
+        let corner = |index: usize| Pull {
+            way: ways[index],
+            speed: speeds[index],
+        };
+        let corners = [corner(0), corner(1)];
+        let is_worth_it = time > 0.0 && !corners.into_iter().all(Pull::is_short);
+        is_worth_it.then_some(Self {
+            to,
+            corners,
+            since: now,
+            time,
+        })
+    }
+
+    /// It has been there for as long as it needs.
+    pub fn ended(at: Rect, now: f64, time: f64) -> Self {
+        let rest = Pull {
+            way: Vec2::ZERO,
+            speed: Vec2::ZERO,
+        };
+        Self {
+            to: at,
+            corners: [rest; 2],
+            since: now - time * REST,
+            time,
+        }
+    }
+
+    /// The same, but it only starts now.
+    pub fn starting(self, now: f64) -> Self {
+        Self { since: now, ..self }
+    }
+
+    pub fn goal(&self) -> Rect {
+        self.to
+    }
+
+    /// Where the window is to be now.
+    pub fn place(&self, now: f64) -> Rect {
+        if self.is_over(now) {
+            return self.to;
+        }
+        let [min, max] = self.corners_at(now).map(|corner| corner.way);
+        Rect::from_min_size(self.to.min() + min, self.to.size() + max - min)
+    }
+
+    fn corners_at(&self, now: f64) -> [Pull; 2] {
+        let (seconds, pace) = (self.passed(now), PACE / self.time);
+        self.corners.map(|corner| corner.after(seconds, pace))
+    }
+
+    pub fn is_over(&self, now: f64) -> bool {
+        self.passed(now) >= self.duration()
+    }
+
+    /// How long it takes until the window is there, in seconds.
+    pub fn duration(&self) -> f64 {
+        self.time * REST
+    }
+
+    /// When that is.
+    pub fn end(&self) -> f64 {
+        self.since + self.duration()
+    }
+
+    fn passed(&self, now: f64) -> f64 {
+        (now - self.since).max(0.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEFT: Rect = Rect::new(10.0, 10.0, 945.0, 1020.0);
+    const RIGHT: Rect = Rect::new(965.0, 10.0, 945.0, 1020.0);
+    const WHOLE: Rect = Rect::new(10.0, 10.0, 1900.0, 1020.0);
+    const TIME: f64 = 0.15;
+
+    #[test]
+    fn it_starts_where_the_window_was_and_ends_where_it_belongs() {
+        let glide = Glide::new(LEFT, RIGHT, 7.0, TIME).unwrap();
+        assert_eq!(glide.place(7.0), LEFT);
+        assert_eq!(glide.place(6.0), LEFT);
+        let left = |now: f64| RIGHT.x - glide.place(now).x;
+        assert!(
+            (left(7.0 + TIME) - 9.55).abs() < 0.2,
+            "{}",
+            left(7.0 + TIME)
+        );
+        let end = 7.0 + glide.duration();
+        assert!(left(end - 1e-6) < 3.0 && !glide.is_over(end - 1e-6));
+        assert_eq!(glide.place(end + 1e-6), RIGHT);
+        assert!(glide.is_over(end + 1e-6));
+    }
+
+    #[test]
+    fn it_never_goes_back_or_too_far() {
+        let glide = Glide::new(LEFT, RIGHT, 0.0, TIME).unwrap();
+        let mut last = LEFT.x;
+        for step in 0..=300 {
+            let place = glide.place(f64::from(step) / 1000.0);
+            assert!(place.x >= last && place.x <= RIGHT.x);
+            assert_eq!((place.y, place.size()), (RIGHT.y, RIGHT.size()));
+            last = place.x;
+        }
+    }
+
+    #[test]
+    fn one_that_has_ended_can_turn() {
+        let glide = Glide::ended(LEFT, 3.0, TIME);
+        assert!(glide.is_over(3.0) && glide.place(3.0) == LEFT && glide.goal() == LEFT);
+        let next = glide.turn(RIGHT, 4.0, TIME).unwrap();
+        assert_eq!((next.place(4.0), next.place(next.end())), (LEFT, RIGHT));
+    }
+
+    #[test]
+    fn it_does_not_glide_if_there_is_nothing_to_see() {
+        let beside = Rect::new(LEFT.x + 2.0, LEFT.y - 3.0, LEFT.w - 4.0, LEFT.h);
+        assert_eq!(Glide::new(LEFT, beside, 0.0, TIME), None);
+        assert_eq!(Glide::new(LEFT, RIGHT, 0.0, 0.0), None);
+    }
+
+    #[test]
+    fn windows_next_to_each_other_stay_so() {
+        // The edge between two tiles moves, and they change from side by side to one above the
+        // other.
+        let narrow = Rect::new(10.0, 10.0, 600.0, 1020.0);
+        let wide = Rect::new(620.0, 10.0, 1290.0, 1020.0);
+        let glides = [(LEFT, narrow), (RIGHT, wide)];
+        let [left, right] = glides.map(|(from, to)| Glide::new(from, to, 0.0, TIME).unwrap());
+        for step in 0..100 {
+            let now = f64::from(step) / 400.0;
+            let (left, right) = (left.place(now), right.place(now));
+            assert!((right.x - left.max().x - 10.0).abs() < 1e-6);
+            assert_eq!([left.x, left.y, left.h], [10.0, 10.0, 1020.0]);
+            assert!((right.max().x - RIGHT.max().x).abs() < 1e-6);
+        }
+    }
+
+    /// However often it turns, it is never outside of all the places where it was to go, nor
+    /// smaller than the smallest of them.
+    #[test]
+    fn it_never_swings_beyond_the_places_where_it_was_to_go() {
+        let bottom = Rect::new(10.0, 525.0, 1900.0, 505.0);
+        let small = Rect::new(1500.0, 800.0, 200.0, 150.0);
+        let all = [
+            LEFT, WHOLE, small, RIGHT, bottom, small, LEFT, bottom, WHOLE, small,
+        ];
+        for pause in [0.01, 0.03, 0.06, 0.1] {
+            let (mut now, mut glide) = (0.0, Glide::new(RIGHT, LEFT, 0.0, TIME).unwrap());
+            for to in all.into_iter().cycle().take(60) {
+                for _ in 0..10 {
+                    now += pause / 10.0;
+                    let place = glide.place(now);
+                    let is_inside = place.x > 9.99 && place.y > 9.99;
+                    let is_inside = is_inside && place.max().x < 1910.01;
+                    assert!(is_inside && place.max().y < 1030.01, "{place:?}");
+                    assert!(place.w > 199.99 && place.h > 149.99, "{place:?}");
+                }
+                glide = glide.turn(to, now, TIME).unwrap_or(glide);
+            }
+        }
+    }
+
+    #[test]
+    fn it_turns_without_a_jolt() {
+        let there = Glide::new(LEFT, RIGHT, 0.0, TIME).unwrap();
+        let now = 0.04;
+        let back = there.turn(LEFT, now, TIME).unwrap();
+        assert!((back.place(now).x - there.place(now).x).abs() < 1e-9);
+        // It is as fast as before right after that.
+        let step = 1e-5;
+        let speed = |glide: &Glide, at: f64| (glide.place(at + step).x - glide.place(at).x) / step;
+        let (before, after) = (speed(&there, now - step), speed(&back, now));
+        assert!(before > 1000.0 && (after / before - 1.0).abs() < 0.01);
+        assert_eq!(back.place(now + back.duration() + 1e-6), LEFT);
+    }
+}

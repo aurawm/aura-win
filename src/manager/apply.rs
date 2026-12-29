@@ -72,7 +72,9 @@ impl<O: Os> Manager<O> {
         }
         let Some(goal) = self.goal(id) else { return };
         let is_there = self.is_there(id, goal);
-        let is_hung = !is_there && self.os.is_hung(self.apps[&id].handle);
+        let handle = self.apps[&id].handle;
+        let is_hung = !is_there && self.os.is_hung(handle);
+        let has_heard = is_there || self.os.has_heard(handle);
         let (now, is_in_flux) = (self.now, self.is_in_hand());
         let Some(app) = self.apps.get_mut(&id) else {
             return;
@@ -85,6 +87,7 @@ impl<O: Os> Manager<O> {
             }
             app.errand = Errand::new(goal);
         }
+        app.errand.tell(has_heard, now);
         match app.errand.step(is_there, app.look.frame, now, is_hung) {
             Step::Nothing => {}
             Step::Send => self.send(id, goal),
@@ -149,10 +152,34 @@ impl<O: Os> Manager<O> {
         if is_maximised {
             self.os.restore(handle);
         }
-        self.os.place(handle, outer);
+        if self.glides(id) {
+            let time = f64::from(self.config.layout.glide_time) / 1000.0;
+            self.os.glide(handle, outer, time);
+        } else {
+            self.os.place(handle, outer);
+        }
+        let has_heard = self.os.has_heard(handle);
         if let Some(app) = self.apps.get_mut(&id) {
             app.sizing.asked = asked;
+            app.errand.tell(has_heard, self.now);
         }
+    }
+
+    /// Whether one is to see how a window gets to its place. That is only so on the screen where
+    /// it is already, so windows of another workspace are there at once. If somebody pulls at an
+    /// edge or carries the window, it has to be where the hand is.
+    fn glides(&self, id: WindowId) -> bool {
+        let App { look, errand, .. } = &self.apps[&id];
+        let screen = self.shell.screen_of(id);
+        let screen = screen.and_then(|index| self.shell.screens().get(index));
+        let is_here = screen.is_some_and(|screen| screen.area.contains(look.frame.center()));
+        let is_held = self.carried_to(id).is_some() || self.shell.is_any_resizing();
+        self.config.layout.glide_time > 0
+            && errand.is_first_try()
+            && is_here
+            && !look.is_maximised
+            && !self.is_upheaval()
+            && !is_held
     }
 
     /// Below its own screen, so that the window does not take on the scale of another one.

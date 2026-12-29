@@ -14,6 +14,8 @@ pub const DESKTOP: Handle = Handle(1);
 pub const TASKBAR: Handle = Handle(2);
 /// How long an obedient program takes to do as it is told, in seconds.
 const REACTION: f64 = 0.012;
+/// How much later a window hears of something that one is to see, in seconds.
+const CURTAIN: f64 = 0.04;
 /// Invisible edges at the left, the right and the bottom.
 const EDGE: f64 = 7.0;
 
@@ -37,6 +39,7 @@ pub enum Mood {
 #[derive(Debug, Clone, Copy)]
 enum Order {
     Place(Rect),
+    Glide(Rect),
     MoveTo(Vec2),
     Minimise,
     Restore,
@@ -53,6 +56,8 @@ pub struct FakeWindow {
     /// Where it was when aura-win has found it.
     pub home: Option<Rect>,
     queue: Vec<(f64, Order)>,
+    /// When it hears of the last order.
+    heard_at: f64,
 }
 
 impl FakeWindow {
@@ -85,7 +90,7 @@ impl FakeWindow {
 
     fn obey(&mut self, order: Order) {
         match order {
-            Order::Place(outer) => self.set_outer(outer),
+            Order::Place(outer) | Order::Glide(outer) => self.set_outer(outer),
             Order::MoveTo(corner) => {
                 self.set_outer(Rect::from_min_size(corner, self.look.outer.size()));
             }
@@ -115,6 +120,9 @@ pub struct Desktop {
     pub requests: Vec<String>,
     pub commands: Vec<String>,
     pub bars: Bars,
+    /// How much later than usual windows hear of something that one is to see, because something
+    /// else keeps the screen busy, in seconds.
+    pub load: f64,
     last: isize,
 }
 
@@ -160,6 +168,7 @@ impl Desktop {
             has_border: false,
             home: None,
             queue: Vec::new(),
+            heard_at: 0.0,
         };
         let offset = (self.last % 10) as f64 * 20.0;
         window.set_frame(Rect::new(200.0 + offset, 150.0 + offset, 800.0, 600.0));
@@ -245,11 +254,20 @@ impl Desktop {
         if !self.has(handle) {
             return;
         }
+        let heard = match order {
+            Order::Glide(_) => now + CURTAIN + self.load,
+            _ => now,
+        };
         let window = self.window(handle);
-        let free_at = window.queue.last().map_or(now, |(at, _)| at.max(now));
+        // Nobody asks for that any more if there is something new before it.
+        if window.heard_at > now {
+            window.queue.pop();
+        }
+        window.heard_at = heard;
+        let free_at = window.queue.last().map_or(heard, |(at, _)| at.max(heard));
         let at = match window.mood {
             Mood::Slow(seconds) => free_at + seconds,
-            _ => now + REACTION,
+            _ => heard + REACTION,
         };
         window.queue.push((at, order));
     }
@@ -345,6 +363,16 @@ impl Os for FakeOs {
 
     fn place(&mut self, window: Handle, outer: Rect) {
         self.0.borrow_mut().enqueue(window, Order::Place(outer));
+    }
+
+    fn glide(&mut self, window: Handle, outer: Rect, _time: f64) {
+        self.0.borrow_mut().enqueue(window, Order::Glide(outer));
+    }
+
+    fn has_heard(&self, window: Handle) -> bool {
+        let desktop = self.0.borrow();
+        let window = desktop.windows.iter().find(|w| w.handle == window);
+        window.is_none_or(|window| window.heard_at <= desktop.now)
     }
 
     fn move_to(&mut self, window: Handle, corner: Vec2) {

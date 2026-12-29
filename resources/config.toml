@@ -61,6 +61,10 @@ tab-height = 26
 # as large as if it was the only tile: the margin and the taskbar stay. "real" gives it
 # the whole screen.
 fullscreen = "pseudo"
+# How long a window takes to glide to its new place and size, in ms: when tiles change places, make
+# room, turn from side by side to one above the other, or get larger with a key. 0 has windows jump,
+# and so does the setting "Animation effects" of Windows when it is off.
+glide-time = 200
 
 # ----------------------------------------------------------------- rules ---
 # How the windows of some programs open. "aura windows" lists what is there

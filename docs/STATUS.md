@@ -21,6 +21,14 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   tiles make room and follow an edge meanwhile, a tile lands in that room, an edge goes back to
   where there is no more room, and escape puts everything back. With 12 windows this took 1.1 % of
   one processor core.
+- Windows that glide: photos of the curtain show them on their way, and their programs have heard of
+  it once, also when one hangs for 150 ms. Nobody sees a program that takes 60 ms to draw what is
+  new. With two tiles, there was a new picture every 17 ms without exception, and with ten that
+  change their size at once, one was sometimes left out at the beginning. That was before there were
+  stills. With them, and next to a game that used up to 99 % of the graphics card, pictures came
+  about as often as without them. An answer to an action took 1 ms meanwhile. A bar with tabs stays
+  above its window. After 20 changes in a row everything was in place, and 600 windows that came and
+  went left nothing behind.
 - A window that hangs for 7 s: no action took longer than 100 ms to be answered.
 - With four threads as urgent as those of games on the only processor core that aura-win may use,
   the longest answer took 7 ms. With normal priority it was 1.3 s.
@@ -73,6 +81,7 @@ With a desktop that only exists in tests:
   it stays where it was let go. It may hang, disappear or fill the screen, and the screen may be
   locked meanwhile. A mouse that moves 1,000 times a second does not make it move more often than
   about 140 times.
+- A gliding window that turns, is slow, hangs, wants another size, or that somebody takes meanwhile.
 - Tabs, also for a window that cannot get small, and a tile that becomes a tab by dragging it. Every
   slot with several windows has one bar, and no bar covers a tile.
 - The focus follows the mouse, and the cursor follows the focus, also together with all of the
@@ -92,6 +101,7 @@ With a desktop that only exists in tests:
   Windows. They may open on top of it.
 - A tab gets the new title of its window up to a second later, does not say that a window wants to
   be looked at, and cannot be dragged. Dragging the window itself takes it out of the slot.
+- Windows of another workspace are there at once, and nothing glides from one screen to another.
 - Windows of an administrator are left alone, and lie above or below the tiles.
 - Programs cannot ask for all keys, so their user has to give them: with `take-keys` to one window,
   or with a rule to all windows of a program.
@@ -125,6 +135,10 @@ With a desktop that only exists in tests:
   dropped at an edge of the screen.
 - How well the windows of real programs keep up with the cursor when somebody takes them with a key
   and a button.
+- How smoothly the windows of real programs glide, and at more than 60 pictures per second. The
+  folder view of Explorer was half drawn for up to 65 ms after its size had changed, but nobody has
+  measured a whole window of Explorer. A curtain that nobody could see looked the same as the
+  desktop behind it, with the wallpaper, a video and invisible windows of other programs.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.
 - The bar at the top of a real screen: whether it stays in sight above the desktop with its icons,

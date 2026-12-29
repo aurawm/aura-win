@@ -299,7 +299,7 @@ impl Room {
 
 fn live_through(seed: u64, has_events: bool) {
     let mut dice = Dice(seed);
-    let mut room = Room::with_bar(RULE, |desktop| {
+    let mut room = Room::with_config(Config::parse(RULE).unwrap(), |desktop| {
         desktop.monitors.push(monitor("B", 1920.0));
     });
     room.has_events = has_events;

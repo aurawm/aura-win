@@ -1,5 +1,7 @@
 //! The bars above windows that share a slot.
 
+use std::time::Instant;
+
 use aura_win::geom::Rect;
 use aura_win::manager::{Handle, Os};
 use windows_sys::Win32::Foundation::HWND;
@@ -7,8 +9,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
 };
 
+use crate::glide::SLOW;
 use crate::program;
-use crate::stage::{Stage, click, colors, is_behind, is_close, until, wait};
+use crate::stage::{Photo, Stage, click, colors, is_behind, is_close, until, wait};
 
 const HEIGHT: f64 = 26.0;
 /// The background, the tab that is shown, and its title.
@@ -173,4 +176,40 @@ fn a_bar_that_nobody_touches_keeps_nobody_busy() {
     let busy = (stage.usage().busy - before.busy) / 8.0;
     println!("it was busy for {:.2} % of the time", busy * 100.0);
     assert!(busy < 0.01, "{busy}");
+}
+
+#[test]
+fn a_bar_glides_along_with_its_window() {
+    let stage = Stage::with(SLOW, 3);
+    let [_, shown] = join(&stage, &["app 0", "app 1", "app 2"]);
+    until("nothing moves", || stage.curtains().is_empty());
+    wait(0.5);
+    let number = shown.trim_start_matches("app ").parse().unwrap();
+    let before = stage.frame(shown);
+    let start = Instant::now();
+    stage.act("toggle-split");
+    let mut pairs = Vec::new();
+    while start.elapsed().as_secs_f64() < 1.5 {
+        let curtain = stage.curtains().first().copied();
+        let Some(photo) = curtain.and_then(|curtain| Photo::of(&stage, curtain)) else {
+            wait(0.001);
+            continue;
+        };
+        let window = photo.find(program::color(number), stage.usable());
+        pairs.extend(window.zip(photo.find(COLORS[0], stage.usable())));
+    }
+    assert!(is_above(&stage, shown) && stage.curtains().is_empty());
+    let after = stage.frame(shown);
+    assert!((after.w - before.w).abs() > 100.0, "{before:?} {after:?}");
+    let mut widths: Vec<_> = pairs.iter().map(|(window, _)| window.w as i64).collect();
+    widths.dedup();
+    println!("it had these widths: {widths:?}");
+    assert!(widths.len() >= 5, "{pairs:?}");
+    for (window, bar) in &pairs {
+        let off = [bar.x - window.x, bar.max().x - window.max().x];
+        assert!(off.iter().all(|off| off.abs() < 6.0), "{bar:?} {window:?}");
+        // The title bar is in between.
+        let title = window.y - bar.max().y;
+        assert!((0.0..60.0).contains(&title), "{bar:?} {window:?}");
+    }
 }

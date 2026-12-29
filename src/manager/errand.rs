@@ -42,6 +42,10 @@ const TRUCE: f64 = 5.0;
 const STRAYS: u32 = 5;
 const STRAY_TIME: f64 = 10.0;
 
+fn patience(tries: u32) -> f64 {
+    PATIENCE * f64::from(1 << (tries - 1))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum State {
     Due,
@@ -60,6 +64,8 @@ pub struct Errand {
     from: Rect,
     /// The same for the last time. What it was asked in between may have been a test.
     last_from: Rect,
+    /// Whether the window has heard of the last request.
+    has_heard: bool,
 }
 
 impl Errand {
@@ -70,6 +76,7 @@ impl Errand {
             strays: (0, f64::NEG_INFINITY),
             from: Rect::default(),
             last_from: Rect::default(),
+            has_heard: true,
         }
     }
 
@@ -106,6 +113,21 @@ impl Errand {
                 true => Step::Nothing,
                 false => self.send_first(at, now),
             },
+        }
+    }
+
+    /// Whether the window has been asked for the first time just now.
+    pub fn is_first_try(&self) -> bool {
+        matches!(self.state, State::Sent { tries: 1, .. })
+    }
+
+    /// Says whether the window has heard of the last request yet. Its time only starts then.
+    pub fn tell(&mut self, has_heard: bool, now: f64) {
+        let had_heard = std::mem::replace(&mut self.has_heard, has_heard);
+        if let State::Sent { tries, again_at } = &mut self.state
+            && !(had_heard && has_heard)
+        {
+            *again_at = now + patience(*tries);
         }
     }
 
@@ -159,8 +181,9 @@ impl Errand {
 
     fn send(&mut self, tries: u32, at: Rect, now: f64) -> Step {
         self.last_from = at;
-        let again_at = now + PATIENCE * f64::from(1 << (tries - 1));
+        let again_at = now + patience(tries);
         self.state = State::Sent { tries, again_at };
+        self.has_heard = true;
         Step::Send
     }
 
@@ -226,6 +249,24 @@ mod tests {
             }
         });
         sent.sum()
+    }
+
+    #[test]
+    fn a_window_has_its_time_once_it_has_heard_of_it() {
+        let mut errand = errand();
+        assert_eq!(errand.step(false, ELSEWHERE, 0.0, false), Step::Send);
+        for step in 0..100 {
+            let now = f64::from(step) / 50.0;
+            errand.tell(false, now);
+            assert_eq!(errand.step(false, ELSEWHERE, now, false), Step::Nothing);
+            assert!(errand.due().is_some_and(|due| due > now));
+        }
+        for now in [2.0, 2.05] {
+            errand.tell(true, now);
+            assert_eq!(errand.step(false, ELSEWHERE, now, false), Step::Nothing);
+        }
+        errand.tell(true, 2.1);
+        assert_eq!(errand.step(false, ELSEWHERE, 2.1, false), Step::Send);
     }
 
     #[test]

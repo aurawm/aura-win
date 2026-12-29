@@ -56,6 +56,10 @@ With alt held down you can take a window anywhere: drag with the left button to 
 right one to resize it at the closest corner. The program below does not hear of these clicks. If
 you need them there, turn that off with `drag-with-modifier = false`.
 
+Windows glide to their new place and size when the layout changes. `glide-time` says how long that
+takes, and `glide-time = 0` turns it off. They also jump if "Animation effects" is off in the
+settings of Windows.
+
 The bar at the top of each screen shows the workspaces with windows, the title of the focused
 window and the time. A click on a number goes to that workspace. `bar-height = 0` turns it off.
 

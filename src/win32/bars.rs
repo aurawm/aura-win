@@ -25,10 +25,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, IsWindowVisible, MA_NOACTIVATE, MSG,
     PostThreadMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
     WHEEL_DELTA, WM_APP, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
-    WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN,
+    WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SIZE,
 };
 
 use super::feed::Click;
+use super::glider::Escort;
 use super::run::Message;
 use super::{panel, status, tabs, to_pixels, to_rect};
 use crate::geom::{Rect, Vec2};
@@ -50,9 +51,9 @@ pub struct BarWindows {
 }
 
 impl BarWindows {
-    pub fn new(clicks: Sender<Message>) -> Result<Self> {
+    pub fn new(clicks: Sender<Message>, escort: Escort) -> Result<Self> {
         let (bars, new_bars) = channel();
-        let work = move || work(&new_bars, clicks);
+        let work = move || work(&new_bars, clicks, &escort);
         let thread = panel::start("bars", &[TABS, STATUS], Some(procedure), work)?;
         Ok(Self {
             thread,
@@ -124,6 +125,17 @@ impl Picture {
         }
     }
 
+    /// The same for a window of this size. One that glides is not yet as large as it will be.
+    fn as_large_as(&self, size: Vec2) -> Self {
+        match self {
+            Self::Tabs(bar) => Self::Tabs(TabBar {
+                place: Rect::from_min_size(bar.place.min(), size),
+                ..bar.clone()
+            }),
+            Self::Status(..) => self.clone(),
+        }
+    }
+
     /// The window that this comes right behind, if it is not behind all of them.
     fn front(&self) -> Option<Handle> {
         match self {
@@ -176,7 +188,7 @@ thread_local! {
     static CLICKS: RefCell<Option<Sender<Message>>> = const { RefCell::new(None) };
 }
 
-fn work(new_bars: &Receiver<Bars>, clicks: Sender<Message>) {
+fn work(new_bars: &Receiver<Bars>, clicks: Sender<Message>, escort: &Escort) {
     CLICKS.set(Some(clicks));
     let mut strips = Vec::new();
     // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
@@ -186,7 +198,7 @@ fn work(new_bars: &Receiver<Bars>, clicks: Sender<Message>) {
             if message.message == SHOW {
                 // Only the last ones still matter.
                 if let Some(bars) = new_bars.try_iter().last() {
-                    strips = show_all(strips, bars);
+                    strips = show_all(strips, bars, escort);
                 }
             } else {
                 DispatchMessageW(&raw const message);
@@ -195,7 +207,7 @@ fn work(new_bars: &Receiver<Bars>, clicks: Sender<Message>) {
     }
 }
 
-fn show_all(mut before: Vec<Strip>, bars: Bars) -> Vec<Strip> {
+fn show_all(mut before: Vec<Strip>, bars: Bars, escort: &Escort) -> Vec<Strip> {
     let mut strips = Vec::new();
     for picture in Picture::all(bars) {
         let is_same = |strip: &Strip| (strip.picture.iter()).any(|old| picture.continues(old));
@@ -205,7 +217,7 @@ fn show_all(mut before: Vec<Strip>, bars: Bars) -> Vec<Strip> {
             error!("Windows does not open a window for a bar");
             continue;
         };
-        strip.show(picture);
+        strip.show(picture, escort);
         strips.push(strip);
     }
     strips
@@ -237,9 +249,9 @@ impl Strip {
         })
     }
 
-    fn show(&mut self, picture: Picture) {
+    fn show(&mut self, picture: Picture, escort: &Escort) {
         let is_same = self.picture.as_ref() == Some(&picture);
-        if !self.is_there(&picture) && !self.put(&picture) {
+        if !self.is_there(&picture) && !self.put(&picture, escort) {
             // Its window has just closed, and somebody will notice soon.
             return;
         }
@@ -263,8 +275,12 @@ impl Strip {
     }
 
     /// Says whether that has worked.
-    fn put(&self, picture: &Picture) -> bool {
-        let [x, y, w, h] = to_pixels(picture.place());
+    fn put(&self, picture: &Picture, escort: &Escort) -> bool {
+        let place = picture.place();
+        let place = picture.front().map_or(place, |front| {
+            escort.attach(self.window.into(), front, place)
+        });
+        let [x, y, w, h] = to_pixels(place);
         let after = picture.front().map_or(HWND_BOTTOM, Handle::hwnd);
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         // SAFETY: the bar belongs to this thread, and Windows checks the other handle.
@@ -352,12 +368,21 @@ unsafe extern "system" fn procedure(
         WM_PAINT => unsafe {
             let mut change = zeroed();
             let dc = BeginPaint(window, &raw mut change);
-            SHOWN.with_borrow(|shown| shown.get(&window).iter().for_each(|bar| paint(dc, bar)));
+            let size = place_of(window).size();
+            SHOWN.with_borrow(|shown| {
+                let picture = shown.get(&window).map(|picture| picture.as_large_as(size));
+                picture.iter().for_each(|picture| paint(dc, picture));
+            });
             EndPaint(window, &raw const change);
             0
         },
-        // The picture covers all of it.
+        // The picture covers all of it, and is another one at another size.
         WM_ERASEBKGND => 1,
+        // SAFETY: this only takes the window.
+        WM_SIZE => unsafe {
+            InvalidateRect(window, null(), 0);
+            0
+        },
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
             let is_left = message == WM_LBUTTONDOWN;

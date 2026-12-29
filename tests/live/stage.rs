@@ -9,15 +9,16 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use aura_win::geom::{Rect, Vec2};
+use aura_win::geom::{Rect, Vec2, vec2};
 use aura_win::manager::{Handle, Look, Os};
 use aura_win::win32::{self, Win32};
 use windows_sys::Win32::Foundation::{
     CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HWND, SetHandleInformation,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel, HDC,
-    ReleaseDC, SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, GetPixel, HDC, ReleaseDC,
+    SelectObject,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -328,6 +329,11 @@ impl Stage {
         self.shown("aura-win bar")
     }
 
+    /// What hides the windows while one sees them glide.
+    pub fn curtains(&self) -> Vec<Handle> {
+        self.shown("aura-win curtain")
+    }
+
     fn shown(&self, class: &str) -> Vec<Handle> {
         let class = wide(class);
         // SAFETY: the text ends with a zero.
@@ -533,6 +539,69 @@ pub fn colors(window: Handle, size: Vec2) -> HashSet<u32> {
         DeleteDC(dc);
         ReleaseDC(null_mut(), screen);
         colors
+    }
+}
+
+/// What there is to be seen on a window.
+pub struct Photo {
+    place: Rect,
+    /// Row by row from the top, with red first.
+    pixels: Vec<u32>,
+}
+
+impl Photo {
+    /// Also of what the graphics card alone has put there. Nothing if the window is gone.
+    pub fn of(stage: &Stage, window: Handle) -> Option<Self> {
+        const EVERYTHING: u32 = 2;
+        let place = stage.os.look(window)?.outer;
+        let (w, h) = (place.w as i32, place.h as i32);
+        // SAFETY: everything that this makes is ours, and goes away in the right order. Windows
+        // has as many pixels as it was asked for.
+        unsafe {
+            let mut info: BITMAPINFO = zeroed();
+            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            (info.bmiHeader.biWidth, info.bmiHeader.biHeight) = (w, -h);
+            (info.bmiHeader.biPlanes, info.bmiHeader.biBitCount) = (1, 32);
+            let (dc, mut to) = (CreateCompatibleDC(null_mut()), null_mut());
+            let bitmap = CreateDIBSection(
+                dc,
+                &raw const info,
+                DIB_RGB_COLORS,
+                &raw mut to,
+                null_mut(),
+                0,
+            );
+            assert!(!bitmap.is_null(), "there is no room for {place:?}");
+            let before = SelectObject(dc, bitmap);
+            let is_there = PrintWindow(window.0 as HWND, dc, EVERYTHING) != 0;
+            GdiFlush();
+            let pixels = std::slice::from_raw_parts(to.cast::<u32>(), (w * h) as usize).to_vec();
+            SelectObject(dc, before);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            is_there.then_some(Self { place, pixels })
+        }
+    }
+
+    /// The smallest part of `area` with everything in there that has this colour, as Windows
+    /// writes it.
+    pub fn find(&self, color: u32, area: Rect) -> Option<Rect> {
+        let [r, g, b, _] = color.to_le_bytes();
+        let color = u32::from_be_bytes([0, r, g, b]);
+        let width = self.place.w as usize;
+        let is_in =
+            |row: &(usize, &[u32])| (area.y..area.max().y).contains(&(self.place.y + row.0 as f64));
+        let rows = self.pixels.chunks(width).enumerate().filter(is_in);
+        let ends = rows.filter_map(|(y, row)| {
+            let is_it = |pixel: &u32| pixel & 0x00ff_ffff == color;
+            Some((y, row.iter().position(is_it)?, row.iter().rposition(is_it)?))
+        });
+        let around = ends.map(|(y, left, right)| [left, y, right + 1, y + 1]);
+        let [left, top, right, bottom] =
+            around.reduce(|a, b| [a[0].min(b[0]), a[1], a[2].max(b[2]), b[3]])?;
+        let size = vec2((right - left) as f64, (bottom - top) as f64);
+        let corner = self.place.min() + vec2(left as f64, top as f64);
+        Some(Rect::from_min_size(corner, size))
     }
 }
 

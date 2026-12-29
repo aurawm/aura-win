@@ -1,0 +1,214 @@
+//! How one sees windows get to their place.
+
+use std::time::Instant;
+
+use aura_win::geom::Rect;
+use aura_win::manager::{Handle, Os};
+
+use crate::program;
+use crate::stage::{Photo, Stage, is_close, until, wait};
+
+/// So slow that there is time for enough photos, even while a game keeps the graphics card busy.
+pub const SLOW: &str = "[layout]\nglide-time = 600";
+const ALL: [&str; 4] = ["app 0", "app 1", "app 2", "app 3"];
+
+/// Windows with their titles, and what happens to them.
+struct Film {
+    /// The places of the windows themselves, whenever one has changed.
+    real: Vec<Vec<Rect>>,
+    /// What one sees of them on a curtain, one after the other.
+    seen: Vec<Vec<Rect>>,
+    /// What one sees of a window that has not drawn itself yet.
+    unfinished: Vec<Rect>,
+    /// When there was a curtain first and last, in seconds.
+    from: f64,
+    to: f64,
+}
+
+/// Looks at the windows "app 0" and so on for so long.
+fn film(stage: &Stage, count: usize, start: Instant, seconds: f64) -> Film {
+    let windows: Vec<_> = (0..count)
+        .map(|n| stage.window(&format!("app {n}")))
+        .collect();
+    let mut film = Film {
+        real: vec![Vec::new(); count],
+        seen: vec![Vec::new(); count],
+        unfinished: Vec::new(),
+        from: f64::INFINITY,
+        to: 0.0,
+    };
+    while start.elapsed().as_secs_f64() < seconds {
+        for (window, places) in windows.iter().zip(&mut film.real) {
+            note(places, stage.os.look(*window).unwrap().frame);
+        }
+        let front = stage.curtains().first().copied();
+        let Some(photo) = front.and_then(|curtain: Handle| Photo::of(stage, curtain)) else {
+            wait(0.001);
+            continue;
+        };
+        let now = start.elapsed().as_secs_f64();
+        (film.from, film.to) = (film.from.min(now), now);
+        let unfinished = photo.find(program::UNFINISHED, stage.usable());
+        film.unfinished.extend(unfinished);
+        for (number, places) in film.seen.iter_mut().enumerate() {
+            photo
+                .find(program::color(number), stage.usable())
+                .into_iter()
+                .for_each(|place| note(places, place));
+        }
+    }
+    film
+}
+
+fn note(places: &mut Vec<Rect>, place: Rect) {
+    if places.last() != Some(&place) {
+        places.push(place);
+    }
+}
+
+/// Two tiles that are next to each other.
+fn two(stage: &Stage) -> [&'static str; 2] {
+    let both = [ALL[0], ALL[1]];
+    until("they are tiles", || stage.is_settled(&both));
+    until("nothing moves", || stage.curtains().is_empty());
+    wait(0.5);
+    both
+}
+
+/// The part of a window that its program draws, without the title bar and the edges.
+fn is_inside(part: Rect, frame: Rect) -> bool {
+    let (left, right) = (part.x - frame.x, frame.max().x - part.max().x);
+    let (top, bottom) = (part.y - frame.y, frame.max().y - part.max().y);
+    [left, right, bottom]
+        .iter()
+        .all(|off| (-3.0..12.0).contains(off))
+        && (0.0..70.0).contains(&top)
+}
+
+#[test]
+fn one_sees_tiles_glide_although_they_are_there_at_once() {
+    let stage = Stage::with(SLOW, 2);
+    let both = two(&stage);
+    for action in ["toggle-split", "resize up", "toggle-split", "resize left"] {
+        let before = both.map(|title| stage.frame(title));
+        let start = Instant::now();
+        let answer = stage.act(action);
+        let film = film(&stage, 2, start, 1.5);
+        println!(
+            "{action}: answer after {:.0} ms, curtain from {:.0} to {:.0} ms, places seen {:?}",
+            answer * 1000.0,
+            film.from * 1000.0,
+            film.to * 1000.0,
+            film.seen.iter().map(Vec::len).collect::<Vec<_>>()
+        );
+        assert!(film.from < 0.15 && film.to < 1.3 && stage.curtains().is_empty());
+        for (number, title) in both.iter().enumerate() {
+            let (real, seen) = (&film.real[number], &film.seen[number]);
+            // Its program has only heard of it once.
+            assert_eq!(real.len(), 2, "{action}: {real:?}");
+            assert!(seen.len() >= 5, "{action}: {seen:?}");
+            // One sees it where it was, then where it is, and in between nothing jumps.
+            assert!(
+                is_inside(seen[0], before[number]) || seen[0] != seen[1],
+                "{seen:?}"
+            );
+            let last = seen[seen.len() - 1];
+            assert!(
+                is_inside(last, stage.frame(title)),
+                "{action}: {last:?} {real:?}"
+            );
+        }
+        assert!(stage.is_settled(&both));
+    }
+}
+
+#[test]
+fn one_does_not_see_that_a_program_is_slow() {
+    let stage = Stage::with(SLOW, 2);
+    let both = two(&stage);
+    stage.tell(both[0], program::FREEZE, 150);
+    let start = Instant::now();
+    stage.act("toggle-split");
+    let film = film(&stage, 2, start, 1.5);
+    assert!(
+        film.seen.iter().all(|seen| seen.len() >= 5),
+        "{:?}",
+        film.seen
+    );
+    assert_eq!(film.real[0].len(), 2, "{:?}", film.real);
+    assert!(stage.is_settled(&both) && stage.curtains().is_empty());
+}
+
+/// As Explorer does and many others that draw with the processor: first nothing, and then piece by
+/// piece.
+#[test]
+fn one_does_not_see_programs_draw() {
+    let stage = Stage::with(SLOW, 2);
+    let both = two(&stage);
+    for title in both {
+        stage.tell(title, program::DAWDLE, 60);
+    }
+    for action in ["toggle-split", "resize up", "toggle-split", "resize right"] {
+        let start = Instant::now();
+        stage.act(action);
+        let film = film(&stage, 2, start, 1.5);
+        assert_eq!(film.unfinished, [], "{action}");
+        assert!(film.seen.iter().all(|seen| seen.len() >= 5), "{action}");
+        assert!(stage.is_settled(&both) && stage.curtains().is_empty());
+    }
+}
+
+#[test]
+fn many_changes_in_a_row_end_in_the_right_place() {
+    let stage = Stage::with("", 4);
+    until("they are tiles", || stage.is_settled(&ALL));
+    for action in ["move left", "move up", "resize right", "move down"].repeat(5) {
+        stage.act(action);
+        wait(0.05);
+    }
+    until("everything is in place", || stage.is_settled(&ALL));
+    until("nothing moves", || stage.curtains().is_empty());
+    wait(0.5);
+    assert!(stage.is_settled(&ALL) && stage.curtains().is_empty());
+}
+
+#[test]
+fn windows_jump_if_somebody_wants_that() {
+    let stage = Stage::with("[layout]\nglide-time = 0", 2);
+    let both = two(&stage);
+    let start = Instant::now();
+    stage.act("toggle-split");
+    let film = film(&stage, 2, start, 0.4);
+    assert!(film.seen.iter().all(Vec::is_empty) && film.to == 0.0);
+    assert!(stage.is_settled(&both));
+}
+
+#[test]
+fn ten_windows_glide_at_once() {
+    let stage = Stage::with(SLOW, 10);
+    let titles: Vec<_> = (0..10).map(|number| format!("app {number}")).collect();
+    let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+    until("they are tiles", || stage.is_settled(&titles));
+    until("nothing moves", || stage.curtains().is_empty());
+    wait(0.5);
+    let before: Vec<_> = titles.iter().map(|title| stage.frame(title)).collect();
+    // One of them goes, and the others share what it leaves.
+    let start = Instant::now();
+    stage.act("resize right");
+    let film = film(&stage, 10, start, 1.5);
+    let has_moved = |n: &usize| !is_close(before[*n], stage.frame(titles[*n]));
+    let moved: Vec<_> = (0..10).filter(has_moved).collect();
+    let counts: Vec<_> = film.seen.iter().map(Vec::len).collect();
+    println!("{} windows, places seen {counts:?}", moved.len());
+    assert!(
+        moved.len() >= 2 && moved.iter().all(|n| film.real[*n].len() == 2),
+        "{:?}",
+        film.real
+    );
+    assert!(
+        moved.iter().all(|n| film.seen[*n].len() >= 3),
+        "{:?}",
+        film.seen
+    );
+    assert!(stage.is_settled(&titles) && stage.curtains().is_empty());
+}

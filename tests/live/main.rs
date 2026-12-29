@@ -9,6 +9,7 @@
 mod autostart;
 mod bars;
 mod busy;
+mod glide;
 mod guide;
 mod minimise;
 mod mouse;
@@ -214,7 +215,8 @@ fn a_flood_of_windows_does_not_drown_it() {
 
 #[test]
 fn nothing_piles_up() {
-    let stage = Stage::with("", 2);
+    // They still glide, but nobody waits long for them.
+    let stage = Stage::with("[layout]\nglide-time = 10", 2);
     let round = |number: usize| {
         stage.tell("app 0", program::OPEN, number);
         let title = format!("app {number}");

@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::mem::{size_of, zeroed};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, FillRect, GdiFlush, HDC};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
@@ -12,12 +13,13 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetKeyboardState, VK_ESCAPE, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ClipCursor, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE,
-    GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, HTCAPTION,
-    MINMAXINFO, MSG, PostMessageW, RegisterClassW, SC_MOVE, SC_SIZE, SW_HIDE, SW_SHOWNOACTIVATE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetPropW,
-    SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
-    WINDOWPOS, WM_APP, WM_ENTERSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONUP, WM_SYSCOMMAND,
-    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_DLGFRAME, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    GWLP_USERDATA, GetClientRect, GetMessageW, GetPropW, GetWindowLongPtrW, GetWindowLongW,
+    GetWindowRect, HTCAPTION, MINMAXINFO, MSG, PostMessageW, RegisterClassW, SC_MOVE, SC_SIZE,
+    SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetPropW, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowTextW,
+    ShowWindow, TranslateMessage, WINDOWPOS, WM_APP, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
+    WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONUP, WM_SYSCOMMAND, WM_WINDOWPOSCHANGING, WNDCLASSW,
+    WS_DLGFRAME, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows_sys::core::{PCWSTR, w};
 
@@ -63,8 +65,13 @@ pub const CANCEL: u32 = WM_APP + 12;
 /// Windows keeps the cursor away from bars meanwhile, and that is the real cursor although
 /// the desktop is another one. This ends that.
 const FREE: u32 = WM_APP + 13;
+/// From now on it takes `wparam` milliseconds to draw what is new on a window that gets larger, and
+/// one sees [`UNFINISHED`] there meanwhile.
+pub const DAWDLE: u32 = WM_APP + 14;
+pub const UNFINISHED: u32 = 0x00ff_00ff;
 /// What a window has once Windows has taken it out of the hand, although nobody has let go.
 pub const LOST: PCWSTR = w!("AuraWinTestLost");
+const COLOR: PCWSTR = w!("AuraWinTestColor");
 
 thread_local! {
     /// Where the window that was let go belongs. Windows would have it follow the cursor.
@@ -72,10 +79,40 @@ thread_local! {
     /// Whether a window is meant to be in the hand. Windows sometimes ends the loop before
     /// anybody has let go, and then the window is taken again.
     static IS_HELD: Cell<bool> = const { Cell::new(false) };
+    /// How long it takes to draw something, in milliseconds.
+    static EFFORT: Cell<u64> = const { Cell::new(0) };
 }
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+/// The colour that fills the window with this number, as Windows writes it.
+pub fn color(number: usize) -> u32 {
+    let part = |shift: usize| (((number + 1) >> shift) as u32 & 3) * 60 + 50;
+    part(0) | part(2) << 8 | part(4) << 16
+}
+
+fn fill(hwnd: HWND, dc: HDC, color: u32) {
+    // SAFETY: this is the thread that the window belongs to, and the brush goes away after its
+    // only use.
+    unsafe {
+        let mut inside: RECT = zeroed();
+        GetClientRect(hwnd, &raw mut inside);
+        let brush = CreateSolidBrush(color);
+        FillRect(dc, &raw const inside, brush);
+        DeleteObject(brush);
+        GdiFlush();
+    }
+}
+
+fn draw(hwnd: HWND, dc: HDC) {
+    if EFFORT.get() > 0 {
+        fill(hwnd, dc, UNFINISHED);
+        std::thread::sleep(std::time::Duration::from_millis(EFFORT.get()));
+    }
+    // SAFETY: Windows checks the handle, and the name ends with a zero.
+    fill(hwnd, dc, unsafe { GetPropW(hwnd, COLOR) } as usize as u32);
 }
 
 fn open(number: usize, owner: HWND) -> HWND {
@@ -98,6 +135,7 @@ fn open(number: usize, owner: HWND) -> HWND {
             GetModuleHandleW(std::ptr::null()),
             std::ptr::null(),
         );
+        SetPropW(hwnd, COLOR, color(number) as usize as HWND);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         hwnd
     }
@@ -140,6 +178,11 @@ unsafe extern "system" fn procedure(
 ) -> LRESULT {
     match message {
         FREEZE => std::thread::sleep(std::time::Duration::from_millis(wparam as u64)),
+        DAWDLE => EFFORT.set(wparam as u64),
+        WM_ERASEBKGND => {
+            draw(hwnd, wparam as HDC);
+            return 1;
+        }
         FLOOD => {
             flood(wparam);
             let title = wide(FLOODED);

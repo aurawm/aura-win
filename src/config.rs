@@ -67,6 +67,20 @@ pub struct Layout {
     /// Zero for no tabs.
     pub tab_height: u16,
     pub fullscreen: FullscreenKind,
+    /// How long a window takes to its place, in milliseconds.
+    #[serde(deserialize_with = "at_most_a_second")]
+    pub glide_time: u16,
+}
+
+/// Longer than that, everybody would only wait.
+fn at_most_a_second<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u16, D::Error> {
+    let time = u16::deserialize(deserializer)?;
+    match time {
+        0..=1000 => Ok(time),
+        _ => Err(serde::de::Error::custom(format!(
+            "glide-time is {time} ms, but 1000 is the most"
+        ))),
+    }
 }
 
 impl Default for Layout {
@@ -77,6 +91,7 @@ impl Default for Layout {
             bar_height: 26,
             tab_height: 26,
             fullscreen: FullscreenKind::Pseudo,
+            glide_time: 200,
         }
     }
 }
@@ -544,6 +559,18 @@ mod tests {
         assert_eq!(action(&config, both, "return"), Some(spawn));
         let full = Action::ToggleFullscreen(None);
         assert_eq!(action(&config, ALT, "f"), Some(full));
+    }
+
+    #[test]
+    fn a_window_takes_at_most_a_second_to_its_place() {
+        let parse = |time: &str| Config::parse(&format!("[layout]\nglide-time = {time}"));
+        for time in [0, 1000] {
+            let config = parse(&time.to_string()).unwrap();
+            assert_eq!(config.layout.glide_time, time);
+        }
+        let err = parse("1001").unwrap_err().to_string();
+        assert!(err.contains("1000 is the most"), "{err}");
+        assert!(parse("-1").is_err());
     }
 
     #[test]
