@@ -159,12 +159,7 @@ fn nothing_is_left_of_bars_that_are_gone() {
     (0..5).for_each(|_| round());
     let before = stage.usage();
     (0..40).for_each(|_| round());
-    let after = stage.usage();
-    assert!(
-        after.gdi_objects <= before.gdi_objects + 2
-            && after.user_objects <= before.user_objects + 2,
-        "{before:?} {after:?}"
-    );
+    until("nothing is left", || stage.has_no_more_than(&before));
 }
 
 #[test]

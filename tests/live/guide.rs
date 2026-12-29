@@ -57,13 +57,5 @@ fn nothing_is_left_of_a_page_that_was_closed() {
     (0..5).for_each(|_| round());
     let before = stage.usage();
     (0..40).for_each(|_| round());
-    let after = stage.usage();
-    assert!(
-        after.gdi_objects <= before.gdi_objects + 2,
-        "{before:?} {after:?}"
-    );
-    assert!(
-        after.user_objects <= before.user_objects + 2,
-        "{before:?} {after:?}"
-    );
+    until("nothing is left", || stage.has_no_more_than(&before));
 }

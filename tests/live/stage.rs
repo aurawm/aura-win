@@ -392,6 +392,13 @@ impl Stage {
         serde_json::from_str(&win32::ask("state").unwrap()).unwrap()
     }
 
+    /// Whether aura-win has about as many windows, fonts and the like as before. That may take a
+    /// moment: a window is out of sight before it is gone.
+    pub fn has_no_more_than(&self, before: &Usage) -> bool {
+        let now = self.usage();
+        now.gdi_objects <= before.gdi_objects + 2 && now.user_objects <= before.user_objects + 2
+    }
+
     /// Looks at aura-win from the outside.
     pub fn usage(&self) -> Usage {
         let process = self.aura.unwrap();
