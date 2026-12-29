@@ -77,6 +77,8 @@ struct App {
     sizing: Sizing,
     /// Whether it opened where the user is not looking.
     is_elsewhere: bool,
+    /// Whether the user goes there as soon as it has the focus.
+    leads: bool,
 }
 
 #[derive(Debug)]
@@ -412,12 +414,12 @@ impl<O: Os> Manager<O> {
         let owner = floating
             .flatten()
             .and_then(|owner| self.shell.window(owner));
-        let cell = match (owner, rule.workspace) {
-            (Some(owner), _) => owner.cell(),
+        let (cell, leads) = match (owner, rule.workspace) {
+            (Some(owner), _) => (owner.cell(), false),
             (_, Some(workspace)) if !self.remembered.contains_key(&handle) => {
-                self.shell.view(workspace)
+                (self.shell.view(workspace), rule.follow == Some(true))
             }
-            _ => self.cell_for(handle, look.frame),
+            _ => (self.cell_for(handle, look.frame), false),
         };
         self.tell_pointer();
         let spot = rule.position.map(|[x, y]| Spot::Share(Vec2 { x, y }));
@@ -459,6 +461,7 @@ impl<O: Os> Manager<O> {
             large: Large::No,
             sizing: Sizing::default(),
             is_elsewhere,
+            leads: leads && is_elsewhere,
         };
         self.apps.insert(id, app);
         self.ids.insert(handle, id);
@@ -523,6 +526,9 @@ impl<O: Os> Manager<O> {
             return;
         }
         let foreground = self.os.foreground();
+        if foreground.is_some_and(|window| self.go_along(window)) {
+            return;
+        }
         let front = foreground.map(|window| Front {
             window,
             is_desktop: self.os.is_desktop(window),
@@ -549,6 +555,29 @@ impl<O: Os> Manager<O> {
             // This is how one goes to a screen without windows.
             self.shell.pointer_moved(cursor);
         }
+    }
+
+    /// Takes the user to a window that has just opened somewhere else, if a rule says so. Windows
+    /// gives the focus to a program that somebody has started, but not to one that has started by
+    /// itself. So nobody is taken away from their work.
+    fn go_along(&mut self, window: Handle) -> bool {
+        let Some(id) = self.ids.get(&window).copied() else {
+            return false;
+        };
+        let now = self.now;
+        let leads = self.apps.get_mut(&id).is_some_and(|app| {
+            // Only once, or nobody could leave again right away.
+            std::mem::take(&mut app.leads) && now - app.since < AFTERMATH
+        });
+        if !leads || self.is_seen(id) {
+            return false;
+        }
+        self.focus.accept(window);
+        if self.shell.show(id) {
+            self.settle();
+            self.bring_cursor();
+        }
+        true
     }
 
     /// Not only the user changes who has the focus. When a screen goes away, for example, the

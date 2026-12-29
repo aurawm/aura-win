@@ -9,6 +9,9 @@ use super::*;
 /// How many lives to go through. Each has some 500 things happen.
 const SEEDS: u64 = 12;
 
+/// Some windows take the user along when they open.
+const RULE: &str = "[[rule]]\napp-id = \"guide\"\nworkspace = 3\nfollow = true";
+
 /// Random enough, and the same every time.
 pub struct Dice(pub u64);
 
@@ -72,7 +75,8 @@ impl Room {
         desktop.cursor = place.center();
         let Some(handle) = dice.pick(&all).filter(|_| dice.roll(5) > 0) else {
             if all.len() < 14 {
-                let handle = desktop.open("app");
+                let name = if dice.roll(4) == 0 { "guide" } else { "app" };
+                let handle = desktop.open(name);
                 desktop.window(handle).look.can_resize = dice.roll(4) > 0;
                 desktop.window(handle).look.owner = dice.pick(&all).filter(|_| dice.roll(4) == 0);
                 desktop.window(handle).set_frame(place);
@@ -268,7 +272,7 @@ impl Room {
 
 fn live_through(seed: u64, has_events: bool) {
     let mut dice = Dice(seed);
-    let mut room = Room::with_bar("", |desktop| {
+    let mut room = Room::with_bar(RULE, |desktop| {
         desktop.monitors.push(monitor("B", 1920.0));
     });
     room.has_events = has_events;

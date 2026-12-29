@@ -64,6 +64,8 @@ With a desktop that only exists in tests:
   slot with several windows has one bar, and no bar covers a tile.
 - The focus follows the mouse, and the cursor follows the focus, also together with all of the
   above.
+- Rules with `follow = true` take the user to a window that opens with the focus or gets it within
+  1.5 s, and to no other.
 - A monitor that is off for a moment or for long, a screen that is locked meanwhile, and a smaller
   one that Windows makes do with. Windows minimises or moves all windows then, some of them only
   seconds later. Afterwards every window is where it was, on the same workspace.
@@ -111,6 +113,8 @@ With a desktop that only exists in tests:
   also after "show desktop" and when Explorer has restarted.
 - Tabs on a real desktop: what they look like there, clicks with a real mouse, and whether the bar
   keeps up with a window that somebody drags.
+- Rules with `follow = true` and real programs. Whether a program that somebody has started gets the
+  focus is up to Windows, and it gives none to a desktop that nobody sees.
 - `take-keys` with a real game or remote desktop. Tests only show that Windows gives the keys back.
 - That any key closes the page about the keys, and that the window with the focus keeps it. Windows
   gives neither to a desktop that nobody sees.

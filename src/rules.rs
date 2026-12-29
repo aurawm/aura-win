@@ -20,6 +20,8 @@ pub struct Rule {
     /// Counted from zero.
     #[serde(deserialize_with = "workspace")]
     pub workspace: Option<usize>,
+    /// Whether the user goes there as well, if the window has the focus.
+    pub follow: Option<bool>,
     pub floating: Option<bool>,
     pub fullscreen: Option<bool>,
     /// Whether it gets all keys while it has the focus, also those that something is bound to.
@@ -68,6 +70,7 @@ impl Rule {
             title: None,
             ignore: rule.ignore.or(all.ignore),
             workspace: rule.workspace.or(all.workspace),
+            follow: rule.follow.or(all.follow),
             floating: rule.floating.or(all.floating),
             fullscreen: rule.fullscreen.or(all.fullscreen),
             all_keys: rule.all_keys.or(all.all_keys),
@@ -209,6 +212,7 @@ mod tests {
             [[rule]]
             app-id = "firefox"
             workspace = 2
+            follow = true
             all-keys = true
             [[rule]]
             app-id = "firefox"
@@ -223,6 +227,7 @@ mod tests {
             [[rule]]
             title = "*private*"
             workspace = 9
+            follow = false
             "##,
         )
         .unwrap();
@@ -234,11 +239,13 @@ mod tests {
         let combined = |app_id, title| Rule::combined(&file.rule, &names(app_id, "", title));
         assert_eq!(combined("kitty", "firefox"), Rule::default());
         assert_eq!(combined("firefox", "News").workspace, Some(1));
+        assert_eq!(combined("firefox", "News").follow, Some(true));
         assert_eq!(combined("firefox", "News").floating, None);
         assert_eq!(combined("firefox", "News").ignore, None);
         let dialog = Rule::combined(&file.rule, &names("kitty", "#32770", "Open"));
         assert_eq!(dialog.ignore, Some(true));
-        assert_eq!(combined("firefox", "A private page").workspace, Some(8));
+        let private = combined("firefox", "A private page");
+        assert_eq!((private.workspace, private.follow), (Some(8), Some(false)));
         let small = combined("firefox", "Picture-in-Picture");
         assert_eq!((small.workspace, small.floating), (Some(1), Some(true)));
         assert_eq!(small.size.unwrap().map(NonZeroU16::get), [480, 270]);

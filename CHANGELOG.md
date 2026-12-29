@@ -27,6 +27,8 @@ headings that have no entries for a release.
 - Windows that share a slot have tabs with their titles above them. A click on a tab shows its
   window, and a tile that you hold on the middle of another one becomes a tab. `tab-height` in the
   configuration says how high the tabs are, and 0 turns them off.
+- A rule can send the windows of a program to a workspace, and with `follow = true` it takes you
+  there as well when you start the program.
 - Launchers and small tools are left alone without a rule of your own: the Command Palette and the
   other tools of PowerToys, and videos that a browser keeps on top. Dialogs of Firefox and its
   relatives float. A rule with `ignore = false` or `floating = false` changes that.

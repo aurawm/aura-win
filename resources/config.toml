@@ -57,6 +57,7 @@ fullscreen = "pseudo"
 # title = "*video*"        # * stands for anything, and case does not matter
 # ignore = false           # true leaves the window alone, whatever else is said
 # workspace = 2            # 1 to 10, in the cell that it shows
+# follow = false           # true takes you to that workspace as well, see below
 # fullscreen = false
 # all-keys = false         # true is for games and remote desktops: "take-keys" from the start
 # floating = true          # false makes a tile of it, even if there is not enough room for
@@ -64,7 +65,9 @@ fullscreen = "pseudo"
 # size = [480, 270]        # in px
 # position = [1.0, 1.0]    # [0.0, 0.0] is top left and [1.0, 1.0] bottom right
 #
-# A rule does not take you to another workspace.
+# With follow = true, a program that you start takes you to its workspace. Without it you stay where
+# you are. Programs that open a window by themselves do not take you anywhere, because Windows
+# usually does not give them the focus.
 #
 # Your own rules are added to these, and come after them. To have aura-win manage one of these
 # windows after all, write a rule for it with ignore = false, or with floating = false.

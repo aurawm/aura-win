@@ -77,6 +77,14 @@ impl Focus {
         });
     }
 
+    /// This window has it, and that is right, whatever somebody has asked for before.
+    pub fn accept(&mut self, window: Handle) {
+        *self = Self {
+            seen: Some(window),
+            ..Self::default()
+        };
+    }
+
     /// Goes by what has the focus now.
     pub fn look(&mut self, front: Option<Front>, now: f64) -> Turn {
         let foreground = front.map(|front| front.window);

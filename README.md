@@ -60,11 +60,21 @@ make a tab a tile again, move it with a key or drag its window away.
 A window gets the focus as soon as you point at it, and the cursor goes along when a key takes you
 to another one. `focus-follows-mouse = false` and `cursor-follows-focus = false` turn that off.
 
-Games and remote desktops can have all keys from the start, with a rule in the configuration:
+A program can have a workspace of its own, with a rule in the configuration. With `follow = true`
+you go there as well when you start it:
 
 ```toml
 [[rule]]
-app-id = "mstsc"   # the file of the program without ".exe"
+app-id = "discord"   # the file of the program without ".exe"
+workspace = 2
+follow = true
+```
+
+Games and remote desktops can have all keys from the start:
+
+```toml
+[[rule]]
+app-id = "mstsc"
 all-keys = true
 ```
 
