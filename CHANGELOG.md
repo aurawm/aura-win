@@ -27,6 +27,9 @@ headings that have no entries for a release.
 - Windows that share a slot have tabs with their titles above them. A click on a tab shows its
   window, and a tile that you hold on the middle of another one becomes a tab. `tab-height` in the
   configuration says how high the tabs are, and 0 turns them off.
+- Launchers and small tools are left alone without a rule of your own: the Command Palette and the
+  other tools of PowerToys, and videos that a browser keeps on top. Dialogs of Firefox and its
+  relatives float. A rule with `ignore = false` or `floating = false` changes that.
 - `take-keys` gives all keys to a game or a remote desktop while it has the focus, and takes them
   back. A rule with `all-keys = true` gives them to every window of a program.
 - `show-keys` shows what all the keys do, just as they are configured, until you press any key.

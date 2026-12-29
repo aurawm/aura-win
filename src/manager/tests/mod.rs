@@ -5,6 +5,7 @@ mod bars;
 mod crowd;
 mod fake;
 mod keys;
+mod known;
 mod mouse;
 mod pointing;
 mod random;

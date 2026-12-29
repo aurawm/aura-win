@@ -65,6 +65,35 @@ fullscreen = "pseudo"
 # position = [1.0, 1.0]    # [0.0, 0.0] is top left and [1.0, 1.0] bottom right
 #
 # A rule does not take you to another workspace.
+#
+# Your own rules are added to these, and come after them. To have aura-win manage one of these
+# windows after all, write a rule for it with ignore = false, or with floating = false.
+
+# Launchers and small tools that come and go, and know best where they belong.
+[[rule]]
+app-id = "Microsoft.CmdPal.UI"
+ignore = true
+[[rule]]
+app-id = "PowerToys.*"
+ignore = true
+[[rule]]
+app-id = "PowerToys.Settings"
+ignore = false
+
+# The dialogs of Firefox and its relatives, which look like any other window.
+[[rule]]
+class = "MozillaDialogClass"
+floating = true
+
+# Videos that browsers keep on top, whatever workspace you go to.
+[[rule]]
+class = "MozillaDialogClass"
+title = "Picture-in-Picture"
+ignore = true
+[[rule]]
+class = "Chrome_WidgetWin_1"
+title = "Picture in picture"
+ignore = true
 
 # -------------------------------------------------------------- bindings ---
 # Your own bindings are added to these. Set one to "none" to remove it.

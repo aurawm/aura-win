@@ -45,7 +45,7 @@ impl Default for Config {
             cursor_follows_focus: true,
             border_focused: Some(ACCENT),
             layout: Layout::default(),
-            rule: Vec::new(),
+            rule: rules::built_in(),
             binds: Binds::default(),
         }
     }
@@ -484,7 +484,24 @@ mod tests {
         let lines = DEFAULT_CONFIG.lines().skip_while(|l| *l != "# [[rule]]");
         let lines = lines.map_while(|line| line.strip_prefix("# "));
         let text = lines.collect::<Vec<_>>().join("\n");
-        assert_eq!(Config::parse(&text).unwrap().rule.len(), 1);
+        let own = Config::parse(&text).unwrap().rule.len() - Config::default().rule.len();
+        assert_eq!(own, 1);
+    }
+
+    #[test]
+    fn rules_of_the_user_come_after_the_built_in_ones() {
+        let known = Config::default().rule;
+        assert!(!known.is_empty());
+        let same = "[[rule]]\napp-id = \"PowerToys.*\"\nignore = true";
+        let other = "[[rule]]\napp-id = \"PowerToys.*\"\nignore = false";
+        let rules = Config::parse(&format!("{other}\n{same}")).unwrap().rule;
+        assert_eq!(rules.len(), known.len() + 2);
+        assert!(rules.starts_with(&known));
+        assert!(known.contains(&rules[known.len() + 1]));
+        let copy = format!("{DEFAULT_CONFIG}\n");
+        let binds = copy.find("[binds]").unwrap();
+        let copy = format!("{}{other}\n{}", &copy[..binds], &copy[binds..]);
+        assert_eq!(Config::parse(&copy).unwrap().rule.len(), known.len() + 1);
     }
 
     #[test]

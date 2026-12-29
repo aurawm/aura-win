@@ -83,6 +83,9 @@ With a desktop that only exists in tests:
   leaves them for another window.
 - A window that gets the focus by pointing at it may be in front of a floating one for a moment.
 - Windows with neither a title bar nor edges are left alone, and no rule can change that.
+- Only the launchers and tools in `resources/config.toml` are known to be some. Windows does not say
+  what a window is for, so any other launcher that looks like a usual window becomes a tile until
+  somebody writes a rule. The names of the videos are only known in English.
 - A program that drags its window by itself, without that loop of Windows, cannot move a tile: it
   goes back to its place.
 - A window that somebody minimises within 3 s after the monitors have changed, or 1 s after

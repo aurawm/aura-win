@@ -6,7 +6,7 @@ use std::num::NonZeroU16;
 
 use serde::{Deserialize, Deserializer, de};
 
-use crate::config::WORKSPACES;
+use crate::config::{DEFAULT_CONFIG, WORKSPACES};
 
 /// How some windows open. Whatever a rule does not mention is up to aura-win.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -90,6 +90,17 @@ impl Rule {
     }
 }
 
+/// For programs that nobody should have to write a rule for.
+pub fn built_in() -> Vec<Rule> {
+    #[derive(Deserialize)]
+    struct OnlyRules {
+        rule: Vec<Rule>,
+    }
+    let file: OnlyRules = toml::from_str(DEFAULT_CONFIG).expect("built-in config is valid");
+    file.rule
+}
+
+/// Those of the user, after the built-in ones.
 pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Rule>, D::Error> {
     let rules = Vec::<Rule>::deserialize(deserializer)?;
     for (index, rule) in rules.iter().enumerate() {
@@ -98,7 +109,10 @@ pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Rul
             return Err(de::Error::custom(format!("rule {number} {mistake}")));
         }
     }
-    Ok(rules)
+    let built_in = built_in();
+    // Whoever has copied the whole file has them already.
+    let own = rules.strip_prefix(built_in.as_slice()).unwrap_or(&rules);
+    Ok([&built_in, own].concat())
 }
 
 fn workspace<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
