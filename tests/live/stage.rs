@@ -33,7 +33,7 @@ use windows_sys::Win32::System::Threading::{
     STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GW_HWNDNEXT, GetWindow, PostMessageW, WM_LBUTTONDOWN,
+    FindWindowExW, FindWindowW, GW_HWNDNEXT, GetPropW, GetWindow, PostMessageW, WM_LBUTTONDOWN,
 };
 
 use crate::program;
@@ -326,6 +326,13 @@ impl Stage {
         unsafe { PostMessageW(hwnd, message, wparam, 0) };
     }
 
+    /// Whether Windows has taken it out of the hand by itself.
+    pub fn is_lost(&self, title: &str) -> bool {
+        let window = self.find(title);
+        // SAFETY: Windows checks the handle, and the text ends with a zero.
+        window.is_some_and(|w| unsafe { !GetPropW(w.0 as HWND, program::LOST).is_null() })
+    }
+
     /// Puts a window that is in the hand somewhere else.
     pub fn pull(&self, title: &str, outer: Rect) {
         let hwnd = self.window(title).0 as HWND;
@@ -430,14 +437,15 @@ pub fn is_close(a: Rect, b: Rect) -> bool {
     (a.min() - b.min()).length() < 3.0 && (a.max() - b.max()).length() < 3.0
 }
 
+/// While one test opens thousands of windows, Windows can take half a minute to minimise the
+/// window of another one, also without aura-win.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
 /// Waits until something is the case, but not forever.
 pub fn until(what: &str, mut is_so: impl FnMut() -> bool) {
     let start = Instant::now();
     while !is_so() {
-        assert!(
-            start.elapsed() < Duration::from_secs(20),
-            "waited until {what}"
-        );
+        assert!(start.elapsed() < LONGEST_WAIT, "waited until {what}");
         std::thread::sleep(Duration::from_millis(10));
     }
 }

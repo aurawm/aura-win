@@ -3,7 +3,6 @@
 
 use std::cell::Cell;
 use std::mem::{size_of, zeroed};
-use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -15,9 +14,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     ClipCursor, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE,
     GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, HTCAPTION,
     MINMAXINFO, MSG, PostMessageW, RegisterClassW, SC_MOVE, SC_SIZE, SW_HIDE, SW_SHOWNOACTIVATE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW,
-    SetWindowLongW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WINDOWPOS, WM_APP,
-    WM_ENTERSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONUP, WM_SYSCOMMAND,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetPropW,
+    SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
+    WINDOWPOS, WM_APP, WM_ENTERSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONUP, WM_SYSCOMMAND,
     WM_WINDOWPOSCHANGING, WNDCLASSW, WS_DLGFRAME, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows_sys::core::{PCWSTR, w};
@@ -64,10 +63,8 @@ pub const CANCEL: u32 = WM_APP + 12;
 /// Windows keeps the cursor away from bars meanwhile, and that is the real cursor although
 /// the desktop is another one. This ends that.
 const FREE: u32 = WM_APP + 13;
-/// How often a window is taken again before that is given up, and how long to wait before.
-/// That has to be less than aura-win waits until it believes that nobody holds it.
-const MOST_GRABS: u32 = 100;
-const REGRAB: Duration = Duration::from_millis(5);
+/// What a window has once Windows has taken it out of the hand, although nobody has let go.
+pub const LOST: PCWSTR = w!("AuraWinTestLost");
 
 thread_local! {
     /// Where the window that was let go belongs. Windows would have it follow the cursor.
@@ -229,17 +226,14 @@ fn take(hwnd: HWND, edge: usize) {
         edge => SC_SIZE as usize | edge,
     };
     IS_HELD.set(true);
-    for _ in 0..MOST_GRABS {
-        press(true);
-        // SAFETY: this is the thread that the window belongs to. This only returns once nobody
-        // holds it any more, and all other messages arrive meanwhile.
-        unsafe { DefWindowProcW(hwnd, WM_SYSCOMMAND, what, 0) };
-        if !IS_HELD.get() {
-            break;
-        }
-        std::thread::sleep(REGRAB);
+    press(true);
+    // SAFETY: this is the thread that the window belongs to. This only returns once nobody holds
+    // it any more, and all other messages arrive meanwhile.
+    unsafe { DefWindowProcW(hwnd, WM_SYSCOMMAND, what, 0) };
+    if IS_HELD.replace(false) {
+        // SAFETY: as above. The window itself is only a handle that is not empty.
+        unsafe { SetPropW(hwnd, LOST, hwnd) };
     }
-    IS_HELD.set(false);
     LET_GO.set(None);
 }
 
