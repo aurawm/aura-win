@@ -42,7 +42,13 @@ as well, and in `float_at` for windows that move by themselves.
 for the changes that are missing. It runs after an event, after a key, when a request is due
 for another try, and at least once a second. While a window is in the hand, `Manager::follow` does
 less of that more often. It takes at most a tenth of the time, however many
-events there are.
+events there are, unless a single look takes longer than 0.1 s.
+
+**Its turn.** aura-win runs with high priority, so Windows interrupts other programs for it.
+Otherwise it would wait in line with all of them, also in the middle of a look. That is fine because
+it only works for a moment at a time, and so everything that takes long has to stay out of it.
+Programs that it runs start with normal priority. If a look takes long all the same, the log says
+how much of that was work.
 
 **A request.** All changes to windows are asynchronous, so nothing waits for a program that
 hangs. The next looks check whether a change has come true and ask again, less and less often.

@@ -1,5 +1,6 @@
 //! Running programs, and the second aura-win that looks after the first.
 
+use std::mem::zeroed;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -7,13 +8,16 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use tracing::warn;
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE_FLAG_INHERIT, SetHandleInformation};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, FILETIME, HANDLE_FLAG_INHERIT, SetHandleInformation,
+};
 use windows_sys::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS, INFINITE, OpenProcess,
-    PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS, GetCurrentProcess,
+    GetCurrentThread, GetThreadTimes, HIGH_PRIORITY_CLASS, INFINITE, OpenProcess,
+    PROCESS_SYNCHRONIZE, SetPriorityClass, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
@@ -54,6 +58,35 @@ pub fn keep_output() {
         // SAFETY: Windows checks the handle, and it only changes who else gets it.
         unsafe { SetHandleInformation(GetStdHandle(which), HANDLE_FLAG_INHERIT, 0) };
     }
+}
+
+/// Has Windows interrupt other programs as soon as aura-win has something to do. Otherwise it
+/// would wait for its turn, which can take seconds while a game loads. It is always done within a
+/// moment, so nobody misses that time. Programs that it runs are as urgent as any other.
+pub fn go_first() {
+    // SAFETY: this only takes a number and a handle that stands for this process itself.
+    if unsafe { SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS) } == 0 {
+        let err = std::io::Error::last_os_error();
+        warn!("aura-win may be slow while other programs are busy: {err}");
+    }
+}
+
+/// How long this thread has been at work so far, in seconds. While it waits for its turn, this
+/// does not grow. Windows only counts in steps of about 0.016 s.
+pub fn time_at_work() -> f64 {
+    // SAFETY: the handle stands for this thread itself, and Windows only writes to structures
+    // that are ours.
+    let [kernel, user] = unsafe {
+        let mut times: [FILETIME; 4] = zeroed();
+        let [created, ended, kernel, user] = times.each_mut().map(|time| &raw mut *time);
+        GetThreadTimes(GetCurrentThread(), created, ended, kernel, user);
+        [times[2], times[3]]
+    };
+    let seconds = |time: FILETIME| {
+        let high = u64::from(time.dwHighDateTime) << 32;
+        (high | u64::from(time.dwLowDateTime)) as f64 * 1e-7
+    };
+    seconds(kernel) + seconds(user)
 }
 
 fn quiet(command: &mut Command) -> &mut Command {
@@ -115,4 +148,21 @@ pub fn watch_over(process: Option<u32>) -> usize {
     }
     // If there is a new one by then, the windows are in its hands.
     home::restore_all(RESCUE_TIME, || !pipe::is_running())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_work_counts_as_work() {
+        let before = time_at_work();
+        thread::sleep(Duration::from_millis(200));
+        assert!(time_at_work() - before < 0.1);
+        let start = Instant::now();
+        while time_at_work() - before < 0.1 {
+            assert!(start.elapsed().as_secs() < 20, "it never counts");
+        }
+        assert!(start.elapsed().as_secs_f64() > 0.05);
+    }
 }

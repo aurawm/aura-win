@@ -41,4 +41,6 @@ headings that have no entries for a release.
 - Windows stay on their workspace when a monitor is switched off or unplugged, the screen is locked
   or the computer sleeps, even if Windows minimises or moves them.
 - Windows go back to where they were when aura-win stops or crashes.
+- Keys and new windows do not have to wait while other programs keep the processor busy, for example
+  while a game loads.
 - The commands `start`, `run`, `stop`, `do`, `state`, `windows` and `rescue`.

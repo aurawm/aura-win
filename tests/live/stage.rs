@@ -28,12 +28,15 @@ use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS
 use windows_sys::Win32::System::StationsAndDesktops::{CreateDesktopW, HDESK, SetThreadDesktop};
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
-    DETACHED_PROCESS, GR_GDIOBJECTS, GR_USEROBJECTS, GetGuiResources, GetProcessHandleCount,
-    GetProcessTimes, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, ResumeThread,
-    STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    DETACHED_PROCESS, GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources,
+    GetPriorityClass, GetProcessAffinityMask, GetProcessHandleCount, GetProcessTimes, OpenProcess,
+    PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread,
+    STARTF_USESTDHANDLES, STARTUPINFOW, SetProcessAffinityMask, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GW_HWNDNEXT, GetPropW, GetWindow, PostMessageW, WM_LBUTTONDOWN,
+    FindWindowExW, FindWindowW, GW_HWNDNEXT, GetPropW, GetWindow, GetWindowThreadProcessId,
+    PostMessageW, WM_LBUTTONDOWN,
 };
 
 use crate::program;
@@ -258,7 +261,13 @@ impl Stage {
         let log = File::options().create(true).append(true).open(log).unwrap();
         let (exe, config) = (env!("CARGO_BIN_EXE_aura-win"), self.config.display());
         let command = format!("\"{exe}\" run --no-keys --config \"{config}\"");
-        self.spawn(&command, &[("AURA_WIN_LOG", "debug")], Some(&log))
+        // The last two are for the programs that it runs itself.
+        let env = [
+            ("AURA_WIN_LOG", "debug"),
+            (program::WINDOWS, "1"),
+            (program::NAME, "spawned"),
+        ];
+        self.spawn(&command, &env, Some(&log))
     }
 
     pub fn rewrite_config(&self, config: &str) {
@@ -390,6 +399,35 @@ impl Stage {
 
     pub fn state(&self) -> serde_json::Value {
         serde_json::from_str(&win32::ask("state").unwrap()).unwrap()
+    }
+
+    /// Leaves only one processor core to aura-win, and says which one.
+    pub fn leave_one_core(&self) -> usize {
+        // SAFETY: Windows only writes to numbers that are ours, and the other process is one
+        // that this has started.
+        unsafe {
+            let (mut own, mut all) = (0, 0);
+            GetProcessAffinityMask(GetCurrentProcess(), &raw mut own, &raw mut all);
+            let last = 1 << own.checked_ilog2().expect("there is a processor");
+            assert_ne!(SetProcessAffinityMask(self.aura.unwrap(), last), 0);
+            last
+        }
+    }
+
+    /// What Windows calls the priority class of the program that a window belongs to.
+    pub fn urgency(&self, title: &str) -> PROCESS_CREATION_FLAGS {
+        let hwnd = self.window(title).0 as HWND;
+        // SAFETY: Windows checks the window and writes to a number that is ours. The process is
+        // closed again.
+        unsafe {
+            let mut process = 0;
+            GetWindowThreadProcessId(hwnd, &raw mut process);
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+            assert!(!process.is_null(), "{}", std::io::Error::last_os_error());
+            let class = GetPriorityClass(process);
+            CloseHandle(process);
+            class
+        }
     }
 
     /// Whether aura-win has about as many windows, fonts and the like as before. That may take a

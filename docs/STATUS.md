@@ -5,7 +5,7 @@ Last reviewed: 2026-12-29
 ## Current State
 
 The first step, reliable tiling, is implemented. It is in use on a real desktop, so far for up to
-two hours at a time.
+twelve hours at a time. For eight of those the screens were off.
 
 ## Verified
 
@@ -21,6 +21,8 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   where there is no more room, and escape puts everything back. With 12 windows this took 1.1 % of
   one processor core.
 - A window that hangs for 7 s: no action took longer than 100 ms to be answered.
+- With four threads as urgent as those of games on the only processor core that aura-win may use,
+  the longest answer took 7 ms. With normal priority it was 1.3 s.
 - A flood of 5,000 windows: at most 250 ms for an answer, and all windows in place afterwards.
 - After aura-win is killed, all windows go back. One that hangs meanwhile goes back later.
 - Opening and closing 200 windows leaves no additional windows, handles or memory behind.
@@ -116,6 +118,9 @@ With a desktop that only exists in tests:
   is not known: whether all screens go off, and whether they stay off while windows come and go.
 - Signing in after `autostart on`. The list in the registry was only tested with a copy.
 - Running for a whole day.
+- Loading a real game. The log of a real desktop had 15 looks of 0.1 to 0.25 s within seven minutes
+  then. The same happens in tests while other programs keep the processor busy, and high priority
+  helps there. Whether that was the reason, the log says the next time.
 - Windows 11 before 24H2, where a console shows up for a moment at sign-in.
 - Windows 10.
 

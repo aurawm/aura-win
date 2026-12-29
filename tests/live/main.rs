@@ -8,6 +8,7 @@
 
 mod autostart;
 mod bars;
+mod busy;
 mod guide;
 mod mouse;
 mod program;

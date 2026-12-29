@@ -52,7 +52,8 @@ pub enum Message {
 const RESYNC: f64 = 1.0;
 /// The least time between two looks, in seconds.
 const LEAST_PAUSE: f64 = 0.008;
-/// Looking may take one part in so many of the time, however much happens.
+/// Looking may take one part in so many of the time, however much happens. Only if a single look
+/// takes very long, this gives way to looking every second.
 const SHARE: f64 = 10.0;
 /// A look that takes longer than this is worth a line in the log, in seconds.
 const SLOW: f64 = 0.1;
@@ -134,6 +135,7 @@ pub struct Options {
 /// Manages windows until somebody ends it.
 pub fn run(options: Options) -> Result<()> {
     start_log(options.is_in_background)?;
+    process::go_first();
     let config_path = options.config.unwrap_or_else(Config::default_path);
     super::use_real_pixels();
     process::keep_output();
@@ -241,7 +243,7 @@ impl State {
     }
 
     fn look(&mut self) {
-        let start = self.now();
+        let (start, worked) = (self.now(), process::time_at_work());
         let presence = self.away.look();
         self.is_locked = presence == Presence::Locked;
         if presence == Presence::Back {
@@ -265,9 +267,10 @@ impl State {
         self.watchdog.look(start);
         self.looked_at = self.now();
         let took = self.looked_at - start;
-        self.pause = (took * (SHARE - 1.0)).max(LEAST_PAUSE);
+        self.pause = pause_after(took);
         if took > SLOW {
-            warn!("it took {took:.3} s to look at all windows");
+            let work = process::time_at_work() - worked;
+            warn!("it took {took:.3} s to look at all windows, {work:.3} s of that at work");
         }
     }
 
@@ -386,6 +389,11 @@ impl State {
     }
 }
 
+/// How long to wait at least after a look that took so long, in seconds.
+fn pause_after(took: f64) -> f64 {
+    (took * (SHARE - 1.0)).clamp(LEAST_PAUSE, RESYNC)
+}
+
 /// Sees to it that somebody would bring the windows back if this program was gone.
 #[derive(Default)]
 struct Watchdog {
@@ -409,5 +417,18 @@ impl Watchdog {
         self.child = process::start_watchdog()
             .inspect_err(|err| warn!("nobody would bring windows back after a crash: {err}"))
             .ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_looks_every_second_however_long_that_takes() {
+        assert_eq!(pause_after(0.0), LEAST_PAUSE);
+        assert!((pause_after(0.01) - 0.09).abs() < 1e-9);
+        assert_eq!(pause_after(0.25), RESYNC);
+        assert_eq!(pause_after(30.0), RESYNC);
     }
 }
