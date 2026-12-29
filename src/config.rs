@@ -162,6 +162,8 @@ pub enum Action {
     NextTab,
     PreviousTab,
     Focus(Side),
+    /// Goes to the windows that float, or back to the tiles.
+    FocusFloating,
     Move(Side),
     Join(Side),
     Resize(Side),
@@ -237,7 +239,11 @@ impl FromStr for Action {
         let action = match (name, argument) {
             ("spawn", Some(command)) => return Ok(Self::Spawn(command.to_owned())),
             ("spawn", None) => bail!("\"spawn\" needs a command"),
-            ("focus", _) => return Ok(Self::Focus(side(name, argument)?)),
+            ("focus", Some("floating")) => return Ok(Self::FocusFloating),
+            ("focus", _) => {
+                let side = side(name, argument).context("floating works as well")?;
+                return Ok(Self::Focus(side));
+            }
             ("move", _) => return Ok(Self::Move(side(name, argument)?)),
             ("join", _) => return Ok(Self::Join(side(name, argument)?)),
             ("resize", _) => return Ok(Self::Resize(side(name, argument)?)),
@@ -610,6 +616,7 @@ mod tests {
             (bind("explode"), "explode"),
             (bind("workspace 12"), "from 1 to 10"),
             (bind("focus sideways"), "needs a side"),
+            (bind("focus sideways"), "floating works as well"),
             (bind("close all"), "takes no argument"),
             (bind("minimise 2"), "takes no argument"),
             (bind("spawn"), "needs a command"),

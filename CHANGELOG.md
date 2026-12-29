@@ -37,6 +37,8 @@ headings that have no entries for a release.
   relatives float. A rule with `ignore = false` or `floating = false` changes that.
 - `minimise` minimises a window, and `restore` brings back the one that was minimised last, also if
   that was with the mouse. They are on `mod+m` and `mod+shift+m`.
+- `focus floating` goes to the floating window that was used last, or back to the tiles. It is on
+  `mod+t`.
 - `take-keys` gives all keys to a game or a remote desktop while it has the focus, and takes them
   back. A rule with `all-keys = true` gives them to every window of a program.
 - `show-keys` shows what all the keys do, just as they are configured, until you press any key.

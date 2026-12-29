@@ -154,6 +154,7 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
         Action::Minimise => (2, "minimise the window"),
         Action::Restore => (3, "bring back the window that was minimised last"),
         Action::Focus(_) => (4, "go to the window on that side"),
+        Action::FocusFloating => (5, "go to the floating windows, or back"),
         Action::Move(_) => (6, "move the window to that side"),
         Action::Resize(_) => (7, "move the edge of the window, while held"),
         Action::ToggleSplit => (8, "put two tiles above or beside each other"),

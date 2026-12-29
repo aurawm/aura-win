@@ -1,6 +1,7 @@
-//! Minimising windows with a key, and bringing them back.
+//! Minimising windows with a key, bringing them back, and going to those that float.
 
 use aura_win::geom::Rect;
+use aura_win::manager::Os;
 
 use crate::stage::{Stage, is_close, until};
 
@@ -43,4 +44,23 @@ fn minimised_windows_come_back_one_after_the_other() {
     }
     until("they are tiles again", || stage.is_settled(&ALL));
     assert!(ALL.iter().all(|title| !stage.look(title).is_minimised));
+}
+
+#[test]
+fn a_key_goes_to_the_floating_window_and_back() {
+    let stage = Stage::with("", 3);
+    until("they are tiles", || stage.is_settled(&ALL));
+    let floating = stage.focused();
+    stage.act("toggle-floating");
+    stage.act("focus floating");
+    let tile = stage.focused();
+    assert_ne!(tile, floating);
+    stage.act("focus floating");
+    assert_eq!(stage.focused(), floating);
+    let [front, back] = [&floating, &tile].map(|title| stage.window(title));
+    until("it is in front", || {
+        let windows = stage.os.windows();
+        let place = |window| windows.iter().position(|other| *other == window);
+        place(front) < place(back)
+    });
 }

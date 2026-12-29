@@ -95,6 +95,7 @@ impl<O: Os> Manager<O> {
                 shell.look_side(side);
             }
             Action::Focus(side) => return Ok(shell.focus_side(side)),
+            Action::FocusFloating => return Ok(shell.focus_other_layer()),
             Action::Move(side) => return Ok(shell.move_side(side, KEY_STEP)),
             Action::Join(side) => return Ok(shell.join_side(side)),
             Action::Workspace(index) => return Ok(shell.switch_to(index)),

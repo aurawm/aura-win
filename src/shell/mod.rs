@@ -16,6 +16,7 @@ use crate::physics::surface::Nodes;
 use crate::physics::{Body, Event, Impact, Params, Travel, World};
 
 mod drag;
+mod layers;
 mod resize;
 mod room;
 mod scratchpad;

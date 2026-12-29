@@ -144,6 +144,8 @@ ignore = true
 "mod+down" = "focus down"
 "mod+up" = "focus up"
 "mod+right" = "focus right"
+# Goes to the floating window that was used last, or back to the tiles.
+"mod+t" = "focus floating"
 
 # A tile goes past its neighbour or divides it, and a floating window moves a bit.
 "mod+shift+h" = "move left"

@@ -7,6 +7,7 @@ mod fake;
 mod following;
 mod keys;
 mod known;
+mod layers;
 mod minimise;
 mod mouse;
 mod pointing;

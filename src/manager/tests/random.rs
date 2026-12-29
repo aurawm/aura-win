@@ -59,6 +59,7 @@ const ACTIONS: &[&str] = &[
     "toggle-fullscreen",
     "toggle-fullscreen real",
     "next-tab",
+    "focus floating",
     "minimise",
     "restore",
 ];

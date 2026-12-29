@@ -41,6 +41,7 @@ ends that. It starts the program from where it is now, so do that again if you m
 | alt+m, alt+shift+m | minimise the window, or bring back the last one |
 | alt+f, alt+shift+f | fullscreen inside the margin, or on the whole screen |
 | alt+shift+space | let the window float |
+| alt+t | go to the floating windows, or back to the tiles |
 | alt+shift+g | give all keys to a game or a remote desktop, or take them back |
 | alt+shift+escape, alt+shift+p | lock the screen, or switch all screens off |
 | alt+shift+/ | show what all the keys do, until you press any key |
