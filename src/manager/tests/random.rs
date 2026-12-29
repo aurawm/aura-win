@@ -59,6 +59,8 @@ const ACTIONS: &[&str] = &[
     "toggle-fullscreen",
     "toggle-fullscreen real",
     "next-tab",
+    "minimise",
+    "restore",
 ];
 
 impl Room {
@@ -283,7 +285,10 @@ fn live_through(seed: u64, has_events: bool) {
             } else if !room.manager.shell.screens().is_empty() {
                 let action = dice.pick(ACTIONS).unwrap().parse().unwrap();
                 let now = room.desktop().now;
-                room.manager.perform(&action, now).unwrap();
+                let result = room.manager.perform(&action, now);
+                // There may be nothing to minimise, or nothing that has been.
+                let may_refuse = matches!(action, Action::Minimise | Action::Restore);
+                assert!(may_refuse || result.is_ok(), "{action:?}: {result:?}");
             }
             if dice.roll(3) == 0 && !room.is_locked {
                 let now = room.desktop().now;

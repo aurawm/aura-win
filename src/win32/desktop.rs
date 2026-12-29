@@ -23,10 +23,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos,
     GetForegroundWindow, GetGUIThreadInfo, GetShellWindow, GetWindow, GetWindowLongW,
     GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow,
-    IsWindowVisible, IsZoomed, PostMessageW, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos, SetWindowPos,
-    ShowWindowAsync, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME, WindowFromPoint,
+    IsWindowVisible, IsZoomed, PostMessageW, SW_MINIMIZE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos,
+    SetWindowPos, ShowWindowAsync, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
+    WindowFromPoint,
 };
 use windows_sys::core::BOOL;
 
@@ -340,6 +341,11 @@ impl Os for Win32 {
         let [x, y, ..] = to_pixels(Rect::from_min_size(corner, Vec2::ZERO));
         let flags = SWP_NOZORDER | SWP_NOSIZE;
         set_position(window.hwnd(), std::ptr::null_mut(), [x, y, 0, 0], flags);
+    }
+
+    fn minimise(&mut self, window: Handle) {
+        // SAFETY: Windows checks the handle, and does not wait for the program.
+        unsafe { ShowWindowAsync(window.hwnd(), SW_MINIMIZE) };
     }
 
     fn restore(&mut self, window: Handle) {

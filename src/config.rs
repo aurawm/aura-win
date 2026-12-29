@@ -151,6 +151,10 @@ pub enum Action {
     Terminal,
     Spawn(String),
     Close,
+    /// Takes the window away until somebody brings it back.
+    Minimise,
+    /// Brings back the one that was minimised last.
+    Restore,
     ToggleFloating,
     /// As configured, unless it says which kind.
     ToggleFullscreen(Option<FullscreenKind>),
@@ -257,6 +261,8 @@ impl FromStr for Action {
             },
             ("terminal", _) => Self::Terminal,
             ("close", _) => Self::Close,
+            ("minimise", _) => Self::Minimise,
+            ("restore", _) => Self::Restore,
             ("toggle-floating", _) => Self::ToggleFloating,
             ("toggle-split", _) => Self::ToggleSplit,
             ("next-tab", _) => Self::NextTab,
@@ -605,6 +611,7 @@ mod tests {
             (bind("workspace 12"), "from 1 to 10"),
             (bind("focus sideways"), "needs a side"),
             (bind("close all"), "takes no argument"),
+            (bind("minimise 2"), "takes no argument"),
             (bind("spawn"), "needs a command"),
             (bind("toggle-fullscreen half"), "either pseudo or real"),
         ] {

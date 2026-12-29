@@ -10,6 +10,7 @@ mod autostart;
 mod bars;
 mod busy;
 mod guide;
+mod minimise;
 mod mouse;
 mod program;
 mod stage;

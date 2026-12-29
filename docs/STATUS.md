@@ -13,7 +13,8 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 
 - Tiles, workspaces, dialogs, and windows that are hidden, minimised, maximised or without a
   title bar.
-- Windows that were minimised come back to where they are sent, and maximised ones maximised.
+- Windows that were minimised come back to where they are sent, and maximised ones maximised. With
+  a key they come back one after the other, the last one first.
 - Windows that cannot get small: they get more room from the others, or float until there is
   enough. A program that is busy for 3 s is not mistaken for one of them.
 - Dragging and resizing in the loop in which Windows does that, but without a real mouse: the other
@@ -97,8 +98,11 @@ With a desktop that only exists in tests:
   somebody writes a rule. The names of the videos are only known in English.
 - A program that drags its window by itself, without that loop of Windows, cannot move a tile: it
   goes back to its place.
-- A window that somebody minimises within 3 s after the monitors have changed, or 1 s after
-  unlocking the screen, comes back once.
+- A window that somebody has minimised comes back to the workspace that they are on, unless a rule
+  says otherwise, and as a tile even if they had made it float. `restore` does not know the windows
+  that were minimised before aura-win has started.
+- A window that somebody minimises with the mouse within 3 s after the monitors have changed, or
+  1 s after unlocking the screen, comes back once.
 - When all live tests run at once, one of them sometimes fails, because Windows holds up its windows
   for seconds. One after the other (`cargo test --test live -- --test-threads=1`) they pass.
 - Windows on another virtual desktop of Windows lose their exact place in the layout.

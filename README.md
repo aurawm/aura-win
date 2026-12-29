@@ -38,6 +38,7 @@ ends that. It starts the program from where it is now, so do that again if you m
 | alt+ctrl+shift+h, j, k, l | make it a tab of the window on that side |
 | alt+n, alt+shift+n | show the next tab, or the previous one |
 | alt+q | close the window |
+| alt+m, alt+shift+m | minimise the window, or bring back the last one |
 | alt+f, alt+shift+f | fullscreen inside the margin, or on the whole screen |
 | alt+shift+space | let the window float |
 | alt+shift+g | give all keys to a game or a remote desktop, or take them back |

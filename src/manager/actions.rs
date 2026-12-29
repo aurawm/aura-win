@@ -5,7 +5,7 @@ use anyhow::{Result, bail, ensure};
 use super::{Manager, Os};
 use crate::config::Action;
 use crate::geom::Vec2;
-use crate::shell::KEY_STEP;
+use crate::shell::{KEY_STEP, WindowId};
 
 /// What is left to do for whoever runs the manager.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,8 @@ impl<O: Os> Manager<O> {
             Action::TakeKeys => self.take_keys()?,
             Action::Lock => self.os.lock()?,
             Action::ScreensOff => self.os.switch_screens_off()?,
+            Action::Minimise => self.minimise_focused()?,
+            Action::Restore => self.restore_last()?,
             Action::None => {}
             _ => {
                 ensure!(!self.shell.screens().is_empty(), "there is no screen");
@@ -115,6 +117,8 @@ impl<O: Os> Manager<O> {
             Action::Terminal
             | Action::Spawn(_)
             | Action::Close
+            | Action::Minimise
+            | Action::Restore
             | Action::TakeKeys
             | Action::ShowKeys
             | Action::Lock
@@ -126,17 +130,25 @@ impl<O: Os> Manager<O> {
         Ok(false)
     }
 
-    /// Only closes what the user is looking at. If a window has the focus that aura-win
-    /// leaves alone, the one that has it in the shell is not what they mean.
     fn close_focused(&mut self) -> Result<()> {
-        let focused = self.shell.focused().and_then(|id| self.apps.get(&id));
-        let Some(handle) = focused.map(|app| app.handle) else {
-            return Ok(());
+        let app = self.meant()?.and_then(|id| self.apps.get(&id));
+        if let Some(handle) = app.map(|app| app.handle) {
+            self.os.close(handle);
+        }
+        Ok(())
+    }
+
+    /// The window that is to go, which is only one that the user is looking at. If a window has
+    /// the focus that aura-win leaves alone, the one that has it in the shell is not what they
+    /// mean.
+    pub(super) fn meant(&self) -> Result<Option<WindowId>> {
+        let focused = self.shell.focused();
+        let Some(handle) = focused.and_then(|id| Some(self.apps.get(&id)?.handle)) else {
+            return Ok(None);
         };
         let foreground = self.os.foreground();
         let is_meant = foreground.is_none_or(|f| f == handle || self.os.is_desktop(f));
         ensure!(is_meant, "another window has the focus");
-        self.os.close(handle);
-        Ok(())
+        Ok(focused)
     }
 }

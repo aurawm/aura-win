@@ -128,6 +128,9 @@ ignore = true
 [binds]
 "mod+return" = "terminal"
 "mod+q" = "close"
+# The second one brings back the window that was minimised last, also if that was with the mouse.
+"mod+m" = "minimise"
+"mod+shift+m" = "restore"
 "mod+shift+space" = "toggle-floating"
 "mod+v" = "toggle-split"
 "mod+f" = "toggle-fullscreen"

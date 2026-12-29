@@ -58,7 +58,7 @@ impl<O: Os> Manager<O> {
         let Some(app) = self.apps.get_mut(&id) else {
             return false;
         };
-        if app.retreat.is_none() && !is_upheaval {
+        if app.is_dismissed || (app.retreat.is_none() && !is_upheaval) {
             return false;
         }
         let handle = app.handle;

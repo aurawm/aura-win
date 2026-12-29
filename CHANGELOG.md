@@ -35,6 +35,8 @@ headings that have no entries for a release.
 - Launchers and small tools are left alone without a rule of your own: the Command Palette and the
   other tools of PowerToys, and videos that a browser keeps on top. Dialogs of Firefox and its
   relatives float. A rule with `ignore = false` or `floating = false` changes that.
+- `minimise` minimises a window, and `restore` brings back the one that was minimised last, also if
+  that was with the mouse. They are on `mod+m` and `mod+shift+m`.
 - `take-keys` gives all keys to a game or a remote desktop while it has the focus, and takes them
   back. A rule with `all-keys = true` gives them to every window of a program.
 - `show-keys` shows what all the keys do, just as they are configured, until you press any key.

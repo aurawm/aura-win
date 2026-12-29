@@ -14,6 +14,7 @@ mod focus;
 mod hand;
 mod judge;
 mod keys;
+mod minimise;
 mod os;
 mod pointing;
 mod report;
@@ -35,6 +36,7 @@ use crate::shell::{CellId, Floating, Shell, Spot, WindowId};
 use errand::{Errand, Goal};
 use focus::{Focus, Front, Turn};
 use hand::{Hand, Large};
+use minimise::Minimised;
 use screens::{Change, Screens};
 use sizes::Sizing;
 use upheaval::Retreat;
@@ -71,6 +73,8 @@ struct App {
     missing: Option<f64>,
     /// If Windows has minimised it, and not its user.
     retreat: Option<Retreat>,
+    /// Whether its user has asked for it to be minimised.
+    is_dismissed: bool,
     errand: Errand,
     hand: Option<Hand>,
     large: Large,
@@ -90,6 +94,7 @@ pub struct Manager<O> {
     ids: HashMap<Handle, WindowId>,
     /// Where windows were that Windows has hidden, for when it shows them again.
     remembered: HashMap<Handle, CellId>,
+    minimised: Minimised,
     /// Those that aura-win is not allowed to move.
     forbidden: HashSet<Handle>,
     focus: Focus,
@@ -129,6 +134,7 @@ impl<O: Os> Manager<O> {
             apps: BTreeMap::new(),
             ids: HashMap::new(),
             remembered: HashMap::new(),
+            minimised: Minimised::default(),
             forbidden: HashSet::new(),
             focus: Focus::default(),
             disagreed: None,
@@ -302,6 +308,7 @@ impl<O: Os> Manager<O> {
             };
             if look.is_minimised {
                 if !self.bring_back(id) {
+                    self.remember_minimised(handle);
                     self.drop(id, "minimised");
                 }
                 continue;
@@ -318,6 +325,7 @@ impl<O: Os> Manager<O> {
         self.remembered
             .retain(|handle, _| os.look(*handle).is_some());
         self.forbidden.retain(|handle| os.look(*handle).is_some());
+        self.forget_restored();
     }
 
     /// A window that cannot be seen may be back in a moment.
@@ -459,6 +467,7 @@ impl<O: Os> Manager<O> {
             since: self.now,
             missing: None,
             retreat: None,
+            is_dismissed: false,
             errand: Errand::new(Goal::Parked),
             hand: None,
             large: Large::No,
@@ -468,6 +477,7 @@ impl<O: Os> Manager<O> {
         };
         self.apps.insert(id, app);
         self.ids.insert(handle, id);
+        self.go_to_restored(id, handle);
     }
 
     /// The cell for a new window: where it was before, or where the user is. Those that

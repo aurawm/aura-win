@@ -100,6 +100,7 @@ pub trait Os {
     fn place(&mut self, window: Handle, outer: Rect);
     /// Moves a window as it is, even if it is maximised.
     fn move_to(&mut self, window: Handle, corner: Vec2);
+    fn minimise(&mut self, window: Handle);
     /// Has a window that is minimised be as it was before, and one that is maximised be neither.
     fn restore(&mut self, window: Handle);
     fn put_below(&mut self, window: Handle, above: Handle);

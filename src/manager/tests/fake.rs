@@ -36,6 +36,7 @@ pub enum Mood {
 enum Order {
     Place(Rect),
     MoveTo(Vec2),
+    Minimise,
     Restore,
 }
 
@@ -86,6 +87,7 @@ impl FakeWindow {
             Order::MoveTo(corner) => {
                 self.set_outer(Rect::from_min_size(corner, self.look.outer.size()));
             }
+            Order::Minimise => self.look.is_minimised = true,
             // One that was maximised before it was minimised is maximised again.
             Order::Restore if self.look.is_minimised => self.look.is_minimised = false,
             Order::Restore => self.look.is_maximised = false,
@@ -208,6 +210,7 @@ impl Desktop {
 
     pub fn advance(&mut self, dt: f64) {
         self.now += dt;
+        let mut minimised = Vec::new();
         for window in &mut self.windows {
             if matches!(window.mood, Mood::Hung | Mood::Busy) {
                 continue;
@@ -218,11 +221,17 @@ impl Desktop {
                 .map(|(_, order)| order)
                 .collect();
             for order in due {
+                if matches!(order, Order::Minimise) {
+                    minimised.push(window.handle);
+                }
                 window.obey(order);
             }
             if let Mood::Restless(home) = window.mood {
                 window.set_frame(home);
             }
+        }
+        for window in minimised {
+            self.pass_on_focus(window);
         }
     }
 
@@ -328,6 +337,10 @@ impl Os for FakeOs {
 
     fn move_to(&mut self, window: Handle, corner: Vec2) {
         self.0.borrow_mut().enqueue(window, Order::MoveTo(corner));
+    }
+
+    fn minimise(&mut self, window: Handle) {
+        self.0.borrow_mut().enqueue(window, Order::Minimise);
     }
 
     fn restore(&mut self, window: Handle) {

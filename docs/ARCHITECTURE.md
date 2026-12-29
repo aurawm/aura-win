@@ -94,11 +94,15 @@ is locked. `manager::upheaval` says how long this may go on: until 3 s after the
 changed, and 1 s after somebody is back. Whatever happens to a window until then was not up to its
 user. So one that gets minimised keeps its place and is asked to come back for 5 s, a floating one
 goes back to where it was, and the focus does not lead to another workspace. Whoever minimises a
-window in that time gets it back.
+window with the mouse in that time gets it back. With a key it is clear who wants that.
 
 `win32::away` finds out whether somebody was away by looking, like everything else: Windows says
 whether the session is locked, and of two clocks only one goes on while the computer sleeps. A
 monitor that was gone between two looks has another handle.
+
+**Minimising.** A minimised window is not part of the layout. `manager::minimise` only remembers in
+which order they went, and asks Windows to bring back the last one. Once a look finds that window,
+it is opened like a new one, and gets the focus if it has not taken longer than 1.5 s.
 
 **Coming back.** Before aura-win first moves a window it attaches a note to it that says where
 it was. When aura-win ends for any reason, whoever is left reads the notes: aura-win itself, the
