@@ -51,7 +51,7 @@ On a real desktop:
 - After it had stopped, every window that it had managed was where it had been.
 - Keys arrive both ways, registered and with the hook (F24).
 - The focus follows a real mouse, and the cursor goes along with a key.
-- `aura-win windows` recognises Alacritty, Apple Music, Discord, LM Studio, Thunderbird, Waterfox
+- `aura windows` recognises Alacritty, Apple Music, Discord, LM Studio, Thunderbird, Waterfox
   and WezTerm as tiles.
 
 With a desktop that only exists in tests:

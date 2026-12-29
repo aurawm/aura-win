@@ -1,5 +1,5 @@
-//! What scripts, bars and people at a terminal can ask of aura-win: `aura-win do` and
-//! `aura-win state`.
+//! What scripts, bars and people at a terminal can ask of aura-win: `aura do` and
+//! `aura state`.
 //!
 //! These connect to a named pipe. A request is one line. The answer to "do" is "ok" or what
 //! is wrong, and that to "state" is a line of JSON. Only one program can have the pipe, so

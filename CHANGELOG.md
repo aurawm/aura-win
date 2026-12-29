@@ -35,7 +35,7 @@ headings that have no entries for a release.
 - `show-keys` shows what all the keys do, just as they are configured, until you press any key.
 - `lock` locks the screen, and `screens-off` switches all screens off until you touch a key or the
   mouse.
-- `aura-win autostart on` and `off`: whether it starts when the user signs in.
+- `aura autostart on` and `off`: whether it starts when the user signs in.
 - Windows that cannot be as small as their tile get more room from the others. If there is not
   enough, they float until there is.
 - Windows stay on their workspace when a monitor is switched off or unplugged, the screen is locked
@@ -43,4 +43,5 @@ headings that have no entries for a release.
 - Windows go back to where they were when aura-win stops or crashes.
 - Keys and new windows do not have to wait while other programs keep the processor busy, for example
   while a game loads.
-- The commands `start`, `run`, `stop`, `do`, `state`, `windows` and `rescue`.
+- The program `aura` with the commands `start`, `run`, `stop`, `do`, `state`, `windows` and
+  `rescue`.

@@ -238,7 +238,7 @@ impl Stage {
 
     /// With somebody who reads what it says.
     pub fn command_with(&self, args: &str, output: Option<&File>) -> HANDLE {
-        let command = format!("\"{}\" {args}", env!("CARGO_BIN_EXE_aura-win"));
+        let command = format!("\"{}\" {args}", env!("CARGO_BIN_EXE_aura"));
         let folder = self.folder().display().to_string();
         self.spawn(&command, &[("LOCALAPPDATA", &folder)], output)
     }
@@ -259,7 +259,7 @@ impl Stage {
     pub fn launch(&self) -> HANDLE {
         let log = self.config.with_extension("log");
         let log = File::options().create(true).append(true).open(log).unwrap();
-        let (exe, config) = (env!("CARGO_BIN_EXE_aura-win"), self.config.display());
+        let (exe, config) = (env!("CARGO_BIN_EXE_aura"), self.config.display());
         let command = format!("\"{exe}\" run --no-keys --config \"{config}\"");
         // The last two are for the programs that it runs itself.
         let env = [

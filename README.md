@@ -17,14 +17,14 @@ two of them fight over the same windows and keys.
 
 ```sh
 cargo build --release
-target\release\aura-win windows   # lists what it would manage, and changes nothing
-target\release\aura-win run       # manages windows until you press ctrl+c or alt+shift+e
+target\release\aura windows   # lists what it would manage, and changes nothing
+target\release\aura run       # manages windows until you press ctrl+c or alt+shift+e
 ```
 
-`aura-win start` does the same in the background, and `aura-win stop` ends it. All windows go
-back to where they were, also after a crash. `aura-win --help` lists all commands.
+`aura start` does the same in the background, and `aura stop` ends it. All windows go
+back to where they were, also after a crash. `aura --help` lists all commands.
 
-`aura-win autostart on` has Windows start it whenever you sign in, and `aura-win autostart off`
+`aura autostart on` has Windows start it whenever you sign in, and `aura autostart off`
 ends that. It starts the program from where it is now, so do that again if you move it.
 
 | Keys | What they do |

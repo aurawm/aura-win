@@ -21,7 +21,7 @@ fn nobody_sees_a_console_when_it_starts_at_sign_in() {
     let own = std::env::current_exe().unwrap().display().to_string();
     let command = win32::autostart_command(&options).unwrap();
     assert!(command.contains(&own));
-    stage.sign_in(&command.replace(&own, env!("CARGO_BIN_EXE_aura-win")));
+    stage.sign_in(&command.replace(&own, env!("CARGO_BIN_EXE_aura")));
     until("aura-win answers", || {
         assert!(!stage.has_console_window(), "there is a console");
         win32::ask("state").is_ok()

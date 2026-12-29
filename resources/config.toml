@@ -1,7 +1,7 @@
 # aura-win configuration.
 #
 # Copy this file to %USERPROFILE%\.config\aura-win\config.toml and keep only what you
-# change: anything left out uses the value shown here. "aura-win do reload", or the key
+# change: anything left out uses the value shown here. "aura do reload", or the key
 # for it, applies what you have changed.
 #
 # If there is a mistake in it, aura-win uses none of it, says what is wrong and goes on
@@ -47,7 +47,7 @@ tab-height = 26
 fullscreen = "pseudo"
 
 # ----------------------------------------------------------------- rules ---
-# How the windows of some programs open. "aura-win windows" lists what is there
+# How the windows of some programs open. "aura windows" lists what is there
 # together with the names that rules go by. All of the names in a rule have to fit. If
 # several rules are for the same window they add up, and the last one wins.
 #
@@ -110,7 +110,7 @@ ignore = true
 #
 # Actions besides those below:
 #   spawn <command>     runs a command, or opens a file or an address
-#   show-window <n>     goes to the window with that number in "aura-win state"
+#   show-window <n>     goes to the window with that number in "aura state"
 [binds]
 "mod+return" = "terminal"
 "mod+q" = "close"

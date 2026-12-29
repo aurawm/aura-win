@@ -12,14 +12,14 @@ use aura_win::win32::{self, Autostart, Options, Status, Win32};
 const HELP: &str = "\
 A tiling window manager for Windows with the core of aura.
 
-Usage: aura-win start [--config <file>] [--no-keys]
-       aura-win run [--config <file>] [--no-keys]
-       aura-win stop
-       aura-win autostart [on [--config <file>] [--no-keys] | off]
-       aura-win do <action>
-       aura-win state
-       aura-win windows
-       aura-win rescue
+Usage: aura start [--config <file>] [--no-keys]
+       aura run [--config <file>] [--no-keys]
+       aura stop
+       aura autostart [on [--config <file>] [--no-keys] | off]
+       aura do <action>
+       aura state
+       aura windows
+       aura rescue
 
   start             manage windows in the background, until somebody stops it
   run               do that in this console, and say what happens
@@ -37,7 +37,7 @@ Usage: aura-win start [--config <file>] [--no-keys]
 Options:
   --config <file>   use this instead of %USERPROFILE%\\.config\\aura-win\\config.toml
   --no-keys         leave all keys alone. Another program can bind them to
-                    \"aura-win do\" instead
+                    \"aura do\" instead
   --default-config  print the default configuration and exit
   --version         print the version and exit
   --help            print this and exit
@@ -49,7 +49,7 @@ fn main() -> ExitCode {
     match execute(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("aura-win: {err:#}");
+            eprintln!("{}: {err:#}", env!("CARGO_BIN_NAME"));
             ExitCode::FAILURE
         }
     }
@@ -62,7 +62,7 @@ fn execute(args: &[&str]) -> Result<()> {
         ["stop"] => win32::ask("do quit").map(drop),
         ["autostart", args @ ..] => autostart(args),
         ["do", action @ ..] => {
-            ensure!(!action.is_empty(), "\"aura-win do\" needs an action");
+            ensure!(!action.is_empty(), "\"aura do\" needs an action");
             win32::ask(&format!("do {}", action.join(" "))).map(drop)
         }
         ["state"] => {
@@ -122,7 +122,7 @@ fn autostart(args: &[&str]) -> Result<()> {
             list.turn_off()?;
             Status::Off
         }
-        [other, ..] => bail!("\"aura-win autostart\" takes on or off, not {other}"),
+        [other, ..] => bail!("\"aura autostart\" takes on or off, not {other}"),
     };
     println!("{}", in_words(&status));
     Ok(())
@@ -170,6 +170,26 @@ fn list_windows() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_calls_itself_by_the_name_of_the_program() {
+        let own = env!("CARGO_BIN_NAME");
+        assert_eq!(own, "aura");
+        let usage = HELP.lines().skip_while(|line| !line.starts_with("Usage: "));
+        let usage: Vec<_> = usage.take_while(|line| !line.is_empty()).collect();
+        assert_eq!(usage.len(), 8);
+        for line in usage {
+            let command = line.trim_start_matches("Usage:").trim_start();
+            assert!(command.starts_with(&format!("{own} ")), "{line}");
+        }
+        assert!(HELP.contains(&format!("\"{own} do\"")));
+        for command in ["do reload", "windows", "state"] {
+            let command = format!("\"{own} {command}\"");
+            assert!(DEFAULT_CONFIG.contains(&command), "{command}");
+        }
+        let err = execute(&["do"]).unwrap_err().to_string();
+        assert!(err.starts_with(&format!("\"{own} do\"")), "{err}");
+    }
 
     #[test]
     fn autostart_changes_nothing_if_it_does_not_understand() {

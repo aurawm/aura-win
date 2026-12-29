@@ -79,7 +79,7 @@ it a tile again gets one that covers its neighbours. Whoever resizes a tile star
 boundaries are, not from where they would be without such windows, and gets no further than there
 is room.
 
-**Sign-in.** `win32::autostart` puts `aura-win start` into the list `Run` of the user in the
+**Sign-in.** `win32::autostart` puts `aura start` into the list `Run` of the user in the
 registry. What the settings of Windows have turned off there stays off. aura-win is a program for
 the console, and would get one with a window at sign-in. Its manifest, which `build.rs` puts in,
 says that it wants none unless it is started from one.
@@ -101,7 +101,7 @@ monitor that was gone between two looks has another handle.
 
 **Coming back.** Before aura-win first moves a window it attaches a note to it that says where
 it was. When aura-win ends for any reason, whoever is left reads the notes: aura-win itself, the
-watchdog, or `aura-win rescue`.
+watchdog, or `aura rescue`.
 
 **Keys.** Windows tells aura-win about registered combinations. Only those that it refuses to
 register need a keyboard hook, which is put in place again every 30 seconds. While a window has the
