@@ -52,13 +52,14 @@ impl<O: Os> Manager<O> {
     }
 
     /// Has a minimised window come back if that was not up to its user. Says whether it still
-    /// belongs to the layout.
+    /// belongs to the layout, and notes down how it was if it does not.
     pub(super) fn bring_back(&mut self, id: WindowId) -> bool {
         let (now, is_upheaval, is_unsettled) = (self.now, self.is_upheaval(), self.is_unsettled);
         let Some(app) = self.apps.get_mut(&id) else {
             return false;
         };
         if app.is_dismissed || (app.retreat.is_none() && !is_upheaval) {
+            self.remember(id, false);
             return false;
         }
         let handle = app.handle;
@@ -71,9 +72,7 @@ impl<O: Os> Manager<O> {
             return true;
         }
         if now - retreat.since > PATIENCE {
-            if let Some(window) = self.shell.window(id) {
-                self.remembered.insert(handle, window.cell());
-            }
+            self.remember(id, true);
             return false;
         }
         if now < retreat.due() {

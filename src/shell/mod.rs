@@ -157,6 +157,11 @@ impl Window {
         self.floating.is_some()
     }
 
+    /// Where it floats while its cell is shown.
+    pub fn floating(&self) -> Option<Rect> {
+        self.floating
+    }
+
     /// Whether the window belongs on a screen as it is now, and is not a tab behind
     /// another one.
     pub fn is_visible(&self) -> bool {

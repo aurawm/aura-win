@@ -14,6 +14,7 @@ mod focus;
 mod hand;
 mod judge;
 mod keys;
+mod memory;
 mod minimise;
 mod os;
 mod pointing;
@@ -36,6 +37,7 @@ use crate::shell::{CellId, Floating, Shell, Spot, WindowId};
 use errand::{Errand, Goal};
 use focus::{Focus, Front, Turn};
 use hand::{Hand, Large};
+use memory::Memory;
 use minimise::Minimised;
 use screens::{Change, Screens};
 use sizes::Sizing;
@@ -92,8 +94,8 @@ pub struct Manager<O> {
     shell: Shell,
     apps: BTreeMap<WindowId, App>,
     ids: HashMap<Handle, WindowId>,
-    /// Where windows were that Windows has hidden, for when it shows them again.
-    remembered: HashMap<Handle, CellId>,
+    /// How windows were that somebody has put away.
+    remembered: HashMap<Handle, Memory>,
     minimised: Minimised,
     /// Those that aura-win is not allowed to move.
     forbidden: HashSet<Handle>,
@@ -345,10 +347,8 @@ impl<O: Os> Manager<O> {
         if now - since < GRACE && !has_lost_focus {
             return;
         }
-        if look.is_cloaked
-            && let Some(window) = self.shell.window(id)
-        {
-            self.remembered.insert(handle, window.cell());
+        if look.is_cloaked {
+            self.remember(id, true);
         }
         self.drop(id, "hidden");
     }
@@ -401,6 +401,9 @@ impl<O: Os> Manager<O> {
             Verdict::Float => true,
             Verdict::LeaveAlone(reason) => return debug!("not {names}: {reason}"),
         };
+        // What its user has made of it before counts more than any rule.
+        let memory = self.remembered.get(&handle);
+        let floats = memory.map_or(floats, |memory| memory.floating.is_some());
         if !self.os.claim(handle, &look) {
             if self.os.look(handle).is_none() {
                 return;
@@ -425,28 +428,29 @@ impl<O: Os> Manager<O> {
         let owner = floating
             .flatten()
             .and_then(|owner| self.shell.window(owner));
-        let (cell, leads) = match (owner, rule.workspace) {
-            (Some(owner), _) => (owner.cell(), false),
-            (_, Some(workspace)) if !self.remembered.contains_key(&handle) => {
-                (self.shell.view(workspace), rule.follow == Some(true))
-            }
-            _ => (self.cell_for(handle, look.frame), false),
+        let memory = self.remembered.remove(&handle);
+        let (cell, leads) = match (owner, memory.and_then(|m| m.cell), rule.workspace) {
+            (Some(owner), ..) => (owner.cell(), false),
+            (_, Some(cell), _) => (cell, false),
+            (.., Some(workspace)) => (self.shell.view(workspace), rule.follow == Some(true)),
+            _ => (self.cell_for(look.frame), false),
         };
         self.tell_pointer();
-        let spot = rule.position.map(|[x, y]| Spot::Share(Vec2 { x, y }));
-        let size = rule.size.map(|[w, h]| Vec2 {
-            x: w.get().into(),
-            y: h.get().into(),
-        });
+        let place = memory.and_then(|memory| memory.floating);
+        let (size, spot) = match place {
+            Some(_) => (None, None),
+            None => ruled_place(rule),
+        };
+        let frame = place.unwrap_or(look.frame);
         let is_free = spot.is_none() && size.is_none();
         let id = self.shell.open(
             cell,
             floating.map(|_| Floating {
-                size: size.unwrap_or(look.frame.size()),
+                size: size.unwrap_or(frame.size()),
                 spot: spot.unwrap_or(Spot::MIDDLE),
             }),
         );
-        self.stay_put(id, cell, look.frame, floating.is_some() && is_free);
+        self.stay_put(id, cell, frame, floating.is_some() && is_free);
         if rule.floating == Some(false) {
             self.shell.keep_as_tile(id);
         }
@@ -480,12 +484,9 @@ impl<O: Os> Manager<O> {
         self.go_to_restored(id, handle);
     }
 
-    /// The cell for a new window: where it was before, or where the user is. Those that
-    /// have been there before aura-win stay on their screen.
-    fn cell_for(&mut self, handle: Handle, frame: Rect) -> CellId {
-        if let Some(cell) = self.remembered.remove(&handle) {
-            return cell;
-        }
+    /// The cell for a new window, which is where the user is. Those that have been there before
+    /// aura-win stay on their screen.
+    fn cell_for(&self, frame: Rect) -> CellId {
         let screen = self.shell.screen_at(frame.center());
         match screen.filter(|_| self.is_new) {
             Some(screen) => self.shell.view(self.shell.screens()[screen].workspace),
@@ -622,4 +623,14 @@ impl<O: Os> Manager<O> {
             .window(id)
             .is_some_and(|window| window.is_visible())
     }
+}
+
+/// How large a rule wants a new window that floats, and where.
+fn ruled_place(rule: &Rule) -> (Option<Vec2>, Option<Spot>) {
+    let size = rule.size.map(|[w, h]| Vec2 {
+        x: w.get().into(),
+        y: h.get().into(),
+    });
+    let spot = rule.position.map(|[x, y]| Spot::Share(Vec2 { x, y }));
+    (size, spot)
 }

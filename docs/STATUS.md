@@ -99,8 +99,8 @@ With a desktop that only exists in tests:
 - A program that drags its window by itself, without that loop of Windows, cannot move a tile: it
   goes back to its place.
 - A window that somebody has minimised comes back to the workspace that they are on, unless a rule
-  says otherwise, and as a tile even if they had made it float. `restore` does not know the windows
-  that were minimised before aura-win has started.
+  says otherwise. It floats if it did before, but is not fullscreen any more. `restore` does not
+  know the windows that were minimised before aura-win has started.
 - A window that somebody minimises with the mouse within 3 s after the monitors have changed, or
   1 s after unlocking the screen, comes back once.
 - When all live tests run at once, one of them sometimes fails, because Windows holds up its windows

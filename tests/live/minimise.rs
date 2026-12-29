@@ -3,7 +3,7 @@
 use aura_win::geom::Rect;
 use aura_win::manager::Os;
 
-use crate::stage::{Stage, is_close, until};
+use crate::stage::{Stage, is_close, until, wait};
 
 const ALL: [&str; 3] = ["app 0", "app 1", "app 2"];
 
@@ -63,4 +63,31 @@ fn a_key_goes_to_the_floating_window_and_back() {
         let place = |window| windows.iter().position(|other| *other == window);
         place(front) < place(back)
     });
+}
+
+#[test]
+fn a_floating_window_comes_back_from_being_minimised_where_it_was() {
+    let mut stage = Stage::with("", 2);
+    let both = ["app 0", "app 1"];
+    until("they are tiles", || stage.is_settled(&both));
+    let title = stage.focused();
+    let place = Rect::new(640.0, 260.0, 700.0, 500.0);
+    stage.act("toggle-floating");
+    until("it floats", || stage.is_settled(&both));
+    // Until aura-win has seen that it is there, it would only be sent there again.
+    wait(0.3);
+    let window = stage.window(&title);
+    stage.os.place(window, place);
+    wait(0.3);
+    assert_eq!(stage.look(&title).outer, place);
+    assert!(stage.is_settled(&both));
+    for _ in 0..3 {
+        stage.act("minimise");
+        until("it is minimised", || stage.look(&title).is_minimised);
+        until("aura-win has let go of it", || stage.focused() != title);
+        stage.act("restore");
+        until("it has the focus again", || stage.focused() == title);
+        until("everything is in place", || stage.is_settled(&both));
+        assert_eq!(stage.look(&title).outer, place);
+    }
 }

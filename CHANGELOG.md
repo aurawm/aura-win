@@ -38,7 +38,8 @@ headings that have no entries for a release.
 - `take-to` sends a window to a workspace as `send-to` does, and takes you there as well. No key
   does that until you bind one.
 - `minimise` minimises a window, and `restore` brings back the one that was minimised last, also if
-  that was with the mouse. They are on `mod+m` and `mod+shift+m`.
+  that was with the mouse. They are on `mod+m` and `mod+shift+m`. A window that floats still does
+  when it comes back, and is where it was.
 - `focus floating` goes to the floating window that was used last, or back to the tiles. It is on
   `mod+t`.
 - `take-keys` gives all keys to a game or a remote desktop while it has the focus, and takes them

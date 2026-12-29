@@ -102,7 +102,10 @@ monitor that was gone between two looks has another handle.
 
 **Minimising.** A minimised window is not part of the layout. `manager::minimise` only remembers in
 which order they went, and asks Windows to bring back the last one. Once a look finds that window,
-it is opened like a new one, and gets the focus if it has not taken longer than 1.5 s.
+it is opened like a new one, and gets the focus if it has not taken longer than 1.5 s. Whether it
+floats and where comes from the note that `manager::memory` has made when it went, because nothing
+about the window says what its user has made of it. Windows on another virtual desktop have such a
+note as well.
 
 **Coming back.** Before aura-win first moves a window it attaches a note to it that says where
 it was. When aura-win ends for any reason, whoever is left reads the notes: aura-win itself, the
