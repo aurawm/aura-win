@@ -9,6 +9,9 @@ fn command(word: &str) -> String {
     format!("status-command = 'echo {word}& ping -n 1000 127.0.0.1 >nul'\n")
 }
 
+/// The processes of such a command: the one that reads it, its console, and the other program.
+const COMMAND: u32 = 3;
+
 impl Stage {
     pub fn status(&self) -> String {
         self.state()["status"].as_str().unwrap().into()
@@ -25,13 +28,14 @@ fn a_bar_shows_what_a_command_says_as_long_as_somebody_wants_that() {
         stage.act("reload");
         until("the command has said something", || stage.status() == word);
     }
-    until("it goes on", || stage.processes() > before + 1);
-    let most = stage.processes();
+    until("it goes on", || stage.processes() == before + COMMAND);
     for _ in 0..5 {
         stage.act("reload");
     }
     until("it has said that again", || stage.status() == "two");
-    until("there is only one", || stage.processes() <= most);
+    until("there is only one", || {
+        stage.processes() == before + COMMAND
+    });
     // Nobody could read it.
     stage.rewrite_config(&format!("{}[layout]\nbar-height = 0", command("three")));
     stage.act("reload");
