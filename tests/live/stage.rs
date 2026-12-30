@@ -261,6 +261,11 @@ impl Stage {
         self.spawn(&command, &[("LOCALAPPDATA", &folder)], output)
     }
 
+    /// What aura-win writes down if it runs in the background.
+    pub fn log(&self) -> PathBuf {
+        self.folder().join("aura-win").join("aura-win.log")
+    }
+
     pub fn folder(&self) -> PathBuf {
         self.config.with_extension("files")
     }

@@ -109,7 +109,8 @@ fn open_log() -> Result<File> {
     let folder = path.parent().context("there is no folder for the log")?;
     std::fs::create_dir_all(folder)?;
     if std::fs::metadata(&path).is_ok_and(|file| file.len() > LARGEST_LOG) {
-        std::fs::rename(&path, path.with_extension("old.log"))?;
+        // Somebody may be reading the last one. Then this one gets larger until the next time.
+        let _ = std::fs::rename(&path, path.with_extension("old.log"));
     }
     let file = OpenOptions::new().create(true).append(true).open(&path);
     file.with_context(|| format!("cannot write to {}", path.display()))
@@ -177,6 +178,16 @@ pub struct Options {
 /// Manages windows until somebody ends it.
 pub fn run(options: Options) -> Result<()> {
     start_log(options.is_in_background)?;
+    let is_in_background = options.is_in_background;
+    // Whoever has started it without a console hears nothing else.
+    manage(options).inspect_err(|err| {
+        if is_in_background {
+            error!("aura-win cannot start: {err:#}");
+        }
+    })
+}
+
+fn manage(options: Options) -> Result<()> {
     process::go_first();
     process::leave_first();
     let watchdog = Watchdog::new(options.clone());
