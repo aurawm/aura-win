@@ -29,9 +29,8 @@ impl<O: Os> Manager<O> {
         if self.shell.is_fullscreen(id) {
             // Nobody would see any other program. So whatever aura-win has done is undone, but a
             // game may still put itself on top.
-            let level = self.apps.get(&id)?.level.as_ref()?;
-            let is_undone = !level.is_on_top && level.errand.is_done();
-            return (!is_undone).then_some(false);
+            let is_raised = self.raised.contains(&self.apps.get(&id)?.handle);
+            return is_raised.then_some(false);
         }
         let is_shown = self.shell.is_overview() || self.viewing.is_shown();
         if !window.is_floating() || is_shown || self.shell.is_behind_fullscreen(id) {
@@ -55,8 +54,10 @@ impl<O: Os> Manager<O> {
         };
         let (is_right, at) = (app.look.is_on_top == is_on_top, app.look.frame);
         let is_hung = !is_right && self.os.is_hung(app.handle);
+        // Even if it is not on top right now: the request for that may still be on its way.
+        let is_to_undo = !is_on_top && self.raised.contains(&app.handle);
         let mut last = app.level.take().filter(|it| it.is_on_top == is_on_top);
-        if last.is_none() && !is_right {
+        if last.is_none() && (!is_right || is_to_undo) {
             let errand = Errand::new(Goal::Parked);
             last = Some(Level { is_on_top, errand });
         }
@@ -67,6 +68,12 @@ impl<O: Os> Manager<O> {
         };
         if step == Step::Send {
             self.os.set_on_top(app.handle, is_on_top);
+            if is_on_top {
+                self.raised.insert(app.handle);
+            }
+        }
+        if is_to_undo && level.errand.is_done() {
+            self.raised.remove(&app.handle);
         }
         app.level = Some(level);
     }
