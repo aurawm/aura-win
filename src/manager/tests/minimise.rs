@@ -60,6 +60,22 @@ fn the_last_one_comes_back_first() {
     );
 }
 
+/// Some programs hide their window once it is minimised, and only have an icon then.
+#[test]
+fn a_window_that_its_program_has_put_away_stays_there() {
+    let mut room = Room::new();
+    let (a, b) = (room.open("a"), room.open("b"));
+    room.desktop().change(a, |look| look.is_minimised = true);
+    room.wait(0.3);
+    room.desktop().change(b, |look| look.is_minimised = true);
+    room.wait(0.3);
+    room.desktop().window(b).look.is_shown = false;
+    room.wait(0.3);
+    room.act("restore");
+    assert!(!room.is_minimised(a) && room.is_minimised(b));
+    assert!(room.refusal("restore").contains("no window"));
+}
+
 #[test]
 fn only_what_the_user_is_looking_at_is_minimised() {
     let mut room = Room::new();

@@ -51,11 +51,15 @@ impl<O: Os> Manager<O> {
         self.minimised.windows.push(window);
     }
 
-    /// Some come back in another way, and some are closed meanwhile.
+    /// Some come back in another way, and some are closed meanwhile. Others are hidden by their
+    /// program, which then has an icon to bring them back.
     pub(super) fn forget_restored(&mut self) {
         let os = &self.os;
-        (self.minimised.windows)
-            .retain(|window| os.look(*window).is_some_and(|look| look.is_minimised));
+        let is_waiting = |window: &Handle| {
+            let look = os.look(*window);
+            look.is_some_and(|look| look.is_minimised && look.is_shown)
+        };
+        self.minimised.windows.retain(is_waiting);
     }
 
     /// Takes the user to a window that has just opened, if they have brought it back.
