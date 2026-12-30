@@ -37,6 +37,9 @@ use crate::manager::{Handle, Slide, Way};
 
 /// There is a window that is to glide.
 const GO: u32 = WM_APP + 1;
+/// How often to look for windows that set out while others get ready. They wait for each other, but
+/// not without end.
+const MOST_LOOKS: u32 = 4;
 
 fn obey(orders: impl IntoIterator<Item = Order>) {
     // Nobody restores a window that is on its way, so one that is maximised stays so.
@@ -168,11 +171,13 @@ impl Shared {
         trips.go_on(now, real_place_of)
     }
 
-    /// Goes on until everything is where it belongs and the curtain is gone.
-    fn play(&self, curtain: &mut Curtain, stills: &mut Stills) -> Result<()> {
-        let (start, mut ready, mut quiet_since) = (clock(), None, None);
-        loop {
-            answer_messages();
+    /// Has the curtain hide all windows that are on their way, and gets their pictures. The first
+    /// one is heard of as soon as it sets out, and the others right after that. If nobody looked
+    /// again, one would see those that are always on top stay where they are, while everything
+    /// else moves already.
+    fn get_ready(&self, curtain: &mut Curtain) -> Result<()> {
+        let mut is_new = false;
+        for _ in 0..MOST_LOOKS {
             let (region, windows, held) = {
                 let trips = self.lock();
                 (trips.region(), trips.windows(), trips.held)
@@ -181,9 +186,28 @@ impl Shared {
                 .into_iter()
                 .for_each(|region| curtain.cover(region, held));
             curtain.climb(&windows);
-            if curtain.prepare(&windows)? {
-                wait_for_beat();
+            is_new |= curtain.prepare(&windows)?;
+            let are_all = || self.lock().windows().is_subset(&windows);
+            if !are_all() {
+                continue;
             }
+            if !std::mem::take(&mut is_new) {
+                break;
+            }
+            wait_for_beat();
+            if are_all() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Goes on until everything is where it belongs and the curtain is gone.
+    fn play(&self, curtain: &mut Curtain, stills: &mut Stills) -> Result<()> {
+        let (start, mut ready, mut quiet_since) = (clock(), None, None);
+        loop {
+            answer_messages();
+            self.get_ready(curtain)?;
             let now = clock();
             let places = self.go_on(now, stills);
             quiet_since = (places.is_empty()).then(|| quiet_since.unwrap_or(now));

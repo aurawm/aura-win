@@ -72,7 +72,9 @@ thinks about all of that, and does not need Windows for its tests.
 A curtain lies behind everything that is always on top, such as menus and the taskbar, but in front
 of every window that is on its way. Windows does not let it go behind a window of a program with
 more rights, and does nothing at all then, so it takes the next place in front of that one
-(`canvas::put_behind`). It also stays behind the window that somebody carries: `Os::hold` says which
+(`canvas::put_behind`). The thread hears of the first window before the others have set out, so it
+looks again until it knows all of them, and only then anything moves (`Shared::get_ready`).
+The curtain also stays behind the window that somebody carries: `Os::hold` says which
 one that is, and one sees that window itself, because a picture would always be a bit late. It shows
 all that is behind it. Nobody puts a window on top meanwhile: `Os::is_on_its_way` tells the manager
 when that is over. Pictures do not know how opaque their window is, and what is blurred behind a

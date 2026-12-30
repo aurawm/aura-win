@@ -184,3 +184,39 @@ fn a_fullscreen_window_is_in_front_of_it() {
     until("it is on top again", || stage.look(float).is_on_top);
     assert!(is_behind(small, large));
 }
+
+/// All that a view shows sets out together. The pictures begin to move after two or three hundredths
+/// of a second, and nobody is to see the window itself in front of them.
+#[test]
+fn it_does_not_stay_in_front_when_the_view_goes_away() {
+    let stage = stage("[layout]\nglide-time = 200");
+    let [float, _] = who(&stage);
+    let window = stage.window(float);
+    let mut times: Vec<_> = (0..8)
+        .map(|_| {
+            stage.act("look right");
+            let mut since = None;
+            let start = Instant::now();
+            while start.elapsed().as_secs_f64() < 0.15 {
+                let Some(curtain) = stage.curtains().first().copied() else {
+                    continue;
+                };
+                let since = since.get_or_insert_with(Instant::now);
+                if is_behind(curtain, window) {
+                    return since.elapsed().as_secs_f64();
+                }
+            }
+            panic!("it stays in front");
+        })
+        .inspect(|_| {
+            rest(&stage);
+            stage.act("look left");
+            until("it is back", || stage.is_on_screen(float));
+            rest(&stage);
+        })
+        .collect();
+    times.sort_by(f64::total_cmp);
+    println!("in front for {times:.3?} s");
+    // Not all of them, because the computer may be busy with something else.
+    assert!(times[times.len() * 5 / 8] < 0.012, "{times:.3?}");
+}
