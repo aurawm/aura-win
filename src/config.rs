@@ -110,7 +110,7 @@ pub enum FullscreenKind {
 pub const ACCENT: Color = Color([0x7d, 0xcf, 0xff]);
 
 /// Red, green and blue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Color(pub [u8; 3]);
 
 impl FromStr for Color {
@@ -216,6 +216,8 @@ pub enum Action {
     Stow,
     /// Shows the next cell of the workspace on that side.
     Look(Side),
+    /// Shows all cells of the workspace at once, or goes back to one.
+    Overview,
     /// By the number that programs hear.
     ShowWindow(u32),
     /// Gives all keys to the window with the focus, or takes them back.
@@ -309,6 +311,7 @@ impl FromStr for Action {
             ("next-tab", _) => Self::NextTab,
             ("previous-tab", _) => Self::PreviousTab,
             ("scratchpad", _) => Self::Scratchpad,
+            ("overview", _) => Self::Overview,
             ("take-keys", _) => Self::TakeKeys,
             ("show-keys", _) => Self::ShowKeys,
             ("lock", _) => Self::Lock,

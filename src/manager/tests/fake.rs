@@ -7,11 +7,12 @@ use anyhow::Result;
 
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Bars, Handle, Look, Monitor, Os, Slide, Way};
+use crate::manager::{Bars, Handle, Look, Monitor, Os, Overview, Slide, Way};
 use crate::rules::Names;
 
 pub const DESKTOP: Handle = Handle(1);
 pub const TASKBAR: Handle = Handle(2);
+pub const OVERVIEW: Handle = Handle(3);
 /// How long an obedient program takes to do as it is told, in seconds.
 const REACTION: f64 = 0.012;
 /// How much later a window hears of something that one is to see, in seconds.
@@ -153,6 +154,9 @@ pub struct Desktop {
     pub held: Option<Handle>,
     pub commands: Vec<String>,
     pub bars: Bars,
+    pub overview: Overview,
+    /// How many times somebody has said what the overview shows.
+    pub shown: usize,
     /// How much later than usual windows hear of something that one is to see, because something
     /// else keeps the screen busy, in seconds.
     pub load: f64,
@@ -347,7 +351,7 @@ impl Os for FakeOs {
 
     fn look(&self, window: Handle) -> Option<Look> {
         let desktop = self.0.borrow();
-        if [DESKTOP, TASKBAR].contains(&window) {
+        if [DESKTOP, TASKBAR, OVERVIEW].contains(&window) {
             return Some(Look {
                 is_shown: true,
                 ..Look::default()
@@ -385,6 +389,10 @@ impl Os for FakeOs {
 
     fn is_bar(&self, window: Handle) -> bool {
         window == TASKBAR
+    }
+
+    fn is_overview(&self, window: Handle) -> bool {
+        window == OVERVIEW
     }
 
     fn cursor(&self) -> Option<Vec2> {
@@ -533,6 +541,16 @@ impl Os for FakeOs {
 
     fn show_bars(&mut self, bars: Bars) {
         self.0.borrow_mut().bars = bars;
+    }
+
+    fn show_overview(&mut self, overview: Overview) {
+        let mut desktop = self.0.borrow_mut();
+        let opens = overview.is_open && !desktop.overview.is_open;
+        if opens && !desktop.is_focus_locked {
+            desktop.foreground = Some(OVERVIEW);
+        }
+        desktop.overview = overview;
+        desktop.shown += 1;
     }
 
     fn close(&mut self, window: Handle) {

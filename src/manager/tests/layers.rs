@@ -192,3 +192,14 @@ fn a_window_that_is_about_to_come_back_takes_nothing_off_the_top() {
     room.wait(3.0);
     assert!(room.is_on_top(above) && room.is_on_top(below));
 }
+
+#[test]
+fn nothing_is_on_top_of_the_overview() {
+    let mut room = Room::with(VIDEO, |_| {});
+    let [video, _] = ["video", "tile"].map(|name| room.open(name));
+    room.act("overview");
+    assert!(room.manager.shell.is_overview() && !room.is_on_top(video));
+    room.act("overview");
+    assert!(!room.manager.shell.is_overview() && room.is_on_top(video));
+    assert!(room.requests_in(5.0).is_empty());
+}

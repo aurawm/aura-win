@@ -28,7 +28,7 @@ headings that have no entries for a release.
   only once, and one does not see them do it. A window that has just opened or come back is at its
   place at once, and one that you carry stays in front. `glide-time` in the configuration says how
   long it takes. 0 turns it off, and so does the setting "Animation effects" of Windows.
-- Floating windows are always on top, whatever you click or point at, except
+- Floating windows are always on top, whatever you click or point at, except in the overview and
   where a window fills the screen. Tiles never are, even if their program is set to be, as some
   terminals are. So they glide like the others and hide no floating window. All windows are as they
   were when aura-win stops.
@@ -36,6 +36,9 @@ headings that have no entries for a release.
   lies in between. So does going to another workspace: one with a higher number comes from the
   right. Whoever turns back on the way does so without a jump. That also takes as long as
   `glide-time` says.
+- `overview` shows all nine screens of a workspace at once, with live pictures of the windows. A
+  click goes to a window or to an empty screen, and a window can be dragged to another one. The
+  arrow keys, return and escape work there as well. It is on `mod+o`.
 - A window gets the focus when the mouse points at it, and the cursor goes along when a key takes
   you to another window or screen. `focus-follows-mouse` and `cursor-follows-focus` turn that off.
 - A bar at the top of each screen shows the workspaces that have windows, which one you are on, the

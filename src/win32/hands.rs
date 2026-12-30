@@ -25,6 +25,7 @@ use crate::manager::Handle;
 const PATIENCE: Duration = Duration::from_millis(40);
 const PAUSE: Duration = Duration::from_millis(2);
 
+#[derive(Clone)]
 pub struct Hands(Sender<Option<Handle>>);
 
 impl Hands {

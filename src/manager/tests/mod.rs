@@ -12,6 +12,7 @@ mod known;
 mod layers;
 mod minimise;
 mod mouse;
+mod overview;
 mod pointing;
 mod random;
 mod returning;

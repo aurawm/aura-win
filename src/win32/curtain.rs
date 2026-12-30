@@ -20,9 +20,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_TRANSPARENT,
 };
 
+use super::bars::status_bars;
 use super::canvas::{OPAQUE, Piece, put_behind, put_in_front};
 use super::compositor::{Compositor, Picture, Root, Visual};
-use super::desktop::{attribute, shown_windows};
+use super::desktop::{attribute, is_desktop, shown_windows};
 use super::fade::Fade;
 use super::{panel, to_rect};
 use crate::curve::Curve;
@@ -102,6 +103,16 @@ fn scene(curtain: HWND, region: Rect, moving: &BTreeMap<Handle, Moved>) -> Vec<S
 fn behind(curtain: HWND) -> impl Iterator<Item = HWND> {
     let all = shown_windows().into_iter();
     all.skip_while(move |window| *window != curtain).skip(1)
+}
+
+/// What is behind all windows: the desktop, and the bars at the top of the screens.
+pub fn backdrop(region: Rect) -> Vec<Piece> {
+    let bars = status_bars();
+    let is_behind = |window: &HWND| is_desktop(*window) || bars.contains(window);
+    let all = shown_windows().into_iter().rev().filter(is_behind);
+    all.filter_map(|window| Some(piece(window)?.0))
+        .filter(|piece| piece.place.overlaps(region))
+        .collect()
 }
 
 /// A window where it is, and how far its corners are from those with the edges that nobody sees.

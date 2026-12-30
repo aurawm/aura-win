@@ -28,7 +28,7 @@ use drag::Drag;
 pub use resize::Edges;
 use resize::Resize;
 use room::Need;
-pub use view::{CELLS, Camera, CellId};
+pub use view::{CELLS, Camera, CellId, GRID};
 use view::{Cells, SCRATCHPAD, Scroll};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

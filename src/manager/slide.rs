@@ -67,7 +67,9 @@ pub(super) struct Sliding {
 impl<O: Os> Manager<O> {
     /// Finds out which screens show another part of a workspace now, or another workspace.
     pub(super) fn begin_slides(&mut self) {
-        let is_wanted = self.config.layout.glide_time > 0;
+        // Whoever comes from the overview has already seen how they get there.
+        let is_overview = self.shell.is_overview() || self.viewing.is_shown();
+        let is_wanted = self.config.layout.glide_time > 0 && !is_overview;
         let is_wanted = is_wanted && !self.is_upheaval() && !self.is_in_hand();
         let screens = self.shell.screens().iter();
         let shown = screens.map(|screen| (screen.area, self.shell.view(screen.workspace)));

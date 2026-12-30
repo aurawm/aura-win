@@ -22,13 +22,18 @@ impl<O: Os> Manager<O> {
         if self.is_unsettled {
             return;
         }
-        self.move_windows();
+        // Whoever carries the picture of a window has not decided anything yet.
+        if !self.is_picture_carried() {
+            self.move_windows();
+        }
+        self.show_overview();
         self.show_bars();
         self.mark_focused();
     }
 
     fn move_windows(&mut self) {
         self.tell_held();
+        self.wake_tiles();
         self.begin_slides();
         // What comes into sight goes first, so that one sees less of what is behind.
         let mut ids: Vec<_> = self.apps.keys().copied().collect();
@@ -55,7 +60,7 @@ impl<O: Os> Manager<O> {
         }
         match self.is_seen(id) {
             true => self.shell.contents(id).map(|rect| Goal::At(rect.round())),
-            false => Some(Goal::Parked),
+            false => Some(self.waiting_place(id).map_or(Goal::Parked, Goal::At)),
         }
     }
 
@@ -235,6 +240,7 @@ impl<O: Os> Manager<O> {
             && !look.is_maximised
             && !self.is_upheaval()
             && !is_held
+            && !self.shell.is_overview()
     }
 
     /// Below its own screen, so that the window does not take on the scale of another one.

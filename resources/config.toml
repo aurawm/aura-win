@@ -186,6 +186,10 @@ ignore = true
 "mod+ctrl+down" = "look down"
 "mod+ctrl+up" = "look up"
 "mod+ctrl+right" = "look right"
+# Shows all nine at once with pictures of their windows, until you press the same keys again, or
+# escape. Click a window or an empty screen to go there, or drag a window to another one. The arrow
+# keys and return choose a screen as well.
+"mod+o" = "overview"
 
 "mod+1" = "workspace 1"
 "mod+2" = "workspace 2"

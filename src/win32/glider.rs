@@ -259,6 +259,11 @@ impl Glider {
         Self { shared, thread }
     }
 
+    /// Has all windows that are still on their way be there at once.
+    pub fn finish(&self) {
+        obey(self.shared.lock().jump());
+    }
+
     /// Has a window glide to a place.
     pub fn send(&self, window: Handle, to: Rect, time: f64) {
         let to = to.round();

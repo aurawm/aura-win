@@ -214,6 +214,7 @@ impl<O: Os> Manager<O> {
             }
             let start = start_of(&app.errand, before.frame, frame);
             app.hand = Some(Hand::new(start, frame, cursor));
+            self.abandon_overview();
             return self.follow_hand(id, cursor);
         };
         if is_held {
@@ -227,9 +228,10 @@ impl<O: Os> Manager<O> {
         }
     }
 
-    /// Whether somebody moves or resizes a window right now.
+    /// Whether somebody moves or resizes a window right now, or carries its picture.
     pub fn is_in_hand(&self) -> bool {
-        self.grasp.is_some() || self.apps.values().any(|app| app.hand.is_some())
+        let is_held = self.apps.values().any(|app| app.hand.is_some());
+        is_held || self.grasp.is_some() || self.is_picture_carried()
     }
 
     fn follow_hand(&mut self, id: WindowId, cursor: Option<Vec2>) {

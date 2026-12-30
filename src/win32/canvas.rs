@@ -6,16 +6,17 @@ use tracing::warn;
 use windows_sys::Win32::Foundation::{HWND, RECT, SIZE};
 use windows_sys::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_VISIBLE,
-    DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
+    DWMWA_CLOAK, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
     DwmUpdateThumbnailProperties,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongW, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetPropW,
-    SetWindowPos, WS_EX_TOPMOST,
+    DestroyWindow, GWL_EXSTYLE, GetWindowLongW, HWND_BOTTOM, HWND_TOPMOST, LWA_ALPHA,
+    SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetPropW, SetWindowPos,
+    WINDOW_EX_STYLE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
 };
 
 use super::desktop::{class_of, shown_windows};
-use super::{to_pixels, wide};
+use super::{panel, to_pixels, wide};
 use crate::geom::Rect;
 use crate::manager::Handle;
 
@@ -40,6 +41,7 @@ pub struct Piece {
 
 /// A live picture, for as long as this is there.
 pub struct Picture {
+    window: Handle,
     /// Nothing if Windows does not make one.
     id: Option<isize>,
     /// What Windows has been told last, seen from the corner of the curtain.
@@ -53,6 +55,7 @@ impl Picture {
         // SAFETY: the curtain is ours, and Windows checks the other handle.
         let result = unsafe { DwmRegisterThumbnail(curtain, window.hwnd(), &raw mut id) };
         Self {
+            window,
             id: (result == 0).then_some(id),
             shown: None,
         }
@@ -102,6 +105,13 @@ fn edges(place: Rect) -> RECT {
     }
 }
 
+/// How many of the windows in the old order can stay as they are if this is the new one. Windows
+/// puts every new picture in front of all others, so those after them have to be new.
+fn count_of_same(old: &[Handle], new: &[Handle]) -> usize {
+    let both = old.iter().zip(new);
+    both.take_while(|(old, new)| old == new).count()
+}
+
 /// Shows a window at this place, in front of all usual ones but the one in the hand, and behind all
 /// others that are always on top: menus, the taskbar and the like.
 pub fn put_in_front(window: HWND, held: Option<Handle>, place: Rect) {
@@ -131,13 +141,94 @@ pub fn put_behind(window: HWND, others: &[HWND], place: Rect) {
     }
 }
 
+/// A window with pictures of others, for as long as this is there.
+pub struct Canvas {
+    window: HWND,
+    region: Rect,
+    /// Back to front.
+    pictures: Vec<Picture>,
+}
+
+impl Canvas {
+    /// In front of all usual windows, for this part of the screen. Nobody can see it before it gets
+    /// an opacity. `kind` has to say that it has layers. Belongs to the thread that asks for it,
+    /// which knows this class.
+    pub fn new(class: &str, kind: WINDOW_EX_STYLE, region: Rect) -> Option<Self> {
+        let window = panel::new_window(class, kind | WS_EX_TOPMOST, region.min());
+        if window.is_null() {
+            return None;
+        }
+        // SAFETY: the window is ours.
+        unsafe { SetLayeredWindowAttributes(window, 0, 0, LWA_ALPHA) };
+        put_in_front(window, None, region);
+        Some(Self {
+            window,
+            region,
+            pictures: Vec::new(),
+        })
+    }
+
+    /// For pictures of this part of the screen, but nobody ever sees it, only pictures of it. These
+    /// have holes where it has no pictures. Nothing can be drawn on it, so it takes no memory. Its
+    /// own picture must not get another size: until the next one, Windows cuts a part of it off.
+    pub fn hidden(class: &str, region: Rect) -> Option<Self> {
+        let window = panel::new_window(class, WS_EX_NOREDIRECTIONBITMAP, region.min());
+        if window.is_null() {
+            return None;
+        }
+        panel::set(window, DWMWA_CLOAK, 1);
+        let ([x, y, w, h], flags) = (to_pixels(region), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        // SAFETY: the window is ours.
+        unsafe { SetWindowPos(window, HWND_BOTTOM, x, y, w, h, flags) };
+        Some(Self {
+            window,
+            region,
+            pictures: Vec::new(),
+        })
+    }
+
+    pub fn window(&self) -> HWND {
+        self.window
+    }
+
+    /// Back to front.
+    pub fn show(&mut self, scene: &[Piece]) {
+        let is_wanted = |picture: &Picture| scene.iter().any(|p| p.window == picture.window);
+        self.pictures.retain(is_wanted);
+        let old: Vec<_> = self.pictures.iter().map(|picture| picture.window).collect();
+        let new: Vec<_> = scene.iter().map(|piece| piece.window).collect();
+        // These only go once the new ones are there.
+        let _obsolete = self.pictures.split_off(count_of_same(&old, &new));
+        for (index, piece) in scene.iter().enumerate() {
+            if index == self.pictures.len() {
+                self.pictures.push(Picture::new(self.window, piece.window));
+            }
+            let place = piece.place.translated(-self.region.min());
+            self.pictures[index].show(Piece { place, ..*piece });
+        }
+    }
+
+    pub fn set_opacity(&self, opacity: u8) {
+        // SAFETY: the window is ours.
+        unsafe { SetLayeredWindowAttributes(self.window, 0, opacity, LWA_ALPHA) };
+    }
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        self.pictures.clear();
+        // SAFETY: the window belongs to this thread, and nobody uses it any more.
+        unsafe { DestroyWindow(self.window) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::ptr::{null, null_mut};
 
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, IsWindowVisible, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow,
-        WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_POPUP,
+        CreateWindowExW, IsWindowVisible, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow, WS_EX_NOACTIVATE,
+        WS_POPUP,
     };
     use windows_sys::core::w;
 
@@ -190,5 +281,15 @@ mod tests {
             DestroyWindow(other);
             DestroyWindow(window);
         }
+    }
+
+    #[test]
+    fn pictures_stay_as_long_as_nothing_comes_in_between() {
+        let [a, b, c, d] = [1, 2, 3, 4].map(Handle);
+        assert_eq!(count_of_same(&[a, b, c], &[a, b, c]), 3);
+        assert_eq!(count_of_same(&[a, b], &[a, b, c]), 2);
+        assert_eq!(count_of_same(&[a, b, c], &[a, d, b, c]), 1);
+        assert_eq!(count_of_same(&[a, b, c], &[a, c, b]), 1);
+        assert_eq!(count_of_same(&[], &[a]), 0);
     }
 }

@@ -60,6 +60,9 @@ impl<O: Os> Manager<O> {
 
     /// Has the shell do it, and says whether the cursor should come along.
     fn change(&mut self, action: &Action) -> Result<bool> {
+        if *action == Action::Overview {
+            return self.toggle_overview();
+        }
         let shell = &mut self.shell;
         let focused = shell.focused();
         match *action {
@@ -119,7 +122,8 @@ impl<O: Os> Manager<O> {
                 shell.show(*id);
                 return Ok(focused != Some(*id));
             }
-            Action::Terminal
+            Action::Overview
+            | Action::Terminal
             | Action::Spawn(_)
             | Action::Close
             | Action::Minimise
@@ -153,6 +157,8 @@ impl<O: Os> Manager<O> {
         };
         let foreground = self.os.foreground();
         let is_meant = foreground.is_none_or(|f| f == handle || self.os.is_desktop(f));
+        // There it is the one that is marked.
+        let is_meant = is_meant || self.shell.is_overview();
         ensure!(is_meant, "another window has the focus");
         Ok(focused)
     }

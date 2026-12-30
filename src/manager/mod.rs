@@ -18,6 +18,7 @@ mod keys;
 mod memory;
 mod minimise;
 mod os;
+mod overview;
 mod pointing;
 mod report;
 mod screens;
@@ -43,6 +44,7 @@ use grasp::Grasp;
 use hand::{Hand, Large};
 use memory::Memory;
 use minimise::Minimised;
+use overview::Viewing;
 use screens::{Change, Screens};
 use sizes::Sizing;
 use slide::Sliding;
@@ -54,6 +56,7 @@ pub use bars::{Bars, ScreenBar, WorkspaceMark};
 pub use grasp::Purpose;
 pub use judge::{Verdict, judge};
 pub use os::{Handle, Look, Monitor, Os, is_same};
+pub use overview::{Overview, Thing, Touch, What};
 pub use slide::{Slide, Way};
 pub use tabs::{Tab, TabBar, TabLook};
 
@@ -143,6 +146,7 @@ pub struct Manager<O> {
     chosen_keys: HashMap<Handle, bool>,
     /// What the command of the user says for the bars.
     status: String,
+    viewing: Viewing,
     sliding: Sliding,
 }
 
@@ -174,6 +178,7 @@ impl<O: Os> Manager<O> {
             pointed_to: None,
             chosen_keys: HashMap::new(),
             status: String::new(),
+            viewing: Viewing::default(),
             sliding: Sliding::default(),
             now: 0.0,
         }
@@ -302,6 +307,7 @@ impl<O: Os> Manager<O> {
         self.is_unsettled = change == Change::Unsettled;
         if self.is_unsettled {
             self.feel_monitors_change();
+            self.abandon_overview();
         }
         let Change::Settled(monitors) = change else {
             return;
@@ -564,6 +570,10 @@ impl<O: Os> Manager<O> {
 
     /// Asks Windows to give the focus to what has it in the shell.
     fn wish_for_focus(&mut self, lost: bool) {
+        // The overview has it, and gives it to whatever somebody chooses there.
+        if self.shell.is_overview() {
+            return;
+        }
         let focused = self.shell.focused().and_then(|id| self.apps.get(&id));
         let window = focused.map(|app| app.handle);
         let foreground = self.os.foreground();
@@ -581,6 +591,9 @@ impl<O: Os> Manager<O> {
     }
 
     fn follow_focus(&mut self) {
+        if self.shell.is_overview() {
+            return self.leave_with_focus();
+        }
         if self.is_focused_away() {
             return;
         }
@@ -596,6 +609,10 @@ impl<O: Os> Manager<O> {
         let window = match self.focus.look(front, self.now) {
             Turn::Nothing => return,
             Turn::Ask(window) => return self.os.give_focus(window),
+            // It has got it after somebody has gone back already.
+            Turn::Came(window) if self.os.is_overview(window) => {
+                return self.wish_for_focus(false);
+            }
             Turn::Came(window) => window,
         };
         if let Some(id) = self.ids.get(&window).copied() {
@@ -642,7 +659,7 @@ impl<O: Os> Manager<O> {
     /// Not only the user changes who has the focus. When a screen goes away, for example, the
     /// shell has the user look at another one, but Windows knows nothing about that.
     fn agree_on_focus(&mut self) {
-        if self.is_focused_away() {
+        if self.is_focused_away() || self.shell.is_overview() {
             return;
         }
         let Some(handle) = self.os.foreground().filter(|_| !self.focus.is_open()) else {
@@ -663,10 +680,11 @@ impl<O: Os> Manager<O> {
         }
     }
 
+    /// Whether a window is where the user sees it, not only its picture in the overview.
     fn is_seen(&self, id: WindowId) -> bool {
-        self.shell
-            .window(id)
-            .is_some_and(|window| window.is_visible())
+        let is_here = |cell: CellId| cell == self.shell.view(cell.workspace);
+        let window = self.shell.window(id);
+        window.is_some_and(|window| window.is_visible() && is_here(window.cell()))
     }
 }
 

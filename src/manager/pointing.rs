@@ -67,6 +67,7 @@ impl<O: Os> Manager<O> {
         self.config.focus_follows_mouse
             && !self.is_unsettled
             && !self.is_in_hand()
+            && !self.shell.is_overview()
             && !self.os.foreground().is_some_and(|w| self.is_attached(w))
     }
 

@@ -12,6 +12,7 @@ struct Report<'a> {
     screens: Vec<ScreenReport<'a>>,
     workspaces: Vec<WorkspaceReport<'a>>,
     windows: Vec<WindowReport<'a>>,
+    is_overview: bool,
     /// What the command for the bars says.
     status: &'a str,
 }
@@ -86,6 +87,7 @@ impl<O: Os> Manager<O> {
             screens: self.report_screens(),
             workspaces: (0..WORKSPACES).map(|i| self.report_workspace(i)).collect(),
             windows: self.report_windows(),
+            is_overview: self.shell.is_overview(),
             status: &self.status,
         };
         Ok(serde_json::to_string(&report)?)
@@ -129,7 +131,7 @@ impl<O: Os> Manager<O> {
                 workspace: (!shell.is_stowed(*id)).then_some(cell.workspace + 1),
                 cell: cell.position(),
                 place: shell.contents_in_cell(*id)?.into(),
-                is_visible: window.is_visible(),
+                is_visible: self.is_seen(*id),
                 is_focused: shell.focused() == Some(*id),
                 is_floating: window.is_floating(),
                 has_all_keys: self.has_all_keys(app.handle),

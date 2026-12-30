@@ -7,6 +7,7 @@
 use anyhow::Result;
 
 use super::bars::Bars;
+use super::overview::Overview;
 use super::slide::{Slide, Way};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
@@ -91,6 +92,8 @@ pub trait Os {
     fn is_desktop(&self, window: Handle) -> bool;
     /// Whether this is a taskbar.
     fn is_bar(&self, window: Handle) -> bool;
+    /// Whether this is the one that shows the overview.
+    fn is_overview(&self, window: Handle) -> bool;
     fn cursor(&self) -> Option<Vec2>;
     /// The window that the mouse points at, whoever it belongs to. For a bar with tabs, that is
     /// the one below it. Nothing if that is not meant to change anything: somebody holds a button
@@ -137,6 +140,8 @@ pub trait Os {
     fn set_border(&mut self, window: Handle, color: Option<Color>);
     /// These are all there are to be. It costs next to nothing to say the same again.
     fn show_bars(&mut self, bars: Bars);
+    /// It takes the focus when it opens. What is new since the last time glides to its place.
+    fn show_overview(&mut self, overview: Overview);
     fn close(&mut self, window: Handle);
     fn move_cursor(&mut self, to: Vec2);
     fn run(&mut self, command: &str);

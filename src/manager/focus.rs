@@ -77,6 +77,11 @@ impl Focus {
         });
     }
 
+    /// Nobody waits for anything any more.
+    pub fn forget_wish(&mut self) {
+        (self.wish, self.doubted) = (None, None);
+    }
+
     /// This window has it, and that is right, whatever somebody has asked for before.
     pub fn accept(&mut self, window: Handle) {
         *self = Self {

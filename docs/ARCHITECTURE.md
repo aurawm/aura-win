@@ -8,7 +8,7 @@
  listener ──┼─ messages ─▶ run (one thread) ─▶ manager ─▶ shell, layout, physics
  pipe ──────┘                                    │
                                                  ▼ trait Os
-                                    win32::desktop ─▶ hands, bars, glider (threads)
+                                    win32::desktop ─▶ hands, bars, glider, overview (threads)
  feed: a thread that listens to the command for the bar, and rings like the listener
  watchdog: a second process that waits for the first one to end
 ```
@@ -82,7 +82,7 @@ anyway, and one that never rests does not keep the curtain for longer than that.
 
 **What is on top.** Windows that float are always on top, so Windows itself keeps tiles behind them,
 whatever somebody clicks. `manager::top` asks for that with `Os::set_on_top`, and takes it away from
-tiles. It also takes it away from windows that float behind a fullscreen
+tiles. It also takes it away from windows that float while the overview is open, behind a fullscreen
 window, and on a screen that is filled by a window that aura-win leaves alone, such as a game. Only
 among those that float or fill the screen it has to put windows in order (`Os::put_below`). A second
 note on each window says whether it was always on top before, and it is so again when it goes home.
@@ -91,7 +91,8 @@ note on each window says whether it was always on top before, and it is so again
 each of them follows (`curve`, `win32::compositor`), and the compositor of Windows plays that in
 every picture of the screen, also while aura-win or a program is busy. Whoever moves pictures step
 by step and waits with `DwmFlush` only gets every other picture of the screen, which is what
-aura-win did at first. `DwmpCreateSharedThumbnailVisual`, which gives the compositor a live
+aura-win did at first. The overview still moves its own step by step, but waits for the clock of the
+compositor (`win32::clock`). `DwmpCreateSharedThumbnailVisual`, which gives the compositor a live
 picture of a window, is not documented, but Windows has it since version 10, and other programs use
 it as well. Two things to know about it: a picture is only sharp if it was made as large as its
 window, so there is a new one when a window gets another size. And a new one may be empty in the
@@ -120,6 +121,26 @@ Windows shows a live picture with its old size for a moment. Both pictures of a 
 see through would hide more than one of them, so while the still fades, both get lighter such that
 they hide as much as before (`win32::fade`). `SetWindowCompositionAttribute`, which freezes a
 window, is not documented. If it is missing or says no, windows glide without stills.
+
+**The overview.** The shell knows where everything is seen in it, and `manager::overview` says that
+with `Os::show_overview` whenever something is new, and hears what somebody does there. `win32` has
+a window for it on a thread of its own, which covers all screens behind the taskbar. It has the
+focus, so keys and clicks come to it like to any other window, without a hook. All one sees there
+are live pictures that the graphics card draws, even plain colours: those are pictures of cloaked
+windows. The nine parts of a workspace have a cloaked window of their own (`Canvas::hidden`), so
+there is one picture of all of them, which only appears. The windows glide one by one.
+`win32::scenery` only thinks about all of that, and does not need Windows for its tests.
+
+Behind the overview the windows stay where they are. If somebody drags one to another part, tiles
+get another size, and the pictures should show that. But Windows has no program draw what is on no
+screen. So those tiles wait on the screen, behind the overview, until it closes. While a picture is
+in the hand no window moves at all. Whoever takes a real window into the hand, or gives the focus to
+another one, leaves the overview.
+
+Two things that Windows does not say: a picture that it has to enlarge a lot vanishes far from the
+corner of its window, so a colour is as large as what it is for. And what is on a cloaked window and
+off the screen stays cut off for a moment when the picture of that window gets smaller. So the parts
+of a workspace do not change their size.
 
 **Patience.** The manager asks a window again that does not go where it belongs. A window that
 glides only hears of its place once the curtain and the still are there, and that takes much longer

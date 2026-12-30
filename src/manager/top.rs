@@ -33,7 +33,8 @@ impl<O: Os> Manager<O> {
             let is_undone = !level.is_on_top && level.errand.is_done();
             return (!is_undone).then_some(false);
         }
-        if !window.is_floating() || self.shell.is_behind_fullscreen(id) {
+        let is_shown = self.shell.is_overview() || self.viewing.is_shown();
+        if !window.is_floating() || is_shown || self.shell.is_behind_fullscreen(id) {
             return Some(false);
         }
         let is_free = self.is_seen(id) && !self.is_behind_game(id);
@@ -106,8 +107,10 @@ impl<O: Os> Manager<O> {
 
     /// The screen that a window fills which is none of ours.
     fn filled_by(&self, window: Handle) -> Option<Rect> {
-        let is_known =
-            self.ids.contains_key(&window) || self.os.is_desktop(window) || self.os.is_bar(window);
+        let is_known = self.ids.contains_key(&window)
+            || self.os.is_desktop(window)
+            || self.os.is_bar(window)
+            || self.os.is_overview(window);
         let look = self.os.look(window).filter(|_| !is_known)?;
         let is_there = look.is_shown && !look.is_cloaked && !look.is_minimised;
         let mut areas = self.shell.screens().iter().map(|screen| screen.area);

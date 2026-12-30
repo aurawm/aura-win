@@ -26,12 +26,12 @@ use super::keyboard::Keyboard;
 use super::listener::{Bell, listen};
 use super::mouse::Mouse;
 use super::pipe::{self, ERROR, OK};
-use super::{Win32, home, process, wide};
+use super::{Win32, home, overview, process, wide};
 use crate::config::{ACCENT, Action, Config, explain};
 use crate::geom::Vec2;
 use crate::guide::entries;
 use crate::keys::Modifiers;
-use crate::manager::{Handle, Manager, Purpose, Request};
+use crate::manager::{Handle, Manager, Purpose, Request, Touch};
 
 /// Something that the manager should know.
 pub enum Message {
@@ -52,6 +52,10 @@ pub enum Message {
     Tab(Handle),
     /// Somebody has clicked the number of this workspace.
     Workspace(usize),
+    /// Somebody has done something with the overview.
+    Touch(Touch),
+    /// The mouse has moved over it. Somebody else knows where it is now.
+    Moved,
     /// Somebody has used the mouse on this part of what the command for the bars says.
     Status(usize, Click),
     Act(Action),
@@ -338,6 +342,16 @@ impl State {
             Message::Workspace(number) => {
                 self.manager.show_workspace(number, self.now());
                 self.follow_up();
+            }
+            Message::Touch(_) if self.is_locked => {}
+            Message::Touch(touch) => {
+                self.manager.touch(touch, self.now());
+                self.follow_up();
+            }
+            Message::Moved => {
+                if let Some(at) = overview::last_move().filter(|_| !self.is_locked) {
+                    self.manager.touch(Touch::Move(at), self.now());
+                }
             }
             Message::Status(part, click) => {
                 let feed = self.feed.iter().filter(|_| !self.is_locked);

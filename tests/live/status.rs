@@ -10,7 +10,7 @@ fn command(word: &str) -> String {
 }
 
 impl Stage {
-    fn status(&self) -> String {
+    pub fn status(&self) -> String {
         self.state()["status"].as_str().unwrap().into()
     }
 }
@@ -59,7 +59,7 @@ fn a_command_ends_together_with_aura_win() {
 }
 
 /// Says what it has heard last, and something long next to it.
-const LISTENER: &str = "powershell -NoProfile -Command \"$line = 'on'; while ($line) { \
+pub const LISTENER: &str = "powershell -NoProfile -Command \"$line = 'on'; while ($line) { \
     $line + [char]9 + 'word ' * 40; $line = [Console]::In.ReadLine() }\"";
 
 #[test]

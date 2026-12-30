@@ -257,6 +257,11 @@ impl Shell {
         usable.translated(self.offset(cell))
     }
 
+    /// The cell that can be seen at `point`, or the closest one.
+    pub fn cell_at(&self, point: Vec2) -> Option<CellId> {
+        self.locate(point).map(|(_, cell, _)| cell)
+    }
+
     /// How far a cell is from the screen that its workspace is on or was on last.
     pub(super) fn offset(&self, cell: CellId) -> Vec2 {
         let workspace = &self.workspaces[cell.workspace];
@@ -337,7 +342,7 @@ impl Shell {
 
     /// How a workspace will be seen when everything has come to rest. That is what the
     /// pointer goes by.
-    pub(super) fn lies_at(&self, workspace: usize) -> Camera {
+    pub fn lies_at(&self, workspace: usize) -> Camera {
         let place = self.view(workspace).place();
         self.camera_at(workspace, place, f64::from(u8::from(self.is_overview)))
     }

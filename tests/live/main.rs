@@ -14,6 +14,7 @@ mod glide;
 mod guide;
 mod minimise;
 mod mouse;
+mod overview;
 mod program;
 mod slide;
 mod stage;

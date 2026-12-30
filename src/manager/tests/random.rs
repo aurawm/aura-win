@@ -5,7 +5,8 @@
 use super::away::{HABITS, small};
 use super::fake::FakeWindow;
 use super::*;
-use crate::manager::Purpose;
+use crate::layout::Side;
+use crate::manager::{Purpose, Touch};
 
 /// How many lives to go through. Each has some 500 things happen.
 const SEEDS: u64 = 12;
@@ -65,6 +66,7 @@ const ACTIONS: &[&str] = &[
     "focus floating",
     "minimise",
     "restore",
+    "overview",
 ];
 
 impl Room {
@@ -168,11 +170,31 @@ impl Room {
         }
     }
 
+    /// Somebody does something with the overview, whether it is open or not.
+    fn use_overview(&mut self, dice: &mut Dice) {
+        let now = self.desktop().now;
+        let at = vec2(dice.roll(3900) as f64 - 30.0, dice.roll(1100) as f64);
+        let side = [Side::Left, Side::Right, Side::Top, Side::Bottom][dice.roll(4)];
+        let touch = match dice.roll(12) {
+            0..5 => Touch::Move(at),
+            5..7 => Touch::Press(at),
+            7..9 => Touch::Release(at),
+            9 => Touch::Look(side),
+            10 => Touch::Enter,
+            _ => Touch::Leave,
+        };
+        if !self.is_locked {
+            self.manager.touch(touch, now);
+        }
+    }
+
     /// Everybody lets go, and all programs go on.
     fn calm_down(&mut self) {
         self.unlock();
         let now = self.desktop().now;
         self.manager.release(now);
+        // It goes with this, and nothing else may be necessary.
+        self.manager.touch(Touch::Leave, now);
         {
             let mut desktop = self.desktop();
             if desktop.monitors.is_empty() {
@@ -202,8 +224,9 @@ impl Room {
             let is_tile = !shell.window(*id).unwrap().is_floating() && !shell.is_fullscreen(*id);
             assert!(!(is_tile && look.is_on_top), "{window:?}");
             let floats = shell.window(*id).unwrap().is_floating() && !shell.is_fullscreen(*id);
-            let is_hidden =
-                !shell.window(*id).unwrap().is_visible() || shell.is_behind_fullscreen(*id);
+            let is_hidden = !shell.window(*id).unwrap().is_visible()
+                || shell.is_behind_fullscreen(*id)
+                || shell.is_overview();
             assert!(!floats || is_hidden || look.is_on_top, "{window:?}");
             let is_large = shell.is_behind_fullscreen(*id);
             assert!(!(floats && is_large && look.is_on_top), "{window:?}");
@@ -218,6 +241,7 @@ impl Room {
         let apps = &self.manager.apps;
         assert_eq!(apps.len(), self.manager.ids.len());
         assert!(apps.values().all(|app| self.desktop().has(app.handle)));
+        assert!(!shell_is_open(self));
         self.check_focus();
         self.check_tab_bars();
         self.check_screen_bars();
@@ -310,6 +334,12 @@ impl Room {
     }
 }
 
+fn shell_is_open(room: &Room) -> bool {
+    let is_open = room.manager.shell.is_overview();
+    assert_eq!(room.desktop().overview.is_open, is_open);
+    is_open
+}
+
 fn live_through(seed: u64, has_events: bool) {
     let mut dice = Dice(seed);
     let mut room = Room::with_config(Config::parse(RULE).unwrap(), |desktop| {
@@ -324,8 +354,12 @@ fn live_through(seed: u64, has_events: bool) {
                 let action = dice.pick(ACTIONS).unwrap().parse().unwrap();
                 let now = room.desktop().now;
                 let result = room.manager.perform(&action, now);
-                // There may be nothing to minimise, or nothing that has been.
-                let may_refuse = matches!(action, Action::Minimise | Action::Restore);
+                // There may be nothing to minimise, or nothing that has been. And the overview does
+                // not open while a window is in the hand.
+                let may_refuse = matches!(
+                    action,
+                    Action::Minimise | Action::Restore | Action::Overview
+                );
                 assert!(may_refuse || result.is_ok(), "{action:?}: {result:?}");
             }
             if dice.roll(3) == 0 && !room.is_locked {
@@ -333,6 +367,7 @@ fn live_through(seed: u64, has_events: bool) {
                 room.manager.point(now);
             }
             room.use_mouse(&mut dice);
+            (0..dice.roll(4)).for_each(|_| room.use_overview(&mut dice));
             room.wait(dice.roll(20) as f64 * 0.01);
         }
         room.calm_down();

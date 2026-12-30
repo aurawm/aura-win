@@ -362,6 +362,11 @@ impl Stage {
         self.shown("aura-win curtain")
     }
 
+    /// What shows all parts of a workspace at once.
+    pub fn overviews(&self) -> Vec<Handle> {
+        self.shown("aura-win overview")
+    }
+
     fn shown(&self, class: &str) -> Vec<Handle> {
         let class = wide(class);
         // SAFETY: the text ends with a zero.
@@ -682,6 +687,12 @@ impl Photo {
             DeleteDC(dc);
             is_there.then_some(Self { place, pixels })
         }
+    }
+
+    /// The colour at this point of the screen, written as in the settings.
+    pub fn at(&self, point: Vec2) -> u32 {
+        let point = point - self.place.min();
+        self.pixels[point.y as usize * self.place.w as usize + point.x as usize] & 0x00ff_ffff
     }
 
     /// The smallest part of `area` with everything in there that has this colour, as Windows

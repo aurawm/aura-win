@@ -35,11 +35,12 @@ use super::bars::{self, BarWindows};
 use super::glider::Glider;
 use super::hands::Hands;
 use super::monitors::Monitors;
+use super::overview::{self, OverviewWindow};
 use super::run::Message;
 use super::{color_ref, home, narrow, process, screens, to_pixels, to_rect};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Bars, Handle, Look, Monitor, Os, Slide, Way};
+use crate::manager::{Bars, Handle, Look, Monitor, Os, Overview, Slide, Way};
 use crate::rules::Names;
 
 /// Longer titles are cut off. Nobody writes a rule for them.
@@ -61,6 +62,8 @@ pub struct Win32 {
     programs: RefCell<HashMap<(Handle, u32), String>>,
     /// Nobody draws them if there is nobody to hear of the clicks.
     bars: Option<BarWindows>,
+    /// The same.
+    overview: Option<OverviewWindow>,
 }
 
 impl Win32 {
@@ -71,16 +74,24 @@ impl Win32 {
             monitors: Monitors::default(),
             programs: RefCell::new(HashMap::new()),
             bars: None,
+            overview: None,
         }
     }
 
-    /// With bars, for a manager that hears when somebody clicks one.
+    /// With bars and an overview, for a manager that hears when somebody clicks them.
     pub(super) fn with_bars(clicks: Sender<Message>) -> Self {
         let own = Self::new();
-        let bars = BarWindows::new(clicks, own.glider.escort())
+        let bars = BarWindows::new(clicks.clone(), own.glider.escort())
             .inspect_err(|err| error!("nobody can show bars: {err:#}"))
             .ok();
-        Self { bars, ..own }
+        let overview = OverviewWindow::new(clicks, own.hands.clone())
+            .inspect_err(|err| error!("nobody can show the overview: {err:#}"))
+            .ok();
+        Self {
+            bars,
+            overview,
+            ..own
+        }
     }
 }
 
@@ -356,6 +367,10 @@ impl Os for Win32 {
         BAR_CLASSES.contains(&class_of(window.hwnd()).as_str())
     }
 
+    fn is_overview(&self, window: Handle) -> bool {
+        is_own(window.hwnd()) && class_of(window.hwnd()) == overview::OVERVIEW
+    }
+
     fn cursor(&self) -> Option<Vec2> {
         cursor().map(|at| vec2(at.x.into(), at.y.into()))
     }
@@ -454,6 +469,16 @@ impl Os for Win32 {
     fn show_bars(&mut self, bars: Bars) {
         if let Some(windows) = &mut self.bars {
             windows.show(bars);
+        }
+    }
+
+    fn show_overview(&mut self, overview: Overview) {
+        if overview.is_open {
+            // Otherwise one would see them glide in front of it.
+            self.glider.finish();
+        }
+        if let Some(window) = &self.overview {
+            window.show(overview);
         }
     }
 

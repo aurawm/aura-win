@@ -11,7 +11,7 @@ use crate::rules::Rule;
 impl<O: Os> Manager<O> {
     /// Whether the window with the focus is to get them now.
     pub fn gives_all_keys(&self) -> bool {
-        let foreground = self.os.foreground();
+        let foreground = self.os.foreground().filter(|_| !self.shell.is_overview());
         foreground.is_some_and(|window| self.has_all_keys(window))
     }
 
@@ -27,7 +27,8 @@ impl<O: Os> Manager<O> {
 
     /// Without its keys nobody could leave an empty workspace.
     fn can_have_keys(&self, window: Handle) -> bool {
-        !self.os.is_desktop(window) && !self.os.is_bar(window)
+        let is_other = self.os.is_desktop(window) || self.os.is_overview(window);
+        !is_other && !self.os.is_bar(window)
     }
 
     /// What the keys do. If a window gets all of them, only the one is left that takes them back.

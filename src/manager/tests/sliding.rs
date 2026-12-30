@@ -1,7 +1,8 @@
 //! What one sees when the view goes to another part of a workspace, or to another workspace.
 
 use super::*;
-use crate::manager::{Slide, Way};
+use crate::layout::Side;
+use crate::manager::{Slide, Touch, Way};
 
 /// Until a window has arrived, and somebody has seen that.
 const ALL: f64 = 0.5;
@@ -331,6 +332,20 @@ fn a_maximised_window_slides_below_the_bar() {
 fn nothing_slides_if_nobody_wants_or_expects_that() {
     let (mut room, [a, ..]) = three();
     assert_eq!(room.slides_after("toggle-split"), []);
+    // The overview shows itself how one gets there.
+    room.act("overview");
+    let now = room.desktop().now;
+    room.manager.touch(Touch::Look(Side::Right), now);
+    room.wait(ALL);
+    let now = room.desktop().now;
+    room.manager.touch(Touch::Look(Side::Left), now);
+    room.manager.touch(Touch::Look(Side::Right), now);
+    room.manager.touch(Touch::Enter, now);
+    room.wait(ALL);
+    assert_eq!(room.slides(), []);
+    room.act("look left");
+    room.wait(ALL);
+    room.slides();
     // Somebody holds a window, so it cannot go anywhere else.
     room.desktop().window(a).look.is_in_hand = true;
     room.wait(0.1);

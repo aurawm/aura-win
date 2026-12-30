@@ -36,6 +36,12 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 - A window that Windows has maximised begins where the bar at the top ends, also if its program
   insists on the place that Windows has chosen, as browsers do. It stays maximised. The same goes
   for the next times, and once aura-win has stopped it fills the whole screen again.
+- The overview: photos show how all windows get small and large again, that nothing is cut off, and
+  that they look right after somebody has dragged one of them to another part. A click goes to a
+  window or to an empty part, keys choose one, and the bar at the top hears of the mouse as always.
+  A program that hangs does not hold it up. It leaves nothing behind, and at rest it used at most
+  0.016 s of processor time in 5 s. With 8 windows it began after 66 ms the first time and after 30
+  to 45 ms from then on. On the way there was a new picture every 16.7 ms, apart from one of 320.
 - A window that hangs for 7 s: no action took longer than 100 ms to be answered.
 - With four threads as urgent as those of games on the only processor core that aura-win may use,
   the longest answer took 7 ms. With normal priority it was 1.3 s.
@@ -77,7 +83,7 @@ On a real desktop:
   moves the mouse of whoever runs it for a second).
 - With Alacritty, Explorer and a browser, filmed at 60 pictures per second: about 40 actions such as
   changing the layout, tabs, floating, filling the screen, minimising, opening and closing, going to
-  other screens and workspaces. Every window was where aura-win said afterwards,
+  other screens and workspaces, and the overview. Every window was where aura-win said afterwards,
   and no curtain was left. That was also so with windows of programs with more rights on top.
 - The same three, maximised with the button in their title bar: the bar stays in sight, also after
   going to another workspace and back and after giving the focus to another window. One that another
@@ -101,6 +107,8 @@ With a desktop that only exists in tests:
 - A gliding window that turns, is slow, hangs, wants another size, or that somebody takes meanwhile.
 - Going to another part of a workspace and turning back at once, past others, with a window that
   comes along, with tabs, and with one that fills the screen.
+- The overview together with all of the above: windows that come and go, monitors that change, a
+  focus that comes too late or not at all, and somebody who takes a real window into the hand.
 - Tabs, also for a window that cannot get small, and a tile that becomes a tab by dragging it. Every
   slot with several windows has one bar, and no bar covers a tile.
 - The focus follows the mouse, and the cursor follows the focus, also together with all of the
@@ -119,6 +127,8 @@ With a desktop that only exists in tests:
   Windows. They may open on top of it.
 - A tab gets the new title of its window up to a second later, does not say that a window wants to
   be looked at, and cannot be dragged. Dragging the window itself takes it out of the slot.
+- The overview only shows the workspaces that are on the screens. One cannot drag tabs there, and a
+  window that somebody has minimised is not in it.
 - A tile that is lower than about 60 px next to a window that cannot get that low may be covered by
   a few px of it, because the test for such windows does not ask for less than 32 px.
 - Nothing glides from one monitor to another. Whoever goes to a third workspace before the second
@@ -159,6 +169,7 @@ With a desktop that only exists in tests:
 - Dragging or resizing a window at its title bar or edge with a real mouse, and what Windows does
   itself with one that is dropped at an edge of the screen.
 - How windows glide on a screen with more than 60 pictures per second.
+- The overview with several monitors, and with a real mouse. Tests send it clicks as Windows does.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.
 - The bar at the top of a real screen: whether it stays in sight above the desktop with its icons,

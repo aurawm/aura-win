@@ -157,6 +157,20 @@ fn it_slides_with_the_part_that_it_is_in() {
 }
 
 #[test]
+fn the_overview_is_in_front_of_it() {
+    let stage = stage("");
+    let [float, _] = who(&stage);
+    let window = stage.window(float);
+    stage.act("overview");
+    until("the overview is there", || !stage.overviews().is_empty());
+    until("it is in front", || is_behind(stage.overviews()[0], window));
+    wait(0.5);
+    assert!(is_behind(stage.overviews()[0], window));
+    stage.act("overview");
+    until("it is on top again", || stage.look(float).is_on_top);
+}
+
+#[test]
 fn a_fullscreen_window_is_in_front_of_it() {
     let stage = stage("");
     let [float, tile] = who(&stage);

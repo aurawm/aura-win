@@ -103,6 +103,18 @@ pub fn tabs_of(window: Handle) -> Option<(Handle, Rect)> {
     Some((bar.into(), place_of(bar)))
 }
 
+/// The bar at the top of a screen that is at `point`, and where it is.
+pub fn status_at(point: Vec2) -> Option<(HWND, Rect)> {
+    let all = status_bars().into_iter().map(|bar| (bar, place_of(bar)));
+    { all }.find(|(_, place)| place.contains(point))
+}
+
+/// All bars at the top of screens.
+pub fn status_bars() -> Vec<HWND> {
+    let all = shown_windows().into_iter();
+    all.filter(|window| class_of(*window) == STATUS).collect()
+}
+
 /// What one of the windows shows.
 #[derive(Clone, PartialEq)]
 enum Picture {

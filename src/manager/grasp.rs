@@ -46,6 +46,8 @@ impl<O: Os> Manager<O> {
             app.is_some_and(|app| app.large == Large::Covering)
         };
         let is_busy = gives_all_keys || self.os.foreground().is_some_and(fills_screen);
+        // Without a key they can do the same in the overview.
+        let is_busy = is_busy || self.shell.is_overview();
         let modifier = self.config.modifier.with(Modifiers::default());
         (self.config.drag_with_modifier && !is_busy).then_some(modifier)
     }
@@ -62,7 +64,9 @@ impl<O: Os> Manager<O> {
             self.look_at_app(id, look);
         }
         let is_own = self.apps[&id].large == Large::Covering;
-        if is_own || self.is_unsettled || !self.is_seen(id) || self.is_in_hand() {
+        // The overview may have opened since the button went down.
+        let is_behind = !self.is_seen(id) || self.shell.is_overview();
+        if is_own || self.is_unsettled || is_behind || self.is_in_hand() {
             return;
         }
         let frame = match purpose {
@@ -111,6 +115,12 @@ impl<O: Os> Manager<O> {
 
     /// Nobody holds the button any more.
     pub fn release(&mut self, now: f64) {
+        if self.is_picture_carried() {
+            self.now = now;
+            self.put_back();
+            self.settle();
+            return self.apply();
+        }
         if self.grasp.is_none() {
             return;
         }
