@@ -7,11 +7,14 @@
 # If there is a mistake in it, aura-win uses none of it, says what is wrong and goes on
 # with what it had before.
 
-# Key that all bindings below call "mod": super (the Windows key), alt, ctrl or shift.
+# Key that all bindings below call "mod": super (the Windows key), alt or ctrl.
 #
 # Windows keeps many combinations with the Windows key for itself. With "super",
 # aura-win needs a keyboard hook to get those. It never needs one with "alt", unless
 # another program has taken one of the keys. No program can take super+l.
+#
+# With "ctrl", other programs do not hear of ctrl+f, ctrl+s and all the others below any more. And
+# "mod+ctrl+h" is then the same as "mod+h", so everything with both needs another key.
 modifier = "alt"
 
 # Command for the "terminal" action.

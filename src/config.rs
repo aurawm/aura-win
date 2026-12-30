@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use anyhow::{Context, Error, Result, bail};
+use anyhow::{Context, Error, Result, bail, ensure};
 use serde::{Deserialize, Deserializer, de};
 
 use crate::keys::{self, Key, Modifiers};
@@ -141,7 +141,6 @@ pub enum Modifier {
     Super,
     Alt,
     Ctrl,
-    Shift,
 }
 
 impl Modifier {
@@ -152,7 +151,6 @@ impl Modifier {
             Self::Super => held.logo = true,
             Self::Alt => held.alt = true,
             Self::Ctrl => held.ctrl = true,
-            Self::Shift => held.shift = true,
         }
         held
     }
@@ -166,8 +164,8 @@ impl FromStr for Modifier {
             "super" => Self::Super,
             "alt" => Self::Alt,
             "ctrl" => Self::Ctrl,
-            "shift" => Self::Shift,
-            _ => bail!("\"{s}\" is not one of super, alt, ctrl, shift"),
+            "shift" => bail!("with \"shift\" nobody could write capital letters any more"),
+            _ => bail!("\"{s}\" is not one of super, alt, ctrl"),
         })
     }
 }
@@ -412,12 +410,17 @@ impl Binds {
     }
 
     fn parse(table: &BTreeMap<String, String>) -> Result<BTreeMap<Keys, Action>> {
-        let parse = |(keys, action): (&String, &String)| {
-            let context = || format!("in the binding \"{keys}\"");
+        let mut binds = BTreeMap::new();
+        for (name, action) in table {
+            let context = || format!("in the binding \"{name}\"");
             let action = action.parse().with_context(context)?;
-            Ok((keys.parse().with_context(context)?, action))
-        };
-        table.iter().map(parse).collect()
+            let last = binds.insert(name.parse().with_context(context)?, action);
+            ensure!(
+                last.is_none(),
+                "\"{name}\" is there already, spelled differently"
+            );
+        }
+        Ok(binds)
     }
 }
 
@@ -669,6 +672,11 @@ mod tests {
         let bind = |text: &str| format!("[binds]\n\"mod+x\" = \"{text}\"");
         for (text, expected) in [
             ("modifier = \"hyper\"".to_owned(), "hyper"),
+            ("modifier = \"shift\"".into(), "capital letters"),
+            (
+                "[binds]\n\"mod+enter\" = \"close\"\n\"Mod+Return\" = \"none\"".into(),
+                "there already",
+            ),
             ("border-focused = \"blue\"".into(), "not a colour"),
             ("border-focused = \"#+12345\"".into(), "not a colour"),
             ("[layout]\nfullscreen = \"fake\"".into(), "pseudo"),
