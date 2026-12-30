@@ -27,7 +27,9 @@ const ROUNDING: f64 = 1.5;
 /// How far a window is to go past its corner in a test, and how much smaller it is to be.
 const NUDGE: f64 = 4.0;
 const SQUEEZE: f64 = 3.0 * CHARACTER;
-const LEAST: f64 = 32.0;
+/// The least to ask for, in px. If this was more, one could not tell the two apart in a very low
+/// tile. Windows and programs know themselves how small a window can get.
+const LEAST: f64 = 1.0;
 
 /// What is known about the size of a window.
 #[derive(Debug, Default)]
@@ -199,6 +201,19 @@ mod tests {
         assert_eq!(asked, at(14.0, 204.0, 200.0));
         assert_eq!(refused(asked, at(14.0, 312.0, 200.0)), vec2(312.0, 0.0));
         assert_eq!(refused(asked, at(14.0, 208.0, 200.0)), Vec2::ZERO);
+    }
+
+    #[test]
+    fn a_test_also_works_for_a_very_low_tile() {
+        for h in [40.0, 48.0, 57.0, 90.0] {
+            let tile = Rect::new(10.0, 500.0, 300.0, h);
+            for more in [2.0, 8.0, 32.0] {
+                let least = h + more;
+                let asked = test(tile, at(10.0, 300.0, least), false).unwrap();
+                let answer = refused(asked, at(14.0, 300.0, least));
+                assert_eq!(answer, vec2(0.0, least), "{h} px");
+            }
+        }
     }
 
     #[test]

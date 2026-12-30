@@ -129,8 +129,6 @@ With a desktop that only exists in tests:
   be looked at, and cannot be dragged. Dragging the window itself takes it out of the slot.
 - The overview only shows the workspaces that are on the screens. One cannot drag tabs there, and a
   window that somebody has minimised is not in it.
-- A tile that is lower than about 60 px next to a window that cannot get that low may be covered by
-  a few px of it, because the test for such windows does not ask for less than 32 px.
 - Nothing glides from one monitor to another. Whoever goes to a third workspace before the second
   one has arrived may see the first one disappear at once, if there is no room for it to leave.
 - A window that opens or comes back does not glide itself, only the others do. Windows shows its own
