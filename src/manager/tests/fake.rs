@@ -516,7 +516,10 @@ impl Os for FakeOs {
         (desktop.requests).push(format!("{order:?} for {window:?}"));
         let at = desktop.now + REACTION;
         if desktop.has(window) {
-            desktop.window(window).queue.insert(0, (at, order));
+            // It does not replace what the window was asked otherwise, so that has to stay last.
+            let queue = &mut desktop.window(window).queue;
+            let levels = queue.partition_point(|(_, order)| matches!(order, Order::Level(_)));
+            queue.insert(levels, (at, order));
         }
     }
 

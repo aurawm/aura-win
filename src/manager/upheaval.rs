@@ -37,6 +37,9 @@ impl<O: Os> Manager<O> {
         // Nobody has seen what they did, or whether they had the time to do it.
         for app in self.apps.values_mut() {
             app.errand.renew();
+            if let Some(level) = &mut app.level {
+                level.errand.renew();
+            }
             if let Some(retreat) = &mut app.retreat {
                 retreat.since = now;
             }

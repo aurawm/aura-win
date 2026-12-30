@@ -54,13 +54,14 @@ impl<O: Os> Manager<O> {
             return;
         };
         let (is_right, at) = (app.look.is_on_top == is_on_top, app.look.frame);
+        let is_hung = !is_right && self.os.is_hung(app.handle);
         let mut last = app.level.take().filter(|it| it.is_on_top == is_on_top);
         if last.is_none() && !is_right {
             let errand = Errand::new(Goal::Parked);
             last = Some(Level { is_on_top, errand });
         }
         let Some(mut level) = last else { return };
-        let step = match level.errand.step(is_right, at, now, false) {
+        let step = match level.errand.step(is_right, at, now, is_hung) {
             Step::Strayed => level.errand.insist(at, now),
             step => step,
         };

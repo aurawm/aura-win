@@ -102,6 +102,47 @@ fn only_floating_windows_are_always_on_top() {
 }
 
 #[test]
+fn a_program_that_hangs_for_long_still_has_its_window_on_top_afterwards() {
+    let mut room = Room::new();
+    let a = room.open("a");
+    room.act("toggle-floating");
+    // It does not have to go anywhere for this, only down and up again.
+    room.act("overview");
+    assert!(!room.is_on_top(a));
+    room.desktop().window(a).mood = Mood::Hung;
+    room.act("overview");
+    room.wait(20.0);
+    assert!(!room.is_on_top(a));
+    // It does what it was asked, and then something else, before anybody looks.
+    room.desktop().window(a).mood = Mood::Obedient;
+    room.desktop().advance(FRAME);
+    room.desktop().window(a).look.is_on_top = false;
+    room.wait(5.0);
+    assert!(room.is_on_top(a));
+    assert!(room.requests_in(30.0).is_empty());
+}
+
+/// Other programs can still send commands meanwhile, but nobody sees what comes of them.
+#[test]
+fn a_window_is_on_top_after_the_screen_was_locked() {
+    let mut room = Room::new();
+    let a = room.open("a");
+    room.act("toggle-floating");
+    room.act("overview");
+    assert!(!room.is_on_top(a));
+    room.is_locked = true;
+    room.act("overview");
+    for _ in 0..30 {
+        room.act("next-tab");
+    }
+    room.desktop().window(a).look.is_on_top = false;
+    room.unlock();
+    room.wait(5.0);
+    assert!(room.is_on_top(a));
+    assert!(room.requests_in(30.0).is_empty());
+}
+
+#[test]
 fn a_floating_window_is_not_on_top_of_a_fullscreen_one_that_is_in_use() {
     let mut room = Room::with(VIDEO, |_| {});
     let [video, tile] = ["video", "tile"].map(|name| room.open(name));
