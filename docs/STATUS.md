@@ -27,7 +27,8 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   and an answer to that took 1 to 2 ms. With four tiles the compositor made a picture every 16.7 ms
   and left out none in 32 changes, also when programs were slow to draw. A bar with tabs stays
   above its window. After 20 changes in a row everything was in place, and 600 windows that came
-  and went left nothing behind.
+  and went left nothing behind. One never sees the windows themselves next to their pictures,
+  although Explorer does not run on these desktops.
 - Going to another part of a workspace: photos show both parts slide past in all four directions,
   always as far from each other, with nothing over the bars at the edges and never an empty picture.
   Tabs come along. After going back and forth 40 times, as fast as possible and slower, everything
@@ -179,6 +180,8 @@ With a desktop that only exists in tests:
 - Dragging or resizing a window at its title bar or edge with a real mouse, and what Windows does
   itself with one that is dropped at an edge of the screen.
 - How windows glide on a screen with more than 60 pictures per second.
+- How windows of glass glide on a real screen without Explorer. aura-win finds the colour that is
+  behind them there, but tests cannot show whether one sees a difference.
 - The overview with several monitors, and with a real mouse. Tests send it clicks as Windows does.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.

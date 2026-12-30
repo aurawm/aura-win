@@ -22,9 +22,9 @@ use windows_sys::Win32::Graphics::Dwm::{
     DwmUpdateThumbnailProperties,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BITMAPINFO, BITMAPINFOHEADER, COLOR_BTNFACE, CreateCompatibleBitmap, CreateCompatibleDC,
-    CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, GetPixel,
-    GetSysColor, HDC, ReleaseDC, SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection,
+    CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, GetPixel, HDC,
+    ReleaseDC, SelectObject,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -43,13 +43,14 @@ use windows_sys::Win32::System::Threading::{
     WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, FindWindowExW, FindWindowW, GW_HWNDNEXT, GWL_EXSTYLE, GetPropW,
-    GetWindow, GetWindowLongW, GetWindowThreadProcessId, LWA_ALPHA, PostMessageW,
-    SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow, WHEEL_DELTA, WM_LBUTTONDOWN,
-    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW, FindWindowW, GW_HWNDNEXT,
+    GWL_EXSTYLE, GetPropW, GetWindow, GetWindowLongW, GetWindowThreadProcessId, LWA_ALPHA,
+    PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow,
+    WHEEL_DELTA, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows_sys::core::w;
+use windows_sys::core::{PCWSTR, w};
 
 use crate::program;
 
@@ -624,11 +625,31 @@ thread_local! {
 }
 
 impl Mirror {
+    /// Windows with nothing on them but [`HOLE`].
+    fn class() -> PCWSTR {
+        static KNOWN: Once = Once::new();
+        let name = w!("aura-win test mirror");
+        // SAFETY: the class is complete, and its name ends with a zero. The brush stays for as long
+        // as the program.
+        KNOWN.call_once(|| unsafe {
+            let mut class: WNDCLASSW = zeroed();
+            class.lpfnWndProc = Some(DefWindowProcW);
+            class.hbrBackground = CreateSolidBrush(HOLE.swap_bytes() >> 8);
+            class.lpszClassName = name;
+            assert_ne!(
+                RegisterClassW(&raw const class),
+                0,
+                "there is no such class"
+            );
+        });
+        name
+    }
+
     fn new(of: Handle, size: Vec2) -> Self {
         let kind = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST;
         let kind = kind | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         let ([w, h], nobody) = ([size.x as i32, size.y as i32], null_mut());
-        let (class, title) = (w!("STATIC"), w!("mirror"));
+        let (class, title) = (Self::class(), w!("mirror"));
         // SAFETY: both texts end with a zero, Windows checks the other handle, and only writes to
         // a number that is ours.
         unsafe {
@@ -683,11 +704,19 @@ impl Drop for Mirror {
     }
 }
 
+/// What one sees on a photo where there is nothing on a window, not even black. In front of the
+/// real ones one would see those there.
+pub const HOLE: u32 = 0x0000_ff00;
+/// Red, green and blue of what is behind all windows on a desktop that nobody sees.
+const BACKDROP: [u8; 3] = [0x0b, 0x0c, 0x12];
+
 /// What there is to be seen on a window.
 pub struct Photo {
     place: Rect,
     /// Row by row from the top, with red first.
     pixels: Vec<u32>,
+    /// Whether it is of a curtain. Only there a picture fades in front of another one.
+    has_fades: bool,
 }
 
 impl Photo {
@@ -718,13 +747,18 @@ impl Photo {
             );
             assert!(!bitmap.is_null(), "there is no room for {place:?}");
             let before = SelectObject(dc, bitmap);
-            let is_there = PrintWindow(Mirror::of(window, place.size()), dc, EVERYTHING) != 0;
+            let source = Mirror::of(window, place.size());
+            let is_there = PrintWindow(source, dc, EVERYTHING) != 0;
             GdiFlush();
             let pixels = std::slice::from_raw_parts(to.cast::<u32>(), (w * h) as usize).to_vec();
             SelectObject(dc, before);
             DeleteObject(bitmap);
             DeleteDC(dc);
-            is_there.then_some(Self { place, pixels })
+            is_there.then_some(Self {
+                place,
+                pixels,
+                has_fades: source != window.0 as HWND,
+            })
         }
     }
 
@@ -736,25 +770,21 @@ impl Photo {
 
     /// The smallest part of `area` with everything in there that has this colour, as Windows
     /// writes it. Where a picture fades in front of the same one, that is rounded, and a little of
-    /// the mirror behind them comes through.
+    /// what is behind all windows comes through.
     pub fn find(&self, color: u32, area: Rect) -> Option<Rect> {
         const ROUNDED: f64 = 2.0;
         // As much as the test of `win32::fade` allows.
         const THROUGH: f64 = 0.07;
+        let through = if self.has_fades { THROUGH } else { 0.0 };
         let [r, g, b, _] = color.to_le_bytes();
-        // SAFETY: this only takes a number. The mirror is as light or dark as Windows is.
-        let mirror = unsafe { GetSysColor(COLOR_BTNFACE) }.to_le_bytes();
         let is_same = |pixel: u32| {
             let [_, red, green, blue] = pixel.to_be_bytes();
-            let parts = [
-                (red, r, mirror[0]),
-                (green, g, mirror[1]),
-                (blue, b, mirror[2]),
-            ];
-            parts.iter().all(|(seen, own, behind)| {
+            let parts = [(red, r), (green, g), (blue, b)];
+            parts.iter().zip(BACKDROP).all(|((seen, own), behind)| {
                 let (seen, own) = (f64::from(*seen), f64::from(*own));
-                let most = (f64::from(*behind) - own).max(0.0) * THROUGH;
-                (-ROUNDED..=most + ROUNDED).contains(&(seen - own))
+                let most = (f64::from(behind) - own) * through;
+                let (least, most) = (most.min(0.0) - ROUNDED, most.max(0.0) + ROUNDED);
+                (least..=most).contains(&(seen - own))
             })
         };
         let width = self.place.w as usize;

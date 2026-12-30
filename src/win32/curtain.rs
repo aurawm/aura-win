@@ -16,7 +16,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, GWL_EXSTYLE, GetLayeredWindowAttributes, GetSystemMetrics, GetWindowLongW,
     GetWindowRect, IsIconic, LWA_ALPHA, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN, SW_HIDE, SetLayeredWindowAttributes, ShowWindow, WM_DPICHANGED,
-    WM_ERASEBKGND, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WM_ERASEBKGND, WM_PAINT, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT,
 };
 
 use super::bars::status_bars;
@@ -24,6 +25,7 @@ use super::canvas::{OPAQUE, Piece, put_behind, put_in_front};
 use super::compositor::{Compositor, Picture, Root, Visual};
 use super::desktop::{attribute, is_desktop, shown_windows};
 use super::fade::Fade;
+use super::swatch::{self, BACKDROP, Swatch, bare_color, main_screen};
 use super::{panel, to_rect};
 use crate::curve::Curve;
 use crate::geom::{Rect, Vec2};
@@ -32,6 +34,8 @@ use crate::manager::Handle;
 
 /// What Windows calls this kind of window.
 pub const CURTAIN: &str = "aura-win curtain";
+/// And what is behind everything on it if there is no desktop.
+pub const GROUND: &str = "aura-win ground";
 /// How long the curtain takes to vanish, in seconds. What pictures do not show comes back during
 /// that: shadows, and what is blurred behind a window.
 pub const FADE: f64 = 0.08;
@@ -96,6 +100,13 @@ fn scene(curtain: HWND, region: Rect, moving: &BTreeMap<Handle, Moved>) -> Vec<S
         })
     });
     all.collect()
+}
+
+/// Whether there is a picture of what is behind all windows. Explorer makes that window, and it may
+/// not run.
+fn has_desktop(curtain: HWND, region: Rect) -> bool {
+    let mut desktops = behind(curtain).filter(|window| is_desktop(*window));
+    desktops.any(|it| piece(it).is_some_and(|(piece, _)| piece.place.overlaps(region)))
 }
 
 /// Front to back.
@@ -368,9 +379,16 @@ impl Cover {
     }
 }
 
+/// What is behind all pictures if there is none of the desktop.
+struct Ground {
+    swatch: Swatch,
+    /// Whether the screen really has this colour. There may have been no place to look at.
+    is_known: bool,
+}
+
 /// It is there all the time, and hidden as long as nothing moves: a window in front of all others
-/// costs a game its shortest way to the screen. It has nothing of its own, so where it has no
-/// pictures one sees the windows themselves.
+/// costs a game its shortest way to the screen. Where it has no pictures one sees the windows
+/// themselves, which are not where their pictures are.
 pub struct Curtain {
     // The compositor goes last, once nobody needs it any more.
     layers: BTreeMap<Handle, Layer>,
@@ -381,6 +399,7 @@ pub struct Curtain {
     /// Counts from the corner of the curtain.
     root: Root,
     workshop: Workshop,
+    ground: Option<Ground>,
     /// Back to front.
     order: Vec<Handle>,
     corner: Vec2,
@@ -418,6 +437,7 @@ impl Curtain {
                 curtain: window,
                 old: Vec::new(),
             },
+            ground: None,
             order: Vec::new(),
             corner: Vec2::ZERO,
             cover: Cover::default(),
@@ -473,16 +493,25 @@ impl Curtain {
         let Some(region) = self.cover.whole() else {
             return Ok(false);
         };
-        let mut is_new = false;
-        for (piece, _) in behind(self.workshop.curtain).filter_map(piece) {
+        self.lay_ground(region);
+        let ground = self
+            .ground
+            .as_ref()
+            .map(|it| (it.swatch.handle(), it.swatch.size));
+        let windows = behind(self.workshop.curtain).filter_map(piece);
+        let needed = windows.filter_map(|(piece, _)| {
             let is_needed = piece.place.overlaps(region) || moving.contains(&piece.window);
-            if !is_needed || self.layers.contains_key(&piece.window) {
+            is_needed.then(|| (piece.window, piece.place.size()))
+        });
+        let mut is_new = false;
+        for (window, size) in ground.into_iter().chain(needed) {
+            if self.layers.contains_key(&window) {
                 continue;
             }
             // If it has gone this moment, nobody needs it.
-            if let Ok(layer) = Layer::new(&self.workshop, piece.window, piece.place.size()) {
+            if let Ok(layer) = Layer::new(&self.workshop, window, size) {
                 self.waiting.add(&layer.part)?;
-                self.layers.insert(piece.window, layer);
+                self.layers.insert(window, layer);
                 is_new = true;
             }
         }
@@ -490,6 +519,20 @@ impl Curtain {
             self.workshop.compositor.commit()?;
         }
         Ok(is_new)
+    }
+
+    /// Makes sure that nobody can look through it, also where there is no window at all, or only one
+    /// of glass.
+    fn lay_ground(&mut self, region: Rect) {
+        if has_desktop(self.workshop.curtain, region) {
+            self.ground = None;
+        } else if self.ground.is_none() {
+            let color = bare_color();
+            debug!("there is no desktop, only {color:?}");
+            let swatch = Swatch::new(GROUND, color.unwrap_or(BACKDROP), main_screen());
+            let is_known = color.is_some();
+            self.ground = swatch.map(|swatch| Ground { swatch, is_known });
+        }
     }
 
     /// Whether there is something that it covers.
@@ -521,8 +564,15 @@ impl Curtain {
         let Some(region) = self.cover.whole() else {
             return Ok(());
         };
-        let scene = scene(self.workshop.curtain, region, moving);
-        let mut is_new = self.show_all(scene)?;
+        let ground = self.ground.as_ref().map(|Ground { swatch, .. }| Sight {
+            window: swatch.handle(),
+            moved: Moved::resting(region),
+            size: swatch.size,
+            still_size: swatch.size,
+            opacity: OPAQUE,
+        });
+        let windows = scene(self.workshop.curtain, region, moving);
+        let mut is_new = self.show_all(ground.into_iter().chain(windows).collect())?;
         if self.cut != Some(region) {
             self.root
                 .visual
@@ -588,6 +638,8 @@ impl Curtain {
         self.screens.clear()?;
         self.layers.clear();
         self.order.clear();
+        // The next time there may be a place to look at.
+        self.ground.take_if(|ground| !ground.is_known);
         (self.cover, self.cut, self.vanishes_since) = (Cover::default(), None, None);
         self.root
             .visual
@@ -628,10 +680,14 @@ pub unsafe extern "system" fn procedure(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    match message {
+    match (message, swatch::color_of(window)) {
         // There is nothing but pictures on it, and its size is right already.
-        WM_ERASEBKGND => 1,
-        WM_DPICHANGED => 0,
+        (WM_ERASEBKGND, _) => 1,
+        (WM_DPICHANGED, _) => 0,
+        (WM_PAINT, Some(color)) => {
+            swatch::paint(window, color);
+            0
+        }
         _ => panel::answer(window, message, wparam, lparam),
     }
 }

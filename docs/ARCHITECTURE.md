@@ -83,6 +83,11 @@ anyway, and one that never rests does not keep the curtain for longer than that.
 glider cannot promise that, because the compositor may keep it waiting for a minute while a lot of
 windows open. So the manager sees to it whenever it asks whether a window has heard.
 
+One can see through a curtain where it has no picture, and the windows themselves are at their new
+place already. Usually the picture of the desktop is behind all others. Without Explorer there is no
+such window, so a plain colour takes its place (`win32::swatch`). Windows does not say which one the
+screen has then, so aura-win looks at a pixel that no window covers.
+
 **What is on top.** Windows that float are always on top, so Windows itself keeps tiles behind them,
 whatever somebody clicks. `manager::top` asks for that with `Os::set_on_top`, and takes it away from
 tiles. It also takes it away from windows that float while the overview is open, behind a fullscreen

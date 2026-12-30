@@ -35,6 +35,7 @@ mod scenery;
 mod screens;
 mod status;
 mod still;
+mod swatch;
 mod tabs;
 mod tray;
 mod trips;

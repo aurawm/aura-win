@@ -27,7 +27,7 @@ use windows_sys::core::BOOL;
 
 use super::bars::tabs_of;
 use super::clock::{clock, wait_for_beat, wait_until_seen};
-use super::curtain::{self, CURTAIN, Curtain, FADE, Moved, outer_of};
+use super::curtain::{self, CURTAIN, Curtain, FADE, GROUND, Moved, outer_of};
 use super::desktop::{is_in_hand, move_to, place_as_it_is};
 use super::panel;
 use super::still::{STILL, Still};
@@ -258,9 +258,14 @@ impl Glider {
             let shared = shared.clone();
             move || shared.work()
         };
-        let thread = panel::start("glider", &[CURTAIN, STILL], Some(curtain::procedure), work)
-            .inspect_err(|err| error!("windows jump to their place: {err:#}"))
-            .ok();
+        let thread = panel::start(
+            "glider",
+            &[CURTAIN, GROUND, STILL],
+            Some(curtain::procedure),
+            work,
+        )
+        .inspect_err(|err| error!("windows jump to their place: {err:#}"))
+        .ok();
         Self { shared, thread }
     }
 

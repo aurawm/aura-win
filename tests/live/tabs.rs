@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use aura_win::geom::Rect;
+use aura_win::geom::{Rect, Vec2};
 use aura_win::manager::{Handle, Os};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -199,8 +199,15 @@ fn a_bar_glides_along_with_its_window() {
             wait(0.001);
             continue;
         };
-        let window = photo.find(program::color(number), stage.usable());
-        pairs.extend(window.zip(photo.find(COLORS[0], stage.usable())));
+        let usable = stage.usable();
+        let Some(window) = photo.find(program::color(number), usable) else {
+            continue;
+        };
+        // A title bar may be of glass, and the letters in the next one below are as dark as a bar
+        // at their edges.
+        let area = usable.within(Rect::from_min_size(Vec2::ZERO, window.max()));
+        let bar = area.and_then(|area| photo.find(COLORS[0], area));
+        pairs.extend(bar.map(|bar| (window, bar)));
     }
     assert!(is_above(&stage, shown) && stage.curtains().is_empty());
     let after = stage.frame(shown);

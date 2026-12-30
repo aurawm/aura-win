@@ -2,11 +2,11 @@
 
 use std::time::Instant;
 
-use aura_win::geom::Rect;
+use aura_win::geom::{Rect, vec2};
 use aura_win::manager::{Handle, Os};
 
 use crate::program;
-use crate::stage::{Photo, Stage, is_close, until, wait};
+use crate::stage::{HOLE, Photo, Stage, is_close, until, wait};
 
 /// So slow that there is time for enough photos, even while a game keeps the graphics card busy.
 pub const SLOW: &str = "[layout]\nglide-time = 600";
@@ -127,6 +127,28 @@ fn one_sees_tiles_glide_although_they_are_there_at_once() {
         }
         assert!(stage.is_settled(&both));
     }
+}
+
+/// Explorer does not run on this desktop, so there is no picture of what is behind all windows. But
+/// these are at their new place already, and nobody is to see them there next to their pictures.
+#[test]
+fn one_does_not_see_the_windows_themselves_through_the_curtain() {
+    let stage = Stage::with(SLOW, 2);
+    two(&stage);
+    let start = Instant::now();
+    stage.act("toggle-split");
+    // Between the windows and the edge of the screen, where none of them ever is.
+    let beside = stage.usable().min() + vec2(3.0, 300.0);
+    let mut seen = Vec::new();
+    while start.elapsed().as_secs_f64() < 0.5 {
+        let front = stage.curtains().first().copied();
+        let is_whole = start.elapsed().as_secs_f64() > 0.15;
+        let photo = front.and_then(|curtain| Photo::of(&stage, curtain));
+        seen.extend(photo.filter(|_| is_whole).map(|photo| photo.at(beside)));
+        wait(0.001);
+    }
+    println!("there is {seen:06x?}");
+    assert!(seen.len() >= 5 && !seen.contains(&HOLE), "{seen:06x?}");
 }
 
 /// Some terminals can be told to be on top of everything. No curtain could cover them there.

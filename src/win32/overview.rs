@@ -15,18 +15,12 @@ use std::sync::{Mutex, PoisonError};
 use anyhow::Result;
 use tracing::{debug, error};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_CLOAK, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
-};
-use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, UpdateWindow};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetSystemMetrics,
-    GetWindowLongPtrW, HWND_BOTTOM, MA_NOACTIVATE, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
-    PostThreadMessageW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_APP, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND,
+    DispatchMessageW, GetMessageW, MA_NOACTIVATE, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
+    PostThreadMessageW, SWP_NOZORDER, WINDOWPOS, WM_APP, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND,
     WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
     WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP,
     WM_WINDOWPOSCHANGING, WS_EX_LAYERED,
@@ -40,7 +34,8 @@ use super::hands::Hands;
 use super::keyboard::held_modifiers;
 use super::run::Message;
 use super::scenery::{Paint, Scenery, Stroke};
-use super::{bars, compositor, panel, to_pixels};
+use super::swatch::{self, Swatch};
+use super::{bars, compositor, panel};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::keys::{Key, Modifiers};
@@ -56,8 +51,6 @@ const SHOW: u32 = WM_APP + 1;
 /// How long the overview takes to vanish once everything is back in its place, in seconds. Shadows
 /// come back during that, and windows whose programs are slow get there.
 const FADE: f64 = 0.08;
-/// Behind everything, if there is no picture of the desktop.
-const BACKDROP: Color = Color([0x0b, 0x0c, 0x12]);
 /// More than the height of any bar above a window, in px.
 const BREADTH: f64 = 200.0;
 
@@ -378,11 +371,11 @@ impl Palette {
     fn new(accent: Color, size: Vec2) -> Option<Self> {
         let part = size * 0.5;
         Some(Self {
-            cell: Swatch::new(panel::MARK, part)?,
-            light: Swatch::new(panel::TEXT, part)?,
-            tabs: Swatch::new(panel::BACKGROUND, vec2(size.x, BREADTH))?,
-            edge: Swatch::new(accent, vec2(size.x, BREADTH))?,
-            side: Swatch::new(accent, vec2(BREADTH, size.y))?,
+            cell: Swatch::new(SWATCH, panel::MARK, part)?,
+            light: Swatch::new(SWATCH, panel::TEXT, part)?,
+            tabs: Swatch::new(SWATCH, panel::BACKGROUND, vec2(size.x, BREADTH))?,
+            edge: Swatch::new(SWATCH, accent, vec2(size.x, BREADTH))?,
+            side: Swatch::new(SWATCH, accent, vec2(BREADTH, size.y))?,
         })
     }
 
@@ -403,68 +396,7 @@ impl Palette {
             Paint::Edge => &self.edge,
             Paint::Side => &self.side,
         };
-        swatch.0.into()
-    }
-}
-
-/// A window with nothing but a colour. Nobody sees it, only pictures of it. Those must not be
-/// a lot larger than the window: far from the corner of the overview Windows does not show pictures
-/// that it has to enlarge that much, and does not say so either.
-struct Swatch(HWND);
-
-impl Swatch {
-    /// It is no larger than the main screen, because Windows only paints what is on a screen.
-    fn new(color: Color, size: Vec2) -> Option<Self> {
-        let screen = main_screen();
-        let size = vec2(size.x.min(screen.x), size.y.min(screen.y));
-        let window = panel::new_window(SWATCH, 0, Vec2::ZERO);
-        if window.is_null() {
-            return None;
-        }
-        // From here on it goes away with this, whatever happens.
-        let swatch = Self(window);
-        panel::set(window, DWMWA_CLOAK, 1);
-        panel::set(
-            window,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            DWMWCP_DONOTROUND as u32,
-        );
-        let Color([r, g, b]) = color;
-        let color = u32::from_be_bytes([0, r, g, b]) as isize;
-        let [_, _, w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));
-        let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-        // SAFETY: the window is ours, and the number as well.
-        unsafe {
-            SetWindowLongPtrW(window, GWLP_USERDATA, color);
-            SetWindowPos(window, HWND_BOTTOM, 0, 0, w, h, flags);
-            UpdateWindow(window);
-        }
-        Some(swatch)
-    }
-}
-
-impl Drop for Swatch {
-    fn drop(&mut self) {
-        // SAFETY: the window belongs to this thread, and nobody uses it any more.
-        unsafe { DestroyWindow(self.0) };
-    }
-}
-
-fn main_screen() -> Vec2 {
-    // SAFETY: this only takes a number.
-    let [w, h] = [SM_CXSCREEN, SM_CYSCREEN].map(|what| unsafe { GetSystemMetrics(what) });
-    vec2(w.into(), h.into())
-}
-
-/// What a window of this thread has behind all pictures.
-fn color_of(window: HWND) -> Color {
-    // SAFETY: Windows checks the handle, and this is only a number.
-    match unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) } {
-        0 => BACKDROP,
-        color => {
-            let [_, r, g, b] = (color as u32).to_be_bytes();
-            Color([r, g, b])
-        }
+        swatch.handle()
     }
 }
 
@@ -575,15 +507,11 @@ unsafe extern "system" fn procedure(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
-        // SAFETY: Windows fills in the structure, and hears when this is done.
-        WM_PAINT => unsafe {
-            let mut paint = zeroed();
-            let dc = BeginPaint(window, &raw mut paint);
-            let size = outer_of(window).unwrap_or_default().size();
-            panel::fill(dc, Rect::from_min_size(Vec2::ZERO, size), color_of(window));
-            EndPaint(window, &raw const paint);
+        WM_PAINT => {
+            // It has nothing of its own but what is behind all pictures.
+            swatch::paint(window, swatch::color_of(window).unwrap_or(swatch::BACKDROP));
             0
-        },
+        }
         WM_ERASEBKGND => 1,
         // Its size is right already.
         WM_DPICHANGED => 0,
@@ -631,7 +559,7 @@ mod tests {
             marked: None,
             carried: None,
             time: 0.0,
-            accent: BACKDROP,
+            accent: swatch::BACKDROP,
         };
         let (answer, answers) = std::sync::mpsc::channel();
         let work = move || {
