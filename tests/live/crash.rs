@@ -233,3 +233,18 @@ fn it_also_starts_if_a_large_log_has_to_stay() {
     assert!(ask("state").is_ok());
     assert!(std::fs::read_to_string(log).unwrap().contains("starts"));
 }
+
+/// Windows does not let anybody rename or delete a folder that a program is in.
+#[test]
+fn it_does_not_hold_on_to_the_folder_that_somebody_has_started_it_in() {
+    let stage = Stage::new("");
+    let folder = stage.folder().join("downloads");
+    std::fs::create_dir_all(&folder).unwrap();
+    let args = format!("start --no-keys --config \"{}\"", stage.config());
+    assert!(stage.has_ended(stage.command_in(&folder, &args)));
+    until("it has a bar", || stage.background().is_some());
+    // The watchdog is there as well by then.
+    wait(1.0);
+    std::fs::remove_dir(&folder).unwrap();
+    assert!(ask("state").is_ok());
+}
