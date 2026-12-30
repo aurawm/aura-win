@@ -14,7 +14,7 @@ use std::ptr::null_mut;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::Result;
-use tracing::{debug, error};
+use tracing::{debug, error, warn};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
@@ -121,6 +121,10 @@ impl Shared {
             while !self.lock().is_over && GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
                 match message.message {
                     GO => {
+                        if curtain.as_ref().is_some_and(|curtain| !curtain.works()) {
+                            warn!("Windows has another compositor now");
+                            (curtain, stills) = (None, Stills::default());
+                        }
                         curtain = self.perform(curtain.or_else(new_curtain), &mut stills);
                         stills.tidy_up();
                     }

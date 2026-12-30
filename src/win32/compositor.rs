@@ -7,7 +7,7 @@
 
 use std::ffi::c_void;
 use std::mem::transmute;
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
 use anyhow::{Context, Result, bail};
 use windows::Win32::Foundation::HWND as Window;
@@ -25,6 +25,7 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmUnregisterThumbnail,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
 use windows_sys::core::w;
 
 use super::canvas::OPAQUE;
@@ -58,9 +59,20 @@ fn picture_maker() -> Option<MakePicture> {
     }
 }
 
+/// The number of the process that is the compositor now. If that ends, Windows starts another one.
+/// 0 where nobody can tell, such as on a desktop that nobody sees.
+fn current_process() -> u32 {
+    let mut process = 0;
+    // SAFETY: the name ends with a zero, and Windows checks the handle and writes to a number that
+    // is ours.
+    unsafe { GetWindowThreadProcessId(FindWindowW(w!("Dwm"), null()), &raw mut process) };
+    process
+}
+
 pub struct Compositor {
     device: IDCompositionDesktopDevice,
     make_picture: MakePicture,
+    process: u32,
 }
 
 impl Compositor {
@@ -71,7 +83,13 @@ impl Compositor {
         Ok(Self {
             device: device.context("there is no compositor")?,
             make_picture,
+            process: current_process(),
         })
+    }
+
+    /// Whether it still is the one that puts the pictures of the screen together.
+    pub fn is_current(&self) -> bool {
+        self.process == current_process()
     }
 
     /// Has the compositor show everything as it has been told, from its next picture on.
@@ -284,5 +302,18 @@ impl Visual {
             };
             Ok(self.visual.SetClip2(&raw const edges)?)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_notices_when_there_is_another_one() {
+        let mut compositor = Compositor::new().unwrap();
+        assert!(compositor.is_current());
+        compositor.process += 1;
+        assert!(!compositor.is_current());
     }
 }

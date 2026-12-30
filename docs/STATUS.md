@@ -187,6 +187,8 @@ With a desktop that only exists in tests:
   is not known: whether all screens go off, and whether they stay off while windows come and go.
 - Signing in after `autostart on`. The list in the registry was only tested with a copy.
 - Running for a whole day.
+- What happens when `dwm.exe` crashes and Windows starts another one. A test only shows that
+  aura-win can tell one from the other.
 - Loading a real game. The log of a real desktop had 15 looks of 0.1 to 0.25 s within seven minutes
   then. The same happens in tests while other programs keep the processor busy, and high priority
   helps there. Whether that was the reason, the log says the next time.

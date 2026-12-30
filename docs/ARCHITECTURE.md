@@ -220,6 +220,10 @@ crashes as well within a minute, the watchdog brings all windows back and says s
 `win32::crash`. Closing one of the windows of aura-win, as `taskkill` does without `/f`, ends it in
 good order.
 
+**Another compositor.** If `dwm.exe` crashes, Windows starts a new one, and all that the old one was
+to show for aura-win is gone. `win32::compositor` notices that before the next change, and `glider`
+makes a new curtain.
+
 **Keys.** Windows tells aura-win about registered combinations. Only those that it refuses to
 register need a keyboard hook, which is put in place again every 30 seconds. While a window has the
 focus that is to get all keys, aura-win gives back all of them but the one for `take-keys`.

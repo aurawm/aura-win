@@ -426,6 +426,11 @@ impl Curtain {
         })
     }
 
+    /// Whether anybody could see it.
+    pub fn works(&self) -> bool {
+        self.workshop.compositor.is_current()
+    }
+
     /// Makes sure that nobody sees the windows themselves in this part of the screen, from the
     /// next [`Self::show`] on. It comes right behind the window that somebody has in their hand:
     /// a picture of that would always be a bit late.
