@@ -61,7 +61,7 @@ fn picture_maker() -> Option<MakePicture> {
 
 /// The number of the process that is the compositor now. If that ends, Windows starts another one.
 /// 0 where nobody can tell, such as on a desktop that nobody sees.
-fn current_process() -> u32 {
+pub fn current_process() -> u32 {
     let mut process = 0;
     // SAFETY: the name ends with a zero, and Windows checks the handle and writes to a number that
     // is ours.
