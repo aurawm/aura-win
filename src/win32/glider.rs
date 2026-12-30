@@ -194,9 +194,10 @@ impl Shared {
             ready = ready.or_else(|| Some(clock()));
             self.make(stills);
             self.ask(curtain.hides());
-            wait_until_seen();
-            curtain.count();
-            stills.count();
+            if wait_until_seen() {
+                curtain.count();
+                stills.count();
+            }
             // The compositor may take its time, and nobody else is to wait for it.
             let needed = self.lock().stills();
             stills.release(|still| needed.contains(&still));
