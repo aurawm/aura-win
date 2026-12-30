@@ -308,3 +308,54 @@ fn keys_lose_no_window_while_every_screen_is_off() {
         }
     }
 }
+
+/// Whoever puts their computer into a dock, or takes another cable, still has only one screen.
+#[test]
+fn another_screen_instead_of_the_only_one_shows_the_same_workspace() {
+    let mut desk = Desk::new(1);
+    desk.shell.switch_to(4);
+    let window = desk.open(None);
+    desk.wait(2.0);
+    desk.shell.remove_screen("A");
+    desk.shell.add_screen("B".into(), SCREEN);
+    desk.wait(2.0);
+    assert_eq!(desk.shell.screens()[0].workspace, 4);
+    assert!(desk.shell.window(window).unwrap().is_visible());
+    // One that was here before still shows what it did then.
+    desk.shell.switch_to(2);
+    desk.shell.remove_screen("B");
+    desk.shell.add_screen("A".into(), SCREEN);
+    assert_eq!(desk.shell.screens()[0].workspace, 4);
+}
+
+#[test]
+fn a_screen_comes_back_with_what_it_showed_last_and_nothing_older() {
+    let mut desk = Desk::new(1);
+    let second = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+    let show = |desk: &mut Desk, screen: Rect, workspace: usize| {
+        desk.shell.pointer_moved(screen.center());
+        desk.shell.switch_to(workspace);
+    };
+    let shown = |desk: &Desk| {
+        let screen = |name: &str| desk.shell.screen_named(name).unwrap();
+        ["A", "B"].map(|name| desk.shell.screens()[screen(name)].workspace)
+    };
+    desk.shell.add_screen("B".into(), second);
+    show(&mut desk, second, 6);
+    desk.shell.remove_screen("B");
+    // The first one shows that when the second one comes back, and something else later.
+    show(&mut desk, SCREEN, 6);
+    desk.shell.add_screen("B".into(), second);
+    show(&mut desk, second, 1);
+    show(&mut desk, SCREEN, 3);
+    assert_eq!(shown(&desk), [3, 1]);
+    // It may also show one that it has lost before.
+    for last in [6, 1, 6] {
+        show(&mut desk, second, last);
+        for _ in 0..2 {
+            desk.shell.remove_screen("B");
+            desk.shell.add_screen("B".into(), second);
+            assert_eq!(shown(&desk), [3, last]);
+        }
+    }
+}
