@@ -154,3 +154,19 @@ fn it_ends_as_usual_if_somebody_closes_its_windows() {
         });
     }
 }
+
+/// The watchdog of the last one does the same after a crash.
+#[test]
+fn nobody_brings_windows_back_while_there_is_an_aura_win() {
+    let stage = Stage::with("", 1);
+    stage.act("workspace 2");
+    until("nobody sees it", || !stage.is_on_screen("app 0"));
+    // No process ever has this number, so the last one is gone.
+    for command in ["rescue", "rescue --after 4294967292"] {
+        stage.without_aura(|| {
+            assert!(stage.has_ended(stage.command(command)));
+            wait(0.5);
+            assert!(!stage.is_on_screen("app 0"), "{command}");
+        });
+    }
+}

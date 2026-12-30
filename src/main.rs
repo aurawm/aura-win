@@ -135,6 +135,10 @@ fn autostart(args: &[&str]) -> Result<()> {
 
 fn rescue(after: Option<u32>, options: Option<&Options>) -> Result<()> {
     win32::use_real_pixels();
+    ensure!(
+        after.is_some() || !win32::is_running(),
+        "aura-win is running. \"aura stop\" has all windows go back"
+    );
     let left = win32::watch_over(after, options);
     ensure!(left == 0, "{left} windows do not react");
     Ok(())

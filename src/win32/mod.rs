@@ -43,7 +43,7 @@ mod views;
 pub use autostart::{Autostart, Status, command as autostart_command};
 pub use crash::watch_over;
 pub use desktop::Win32;
-pub use pipe::ask;
+pub use pipe::{ask, is_running};
 pub use process::start;
 pub use run::{Options, run};
 pub use screens::{are_dark as are_screens_dark, watch as watch_screens};
