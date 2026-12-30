@@ -106,11 +106,12 @@ fn a_program_that_hangs_holds_up_nobody() {
     stage.open("slow", 1);
     let both = ["app 0", "slow 0"];
     until("they are tiles", || stage.is_settled(&both));
-    stage.tell("slow 0", program::FREEZE, 7000);
+    let frozen = Duration::from_millis(7000);
+    stage.tell("slow 0", program::FREEZE, frozen.as_millis() as usize);
     let start = Instant::now();
     wait(0.1);
     let mut longest: f64 = 0.0;
-    while start.elapsed() < Duration::from_millis(6500) {
+    while start.elapsed() < Duration::from_millis(5500) {
         for action in ["workspace 2", "workspace 1", "toggle-split", "focus left"] {
             longest = longest.max(stage.act(action));
         }
@@ -118,7 +119,11 @@ fn a_program_that_hangs_holds_up_nobody() {
     }
     println!("the longest answer took {:.1} ms", longest * 1e3);
     assert!(longest < 0.1, "{longest}");
-    assert!(stage.is_settled(&["app 0"]));
+    // Now and then it takes a few pictures of the screen, and the compositor may be busy.
+    until("the other one is where it belongs", || {
+        stage.is_settled(&["app 0"])
+    });
+    assert!(start.elapsed() < frozen, "it has waited for the other one");
     until("it goes on where it belongs", || stage.is_settled(&both));
 }
 
