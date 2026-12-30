@@ -3,31 +3,30 @@
 
 use std::mem::zeroed;
 use std::ptr::{null, null_mut};
-use std::sync::mpsc::channel;
-use std::thread;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, ensure};
 use windows_sys::Win32::Foundation::{
-    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM,
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
-    ANTIALIASED_QUALITY, CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC,
-    CreateFontW, CreateSolidBrush, DRAW_TEXT_FORMAT, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE,
-    DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FW_NORMAL, FillRect, GetDC,
-    GetTextExtentPoint32W, HDC, HFONT, ReleaseDC, SelectObject, SetBkMode, SetPixel, SetTextColor,
-    TRANSPARENT,
+    ANTIALIASED_QUALITY, BeginPaint, BitBlt, CLEARTYPE_QUALITY, CreateCompatibleBitmap,
+    CreateCompatibleDC, CreateFontW, CreateSolidBrush, DRAW_TEXT_FORMAT, DT_END_ELLIPSIS,
+    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FW_NORMAL,
+    FillRect, GetDC, GetTextExtentPoint32W, HDC, HFONT, ReleaseDC, SRCCOPY, SelectObject,
+    SetBkMode, SetPixel, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, IDC_ARROW, LoadCursorW, MSG, PM_NOREMOVE, PeekMessageW,
-    RegisterClassW, WINDOW_EX_STYLE, WM_CLOSE, WM_ENDSESSION, WNDCLASSW, WNDPROC, WS_EX_NOACTIVATE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, IDC_ARROW, LWA_ALPHA, LoadCursorW,
+    RegisterClassW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos,
+    WINDOW_EX_STYLE, WM_CLOSE, WM_ENDSESSION, WNDCLASSW, WNDPROC, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
+use super::queue::Queue;
 use super::run::{quit, quit_for_good};
-use super::{color_ref, to_pixels, wide};
+use super::{color_ref, from_rect, to_pixels, wide};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 
@@ -55,35 +54,20 @@ pub fn blend(on: Color, color: Color, share: f64) -> Color {
     Color([part(0), part(1), part(2)])
 }
 
-/// Starts a thread for windows of new classes. Everybody can post messages to it from now on.
+/// Starts a thread for windows of new classes.
 pub fn start(
     name: &str,
     classes: &[&str],
     procedure: WNDPROC,
     work: impl FnOnce() + Send + 'static,
-) -> Result<u32> {
-    let (ready, is_ready) = channel();
+) -> Result<Queue> {
     let classes: Vec<_> = classes.iter().map(wide).collect();
-    let work = move || {
-        // SAFETY: looking for a message has Windows create a queue, so that nothing that
-        // somebody posts from now on gets lost.
-        let thread = unsafe {
-            let mut message: MSG = zeroed();
-            PeekMessageW(&raw mut message, null_mut(), 0, 0, PM_NOREMOVE);
-            GetCurrentThreadId()
-        };
+    let prepare = move || {
         let is_known = classes.iter().all(|class| register_class(class, procedure));
-        let _ = ready.send(is_known.then_some(thread));
-        if is_known {
-            work();
-        }
+        ensure!(is_known, "Windows does not know this kind of window");
+        Ok(())
     };
-    let thread = thread::Builder::new().name(name.into());
-    thread.spawn(work).context("there is no thread for it")?;
-    match is_ready.recv().context("its thread has ended")? {
-        Some(thread) => Ok(thread),
-        None => bail!("Windows does not know this kind of window"),
-    }
+    Queue::start(name, prepare, |()| work())
 }
 
 fn register_class(name: &[u16], procedure: WNDPROC) -> bool {
@@ -137,6 +121,25 @@ pub fn new_window(class: &str, kind: WINDOW_EX_STYLE, point: Vec2) -> HWND {
             null(),
         )
     }
+}
+
+/// Shows a window at this place, right behind another one. Says whether Windows allows that.
+pub fn show(window: HWND, after: HWND, place: Rect) -> bool {
+    let ([x, y, w, h], flags) = (to_pixels(place), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    // SAFETY: Windows checks both handles.
+    unsafe { SetWindowPos(window, after, x, y, w, h, flags) != 0 }
+}
+
+/// For one that has layers.
+pub fn set_opacity(window: HWND, opacity: u8) {
+    // SAFETY: Windows checks the handle.
+    unsafe { SetLayeredWindowAttributes(window, 0, opacity, LWA_ALPHA) };
+}
+
+/// For a window of this thread that nobody uses any more.
+pub fn destroy(window: HWND) {
+    // SAFETY: Windows checks the handle, and that it belongs to this thread.
+    unsafe { DestroyWindow(window) };
 }
 
 pub fn set(window: HWND, attribute: DWMWINDOWATTRIBUTE, value: u32) {
@@ -204,18 +207,8 @@ impl Drop for Font {
     }
 }
 
-fn corners(rect: Rect) -> RECT {
-    let [left, top, w, h] = to_pixels(rect);
-    RECT {
-        left,
-        top,
-        right: left + w,
-        bottom: top + h,
-    }
-}
-
 pub fn fill(dc: HDC, place: Rect, color: Color) {
-    let place = corners(place);
+    let place = from_rect(place);
     // SAFETY: the brush goes away after its only use.
     unsafe {
         let brush = CreateSolidBrush(color_ref(color));
@@ -232,7 +225,7 @@ pub fn write(dc: HDC, text: &str, place: Rect, color: Color, how: DRAW_TEXT_FORM
     if letters.is_empty() {
         return;
     }
-    let (mut place, length) = (corners(place), letters.len() as i32);
+    let (mut place, length) = (from_rect(place), letters.len() as i32);
     // SAFETY: Windows gets the length of the text, and does not change it.
     unsafe {
         SetBkMode(dc, TRANSPARENT as i32);
@@ -249,6 +242,16 @@ pub fn with_dc_of<T>(window: HWND, work: impl FnOnce(HDC) -> T) -> T {
     // SAFETY: as above.
     unsafe { ReleaseDC(window, dc) };
     result
+}
+
+/// The answer to a `WM_PAINT`.
+pub fn repaint(window: HWND, draw: impl FnOnce(HDC)) {
+    // SAFETY: Windows fills in the structure, and hears when this is done.
+    unsafe {
+        let mut change = zeroed();
+        draw(BeginPaint(window, &raw mut change));
+        EndPaint(window, &raw const change);
+    }
 }
 
 /// In px, in the font that `dc` writes in.
@@ -303,6 +306,17 @@ pub fn in_memory<T>(dc: HDC, size: Vec2, work: impl FnOnce(HDC) -> T) -> T {
         DeleteDC(memory);
         result
     }
+}
+
+/// Draws something where nobody sees it, and shows it once it is complete. Says whether that has
+/// worked.
+pub fn at_once(dc: HDC, size: Vec2, draw: impl FnOnce(HDC)) -> bool {
+    let [.., w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));
+    in_memory(dc, size, |memory| {
+        draw(memory);
+        // SAFETY: both are there unless the window is gone, and Windows checks that.
+        unsafe { BitBlt(dc, 0, 0, w, h, memory, 0, 0, SRCCOPY) != 0 }
+    })
 }
 
 /// All pixels of what somebody draws, from the left to the right and from the top to the bottom.

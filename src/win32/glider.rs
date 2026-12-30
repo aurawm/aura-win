@@ -9,8 +9,6 @@
 //! picture ends where its window really is, which is not always where it was asked to go.
 
 use std::collections::BTreeMap;
-use std::mem::zeroed;
-use std::ptr::null_mut;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::Result;
@@ -20,18 +18,18 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, MSG, PM_REMOVE, PeekMessageW, PostThreadMessageW,
-    SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW, WM_APP, WM_QUIT,
+    SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW, WM_APP,
 };
 use windows_sys::core::BOOL;
 
 use super::bars::tabs_of;
 use super::clock::{clock, wait_for_beat, wait_until_seen};
-use super::curtain::{self, CURTAIN, Curtain, GROUND, Moved, outer_of};
-use super::desktop::{is_in_hand, move_to, place_as_it_is};
-use super::panel;
+use super::curtain::{self, CURTAIN, Curtain, GROUND, Moved};
+use super::desktop::{is_in_hand, move_to, outer_of, place_as_it_is};
+use super::queue::Queue;
 use super::still::{STILL, Still};
 use super::trips::{Order, Trip, Trips};
+use super::{panel, queue};
 use crate::geom::{Rect, Vec2};
 use crate::manager::{Handle, Slide, Way};
 
@@ -113,26 +111,29 @@ impl Shared {
         self.trips.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Asks before the thread waits for its next message, so nobody may hold the lock after this.
+    fn is_over(&self) -> bool {
+        self.lock().is_over
+    }
+
     fn work(&self) {
         // SAFETY: this is about the thread itself.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
         // It takes a while to make one, so there is one before anybody needs it.
         let (mut curtain, mut stills) = (new_curtain(), Stills::default());
-        // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
-        unsafe {
-            let mut message: MSG = zeroed();
-            while !self.lock().is_over && GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
-                match message.message {
-                    GO => {
-                        if curtain.as_ref().is_some_and(|curtain| !curtain.works()) {
-                            warn!("Windows has another compositor now");
-                            (curtain, stills) = (None, Stills::default());
-                        }
-                        curtain = self.perform(curtain.or_else(new_curtain), &mut stills);
-                        stills.tidy_up();
+        while !self.is_over()
+            && let Some(message) = queue::next()
+        {
+            match message.message {
+                GO => {
+                    if curtain.as_ref().is_some_and(|curtain| !curtain.works()) {
+                        warn!("Windows has another compositor now");
+                        (curtain, stills) = (None, Stills::default());
                     }
-                    _ => _ = DispatchMessageW(&raw const message),
+                    curtain = self.perform(curtain.or_else(new_curtain), &mut stills);
+                    stills.tidy_up();
                 }
+                _ => queue::deliver(&message),
             }
         }
     }
@@ -246,12 +247,8 @@ fn new_curtain() -> Option<Curtain> {
 
 /// Windows wants to be sure that a thread with windows is still there.
 fn answer_messages() {
-    // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
-    unsafe {
-        let mut message: MSG = zeroed();
-        while PeekMessageW(&raw mut message, null_mut(), 0, 0, PM_REMOVE) != 0 {
-            DispatchMessageW(&raw const message);
-        }
+    while let Some(message) = queue::at_hand() {
+        queue::deliver(&message);
     }
 }
 
@@ -271,7 +268,7 @@ pub fn are_animations_on() -> bool {
 pub struct Glider {
     shared: Arc<Shared>,
     /// Without it, windows jump.
-    thread: Option<u32>,
+    thread: Option<Queue>,
 }
 
 impl Glider {
@@ -313,7 +310,7 @@ impl Glider {
     /// Where a window is, if it can be seen on its way from there.
     fn start_of(&self, window: Handle) -> Option<Rect> {
         let from = outer_of(window.hwnd()).filter(|_| are_animations_on());
-        from.filter(|_| self.post(GO))
+        from.filter(|_| self.thread.is_some_and(|thread| thread.post(GO, 0)))
     }
 
     /// Somebody carries this window, so one sees the window itself.
@@ -404,12 +401,6 @@ impl Glider {
     pub fn escort(&self) -> Escort {
         Escort(self.shared.clone())
     }
-
-    fn post(&self, message: u32) -> bool {
-        // SAFETY: this only takes numbers. The thread has a queue since it is ready.
-        let post = |thread| unsafe { PostThreadMessageW(thread, message, 0, 0) != 0 };
-        self.thread.is_some_and(post)
-    }
 }
 
 /// Has bars go along with their windows.
@@ -429,6 +420,6 @@ impl Drop for Glider {
         obey(trips.jump());
         trips.is_over = true;
         drop(trips);
-        self.post(WM_QUIT);
+        self.thread.into_iter().for_each(Queue::end);
     }
 }

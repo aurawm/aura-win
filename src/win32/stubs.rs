@@ -8,11 +8,11 @@
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ArrangeIconicWindows, GetDesktopWindow, GetShellWindow, IsIconic,
+    ArrangeIconicWindows, GetDesktopWindow, GetShellWindow,
 };
 
-use super::curtain::{all_screens, outer_of};
-use super::desktop::{move_to, shown_windows};
+use super::curtain::all_screens;
+use super::desktop::{is_minimised, move_to, outer_of, shown_windows};
 use crate::geom::{Rect, Vec2, vec2};
 
 /// Where Windows has minimised windows if somebody has a list of them.
@@ -45,7 +45,5 @@ pub fn put_back() {
 
 /// Whether it is minimised, and one can see it all the same.
 fn is_stub(window: HWND, screens: Rect) -> bool {
-    // SAFETY: Windows checks the handle.
-    let is_minimised = unsafe { IsIconic(window) != 0 };
-    is_minimised && outer_of(window).is_some_and(|outer| outer.overlaps(screens))
+    is_minimised(window) && outer_of(window).is_some_and(|outer| outer.overlaps(screens))
 }

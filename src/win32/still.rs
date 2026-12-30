@@ -13,13 +13,12 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAK;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos,
-    WS_EX_NOREDIRECTIONBITMAP,
+    SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos, WS_EX_NOREDIRECTIONBITMAP,
 };
 use windows_sys::core::{BOOL, s, w};
 
 use super::canvas::{OPAQUE, Picture, Piece};
-use super::curtain::frame_of;
+use super::desktop::frame_of;
 use super::{panel, to_pixels};
 use crate::geom::{Rect, Vec2};
 use crate::manager::Handle;
@@ -134,7 +133,6 @@ impl Still {
 impl Drop for Still {
     fn drop(&mut self) {
         self.picture = None;
-        // SAFETY: the window belongs to this thread, and nobody uses it any more.
-        unsafe { DestroyWindow(self.window) };
+        panel::destroy(self.window);
     }
 }

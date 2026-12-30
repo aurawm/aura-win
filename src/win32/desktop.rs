@@ -2,26 +2,28 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::iter::successors;
 use std::mem::{size_of, zeroed};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::mpsc::Sender;
 
 use anyhow::Result;
 use tracing::error;
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    GetCurrentProcessId, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, IsWindowEnabled, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_ROOT, GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE,
-    GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos,
-    GetForegroundWindow, GetGUIThreadInfo, GetShellWindow, GetWindow, GetWindowLongW,
+    GUITHREADINFO, GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
+    GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetShellWindow, GetWindow, GetWindowLongW,
     GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST,
     IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SW_MINIMIZE,
     SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
@@ -46,6 +48,8 @@ use crate::rules::Names;
 
 /// Longer titles are cut off. Nobody writes a rule for them.
 const LONGEST: usize = 512;
+/// How many windows to go through at most. Their order may change meanwhile.
+const MOST_WINDOWS: usize = 5000;
 /// How many programs to remember the names of.
 const MOST_NAMES: usize = 512;
 /// The windows behind all others: the desktop, what is behind its icons, and what takes the place of
@@ -129,9 +133,20 @@ pub fn place_as_it_is(hwnd: HWND, outer: Rect) {
     }
 }
 
-fn is_maximised(hwnd: HWND) -> bool {
+pub fn is_maximised(hwnd: HWND) -> bool {
     // SAFETY: Windows checks the handle.
     unsafe { IsZoomed(hwnd) != 0 }
+}
+
+pub fn is_minimised(hwnd: HWND) -> bool {
+    // SAFETY: as above.
+    unsafe { IsIconic(hwnd) != 0 }
+}
+
+/// Whether its program wants it to be seen.
+pub fn is_shown(hwnd: HWND) -> bool {
+    // SAFETY: as above.
+    unsafe { IsWindowVisible(hwnd) != 0 }
 }
 
 /// Asks a window to go somewhere as large as it is.
@@ -164,12 +179,9 @@ fn set_position(hwnd: HWND, after: HWND, [x, y, w, h]: [i32; 4], flags: u32) {
 
 unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
     // SAFETY: `found` is the vector that `shown_windows` passes on, and nobody else uses it
-    // while the windows are counted. Windows checks the handle.
-    unsafe {
-        if IsWindowVisible(hwnd) != 0 {
-            (*(found as *mut Vec<HWND>)).push(hwnd);
-        }
-    }
+    // while the windows are counted.
+    let found = unsafe { &mut *(found as *mut Vec<HWND>) };
+    found.extend(is_shown(hwnd).then_some(hwnd));
     1
 }
 
@@ -181,7 +193,16 @@ pub fn shown_windows() -> Vec<HWND> {
     found
 }
 
-/// The thread and the process of a window.
+/// All windows behind this one, front to back, also those that are not shown.
+pub fn behind(hwnd: HWND) -> impl Iterator<Item = HWND> {
+    // SAFETY: Windows checks the handle, and does not ask the programs.
+    let next = |hwnd: &HWND| Some(unsafe { GetWindow(*hwnd, GW_HWNDNEXT) });
+    successors(next(&hwnd), next)
+        .take(MOST_WINDOWS)
+        .take_while(|hwnd| !hwnd.is_null())
+}
+
+/// The thread and the process of a window. 0 if it is gone.
 pub fn owner_of(hwnd: HWND) -> (u32, u32) {
     let mut process = 0;
     // SAFETY: Windows checks the handle and writes to a number that is ours.
@@ -221,6 +242,27 @@ pub fn attribute<T: Copy>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, otherwise: 
         DwmGetWindowAttribute(hwnd, attribute as u32, to, size)
     };
     if result == 0 { value } else { otherwise }
+}
+
+/// Whether Windows hides it, although its program does not.
+pub fn is_cloaked(hwnd: HWND) -> bool {
+    attribute(hwnd, DWMWA_CLOAKED, 0_u32) != 0
+}
+
+/// Where a window is, with the edges that nobody sees.
+pub fn outer_of(hwnd: HWND) -> Option<Rect> {
+    // SAFETY: Windows checks the handle and only writes to a rectangle that is ours.
+    unsafe {
+        let mut outer: RECT = zeroed();
+        (GetWindowRect(hwnd, &raw mut outer) != 0).then(|| to_rect(outer))
+    }
+}
+
+/// The part of that where there is something to be seen.
+pub fn frame_of(hwnd: HWND) -> Option<Rect> {
+    let nowhere = RECT::default();
+    let frame = to_rect(attribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, nowhere));
+    (frame.area() > 0.0).then_some(frame)
 }
 
 /// What a thread does with its windows. 0 is the one with the focus.
@@ -289,7 +331,7 @@ fn look_at(hwnd: HWND) -> Option<Look> {
     let style = style | taken_off.unwrap_or_default();
     Some(Look {
         is_shown,
-        is_cloaked: attribute(hwnd, DWMWA_CLOAKED, 0_u32) != 0,
+        is_cloaked: is_cloaked(hwnd),
         is_minimised,
         is_maximised,
         is_on_top: extended & WS_EX_TOPMOST != 0,
@@ -322,27 +364,26 @@ fn title_of(hwnd: HWND) -> String {
     narrow(&buffer)
 }
 
-/// The process that a window belongs to. 0 if it is gone.
-pub fn process_of(hwnd: HWND) -> u32 {
-    let mut process = 0;
-    // SAFETY: Windows checks the handle, and writes to a number that is ours.
-    unsafe { GetWindowThreadProcessId(hwnd, &raw mut process) };
-    process
+/// A process, for as long as this is there. Nothing if it is gone, or if nobody may do that.
+pub fn open(process: u32, rights: PROCESS_ACCESS_RIGHTS) -> Option<OwnedHandle> {
+    // SAFETY: nobody else has the handle that Windows gives us, if there is one.
+    unsafe {
+        let handle = OpenProcess(rights, 0, process);
+        (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle))
+    }
 }
 
 /// The file of a program. Empty if Windows does not say.
 pub fn path_of_program(process: u32) -> String {
     let mut buffer = [0; 1024];
     let mut length = buffer.len() as u32;
-    // SAFETY: the process is closed again, and Windows gets the length of the buffer.
+    let Some(process) = open(process, PROCESS_QUERY_LIMITED_INFORMATION) else {
+        return String::new();
+    };
+    // SAFETY: the process is open, and Windows gets the length of the buffer.
     unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
-        if handle.is_null() {
-            return String::new();
-        }
-        let to = buffer.as_mut_ptr();
-        QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, to, &raw mut length);
-        CloseHandle(handle);
+        let (process, to) = (process.as_raw_handle(), buffer.as_mut_ptr());
+        QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, to, &raw mut length);
     }
     narrow(&buffer)
 }
@@ -512,7 +553,7 @@ impl Os for Win32 {
     }
 
     fn set_border(&mut self, window: Handle, color: Option<Color>) {
-        home::set_border(window, color.map(color_ref));
+        home::set_border(window.hwnd(), color.map(color_ref));
     }
 
     fn show_bars(&mut self, bars: Bars) {

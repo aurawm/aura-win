@@ -3,10 +3,10 @@
 use std::cell::RefCell;
 use std::mem::{size_of, zeroed};
 
-use windows_sys::Win32::Foundation::{LPARAM, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
-    MONITORINFOEXW,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME;
 use windows_sys::core::BOOL;
@@ -56,12 +56,26 @@ pub fn areas() -> Vec<Rect> {
         .collect()
 }
 
+/// Where a monitor is, and which part of it windows can use.
+fn both_areas(info: &MONITORINFO) -> (Rect, Rect) {
+    (to_rect(info.rcMonitor), to_rect(info.rcWork))
+}
+
+/// The same for the one that most of a window is on, or the closest one.
+pub fn around(window: HWND) -> Option<(Rect, Rect)> {
+    // SAFETY: Windows checks the handle, and the size tells it which structure this is.
+    unsafe {
+        let mut info: MONITORINFO = zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        (GetMonitorInfoW(monitor, &raw mut info) != 0).then(|| both_areas(&info))
+    }
+}
+
 /// Those where windows cannot use everything.
 pub fn partly_reserved() -> Vec<Rect> {
-    let all = all_infos().into_iter().map(|(_, info)| {
-        let info = info.monitorInfo;
-        (to_rect(info.rcMonitor), to_rect(info.rcWork))
-    });
+    let all = all_infos().into_iter();
+    let all = all.map(|(_, info)| both_areas(&info.monitorInfo));
     all.filter(|(area, usable)| area != usable)
         .map(|(area, _)| area)
         .collect()

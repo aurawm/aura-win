@@ -6,41 +6,36 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::mem::zeroed;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use anyhow::Result;
 use tracing::error;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUNDSMALL,
     DwmEnableBlurBehindWindow,
 };
-use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, CreateRectRgn, DeleteObject, EndPaint, HDC, InvalidateRect, SRCCOPY,
-};
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HDC, InvalidateRect};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, GW_HWNDNEXT, GWLP_USERDATA, GetMessageW, GetWindow,
-    GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, IsWindowVisible, KillTimer, MA_NOACTIVATE, MSG,
-    PostThreadMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    WHEEL_DELTA, WM_APP, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
-    WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SIZE, WM_TIMER,
+    GWLP_USERDATA, GetWindowLongPtrW, HWND_BOTTOM, KillTimer, MA_NOACTIVATE, SetTimer,
+    SetWindowLongPtrW, WHEEL_DELTA, WM_APP, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN,
+    WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_TIMER,
 };
 
 use super::background;
-use super::desktop::{class_of, shown_windows};
+use super::desktop::{behind, class_of, is_shown, outer_of, shown_windows};
 use super::feed::Click;
 use super::glider::Escort;
 use super::icons::{Icons, Wanted};
 use super::lettering::size_of_icons;
+use super::queue::Queue;
 use super::run::Message;
 use super::sheet::paint_glass;
 use super::status::{self, Drawing, Thing};
-use super::{panel, tabs, to_pixels, to_rect};
+use super::{panel, queue, tabs};
 use crate::config::{Bar, Color, Item};
 use crate::geom::{Rect, Vec2};
 use crate::manager::{Bars, Handle, ScreenBar, TabBar};
@@ -52,12 +47,10 @@ const STATUS: &str = "aura-win bar";
 const SHOW: u32 = WM_APP + 1;
 /// There are new icons.
 const ICONS: u32 = WM_APP + 2;
-/// How many windows to go through at most. Their order may change meanwhile.
-const MOST_WINDOWS: usize = 5000;
 
 /// Tells the thread with the bars which ones there are to be.
 pub struct BarWindows {
-    thread: u32,
+    thread: Queue,
     bars: Sender<Bars>,
     are_any: bool,
 }
@@ -83,25 +76,15 @@ impl BarWindows {
             return;
         }
         let is_there = self.bars.send(bars).is_ok();
-        if !is_there || !self.post(SHOW) {
+        if !is_there || !self.thread.post(SHOW, 0) {
             error!("nobody shows the bars any more");
         }
     }
-
-    fn post(&self, message: u32) -> bool {
-        post(self.thread, message)
-    }
-}
-
-/// Says whether it will get there. The thread has a queue since it is ready.
-fn post(thread: u32, message: u32) -> bool {
-    // SAFETY: this only takes numbers.
-    unsafe { PostThreadMessageW(thread, message, 0, 0) != 0 }
 }
 
 impl Drop for BarWindows {
     fn drop(&mut self) {
-        self.post(WM_QUIT);
+        self.thread.end();
     }
 }
 
@@ -241,24 +224,18 @@ thread_local! {
 fn work(new_bars: &Receiver<Bars>, clicks: Sender<Message>, escort: &Escort) {
     CLICKS.set(Some(clicks));
     let mut show = Show::default();
-    // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
-    unsafe {
-        let mut message: MSG = zeroed();
-        while GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
-            match message.message {
-                SHOW => {
-                    // Only the last ones still matter.
-                    if let Some(bars) = new_bars.try_iter().last() {
-                        show.begin(bars, escort);
-                    }
-                }
-                ICONS => show.take_icons(),
-                // Those of windows come with one.
-                WM_TIMER if message.hwnd.is_null() => show.tick(escort),
-                _ => {
-                    DispatchMessageW(&raw const message);
+    while let Some(message) = queue::next() {
+        match message.message {
+            SHOW => {
+                // Only the last ones still matter.
+                if let Some(bars) = new_bars.try_iter().last() {
+                    show.begin(bars, escort);
                 }
             }
+            ICONS => show.take_icons(),
+            // Those of windows come with one.
+            WM_TIMER if message.hwnd.is_null() => show.tick(escort),
+            _ => queue::deliver(&message),
         }
     }
 }
@@ -315,10 +292,9 @@ impl Show {
             windows: windows.collect(),
             size: size_of_icons(&bars.look, first.place.h) as usize,
         };
-        // SAFETY: this only gives a number.
-        let thread = unsafe { GetCurrentThreadId() };
+        let own = Queue::own();
         let ring = move || {
-            post(thread, ICONS);
+            own.post(ICONS, 0);
         };
         if self.icons.is_none() {
             self.icons = Icons::new(ring);
@@ -422,11 +398,8 @@ impl Strip {
         let place = picture.front().map_or(place, |front| {
             escort.attach(self.window.into(), front, place)
         });
-        let [x, y, w, h] = to_pixels(place);
         let after = picture.front().map_or(HWND_BOTTOM, Handle::hwnd);
-        let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-        // SAFETY: the bar belongs to this thread, and Windows checks the other handle.
-        let is_there = unsafe { SetWindowPos(self.window, after, x, y, w, h, flags) != 0 };
+        let is_there = panel::show(self.window, after, place);
         if after == HWND_BOTTOM {
             background::keep_in_place();
         }
@@ -437,8 +410,7 @@ impl Strip {
 impl Drop for Strip {
     fn drop(&mut self) {
         SHOWN.with_borrow_mut(|shown| shown.remove(&self.window));
-        // SAFETY: the window belongs to this thread, and nobody uses it any more.
-        unsafe { DestroyWindow(self.window) };
+        panel::destroy(self.window);
     }
 }
 
@@ -461,26 +433,14 @@ fn shine_through(window: HWND, is_wanted: bool) {
 }
 
 fn place_of(window: HWND) -> Rect {
-    // SAFETY: Windows checks the handle, and writes to a rectangle that is ours.
-    unsafe {
-        let mut place: RECT = zeroed();
-        GetWindowRect(window, &raw mut place);
-        to_rect(place)
-    }
+    outer_of(window).unwrap_or_default()
 }
 
 /// Whether a bar comes after its window, and nothing in between covers it.
 fn is_right_behind(bar: HWND, window: HWND) -> bool {
     let place = place_of(bar);
-    // SAFETY: Windows checks the handles, and does not ask the programs.
-    let next = |window: &HWND| unsafe { GetWindow(*window, GW_HWNDNEXT) };
-    let mut behind = std::iter::successors(Some(next(&window)), |window| Some(next(window)))
-        .take(MOST_WINDOWS)
-        .take_while(|window| !window.is_null());
-    // SAFETY: as above.
-    let covers =
-        |window: HWND| unsafe { IsWindowVisible(window) != 0 && place_of(window).overlaps(place) };
-    behind.find(|other| *other == bar || covers(*other)) == Some(bar)
+    let covers = |window: HWND| is_shown(window) && place_of(window).overlaps(place);
+    behind(window).find(|other| *other == bar || covers(*other)) == Some(bar)
 }
 
 /// How many whole notches the wheel has turned by now, and what is left of the next one. Some
@@ -516,12 +476,7 @@ fn paint(dc: HDC, picture: &Picture) {
     if picture.is_glass() {
         return paint_glass(dc, size, |dc, behind| picture.draw(dc, behind));
     }
-    let [.., w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));
-    panel::in_memory(dc, size, |memory| {
-        picture.draw(memory, Color::default());
-        // SAFETY: both are there, and Windows checks the numbers.
-        unsafe { BitBlt(dc, 0, 0, w, h, memory, 0, 0, SRCCOPY) };
-    });
+    panel::at_once(dc, size, |dc| picture.draw(dc, Color::default()));
 }
 
 unsafe extern "system" fn procedure(
@@ -531,18 +486,16 @@ unsafe extern "system" fn procedure(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
-        // SAFETY: Windows fills in the structure, and hears when this is done.
-        WM_PAINT => unsafe {
-            let mut change = zeroed();
-            let dc = BeginPaint(window, &raw mut change);
+        WM_PAINT => {
             let size = place_of(window).size();
-            SHOWN.with_borrow(|shown| {
-                let picture = shown.get(&window).map(|picture| picture.as_large_as(size));
-                picture.iter().for_each(|picture| paint(dc, picture));
+            panel::repaint(window, |dc| {
+                SHOWN.with_borrow(|shown| {
+                    let picture = shown.get(&window).map(|picture| picture.as_large_as(size));
+                    picture.iter().for_each(|picture| paint(dc, picture));
+                });
             });
-            EndPaint(window, &raw const change);
             0
-        },
+        }
         // The picture covers all of it, and is another one at another size.
         WM_ERASEBKGND => 1,
         // SAFETY: this only takes the window.

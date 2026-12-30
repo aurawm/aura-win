@@ -8,32 +8,27 @@
 //! does not matter if Windows has quietly removed the last one.
 
 use std::cell::RefCell;
-use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Sender, channel};
-use std::thread;
+use std::sync::mpsc::Sender;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use tracing::error;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::StationsAndDesktops::{
     CloseDesktop, DESKTOP_READOBJECTS, OpenInputDesktop,
 };
-use windows_sys::Win32::System::Threading::{
-    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetMessageW, HC_ACTION, KillTimer, MSG,
-    MSLLHOOKSTRUCT, PostThreadMessageW, SetTimer, WH_MOUSE_LL, WM_APP, WM_INPUT, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP, WindowFromPoint,
+    CallNextHookEx, GA_ROOT, GetAncestor, HC_ACTION, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_APP, WM_INPUT,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP, WindowFromPoint,
 };
 
 use super::home;
-use super::hook::Hook;
+use super::hook::{self, Hook};
 use super::keyboard::{held_modifiers, press_nobodys_key};
+use super::queue::{self, Queue};
 use super::raw::{self, KEYBOARD};
 use super::run::Message;
 use crate::geom::vec2;
@@ -51,39 +46,30 @@ const RENEW_EVERY: u32 = 1_000;
 
 /// Tells the thread with the buttons what has to be held.
 pub struct Buttons {
-    thread: u32,
+    thread: Queue,
     has_moved: Arc<AtomicBool>,
 }
 
 impl Buttons {
     pub fn new(sender: Sender<Message>) -> Result<Self> {
         let has_moved = Arc::<AtomicBool>::default();
-        let (ready, is_ready) = channel();
-        let work = {
-            let has_moved = has_moved.clone();
-            move || {
-                let window = raw::invisible_window();
-                // SAFETY: this only asks for a number.
-                let _ = ready.send((!window.is_null()).then(|| unsafe { GetCurrentThreadId() }));
-                if !window.is_null() {
-                    LINE.set(Some(Line { sender, has_moved }));
-                    Desk::new(window).work();
-                }
-            }
+        let line = Line {
+            sender,
+            has_moved: has_moved.clone(),
         };
-        let thread = thread::Builder::new().name("buttons".into());
-        (thread.spawn(work)).context("cannot listen to the buttons of the mouse")?;
-        match is_ready.recv().context("cannot listen to the buttons")? {
-            Some(thread) => Ok(Self { thread, has_moved }),
-            None => bail!("there is no window to listen to the buttons with"),
-        }
+        let work = move |window| {
+            LINE.set(Some(line));
+            Desk::new(window).work();
+        };
+        let thread = Queue::start("buttons", raw::invisible_window, work);
+        let thread = thread.context("cannot listen to the buttons of the mouse")?;
+        Ok(Self { thread, has_moved })
     }
 
     /// Without a modifier, programs hear of all clicks.
     pub fn listen(&self, modifier: Option<Modifiers>) {
         let number = modifier.map_or(0, to_number);
-        // SAFETY: this only takes numbers. The thread has a queue, because it has a window.
-        if unsafe { PostThreadMessageW(self.thread, LISTEN, number, 0) } == 0 {
+        if !self.thread.post(LISTEN, number) {
             error!("nobody listens to the buttons of the mouse any more");
         }
     }
@@ -307,8 +293,7 @@ fn on_event(event: Event, at: POINT) -> bool {
     let is_grasped = matches!(news, Some(News::Grasped(..)));
     for (message, is_meant) in [(GRASPED, is_grasped), (FREE, is_free)] {
         if is_meant {
-            // SAFETY: this only takes numbers, and does not wait.
-            unsafe { PostThreadMessageW(GetCurrentThreadId(), message, 0, 0) };
+            Queue::own().post(message, 0);
         }
     }
     is_kept
@@ -317,38 +302,28 @@ fn on_event(event: Event, at: POINT) -> bool {
 struct Desk {
     window: HWND,
     hook: Hook,
-    /// Says when to put the hook in place again. 0 if there is none.
-    timer: usize,
 }
 
 impl Desk {
     fn new(window: HWND) -> Self {
         Self {
             window,
-            hook: Hook::new(WH_MOUSE_LL, Some(on_mouse)),
-            timer: 0,
+            hook: Hook::new(WH_MOUSE_LL, Some(on_mouse), RENEW_EVERY),
         }
     }
 
     fn work(&mut self) {
-        // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
-        unsafe {
-            // Everything that the mouse does waits for this thread while there is a hook.
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-            let mut message: MSG = zeroed();
-            while GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
-                match message.message {
-                    LISTEN => self.listen(from_number(message.wParam)),
-                    WM_INPUT => {
-                        self.on_key(message.lParam);
-                        DispatchMessageW(&raw const message);
-                    }
-                    GRASPED => hide_modifier(),
-                    FREE | WM_TIMER => self.look(),
-                    _ => {
-                        DispatchMessageW(&raw const message);
-                    }
+        hook::hurry();
+        while let Some(message) = queue::next() {
+            match message.message {
+                LISTEN => self.listen(from_number(message.wParam)),
+                WM_INPUT => {
+                    self.on_key(message.lParam);
+                    queue::deliver(&message);
                 }
+                GRASPED => hide_modifier(),
+                FREE | WM_TIMER => self.look(),
+                _ => queue::deliver(&message),
             }
         }
     }
@@ -370,10 +345,10 @@ impl Desk {
         // Windows sends this before it says itself that the key is held or not.
         match is_up {
             true if CATCH.with_borrow(Catch::is_busy) => {}
-            true => self.remove_hook(),
+            true => self.hook.remove(),
             // It repeats.
             false if self.hook.is_there() => {}
-            false => self.put_hook_in_place(),
+            false => self.hook.put_in_place(),
         }
     }
 
@@ -390,25 +365,8 @@ impl Desk {
         }
         let is_held = MODIFIER.with_borrow(|modifier| *modifier == Some(held_modifiers()));
         match is_held || CATCH.with_borrow(Catch::is_busy) {
-            true => self.put_hook_in_place(),
-            false => self.remove_hook(),
-        }
-    }
-
-    fn put_hook_in_place(&mut self) {
-        self.hook.put_in_place();
-        if self.timer == 0 {
-            // SAFETY: this only takes numbers. The timer sends messages to this thread.
-            self.timer = unsafe { SetTimer(null_mut(), 0, RENEW_EVERY, None) };
-        }
-    }
-
-    fn remove_hook(&mut self) {
-        self.hook.remove();
-        if self.timer != 0 {
-            // SAFETY: this is a timer that this thread has started.
-            unsafe { KillTimer(null_mut(), self.timer) };
-            self.timer = 0;
+            true => self.hook.put_in_place(),
+            false => self.hook.remove(),
         }
     }
 }
@@ -433,8 +391,10 @@ fn hide_modifier() {
 
 #[cfg(test)]
 mod tests {
-    use std::mem::size_of;
+    use std::mem::{size_of, zeroed};
     use std::ptr::null;
+    use std::sync::mpsc::channel;
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use windows_sys::Win32::System::SystemServices::SS_NOTIFY;
@@ -444,9 +404,9 @@ mod tests {
         SendInput, VK_MENU,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GetCursorPos, GetSystemMetrics, PM_REMOVE, PeekMessageW,
-        SM_CXSCREEN, SM_CYSCREEN, SetCursorPos, WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        CreateWindowExW, DestroyWindow, GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
+        SetCursorPos, WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        WS_VISIBLE,
     };
 
     use super::Button::{Left, Other, Right};
@@ -618,14 +578,10 @@ mod tests {
             let start = Instant::now();
             let mut count = 0;
             while start.elapsed() < Duration::from_millis(milliseconds) {
-                // SAFETY: the message is ours, and the window belongs to this thread.
-                unsafe {
-                    let mut message: MSG = zeroed();
-                    while PeekMessageW(&raw mut message, self.0, 0, 0, PM_REMOVE) != 0 {
-                        let is_click = [WM_LBUTTONDOWN, WM_RBUTTONDOWN].contains(&message.message);
-                        count += usize::from(is_click);
-                        DispatchMessageW(&raw const message);
-                    }
+                while let Some(message) = queue::at_hand() {
+                    let is_click = [WM_LBUTTONDOWN, WM_RBUTTONDOWN].contains(&message.message);
+                    count += usize::from(is_click && message.hwnd == self.0);
+                    queue::deliver(&message);
                 }
                 thread::sleep(Duration::from_millis(2));
             }

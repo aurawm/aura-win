@@ -55,6 +55,11 @@ it only works for a moment at a time, and so everything that takes long has to s
 Programs that it runs start with normal priority. If a look takes long all the same, the log says
 how much of that was work.
 
+**Its threads.** Everything with a window, a hook or keys of its own needs a thread that waits for
+messages. `win32::queue` has what they share: such a thread only counts as started once it can hear
+of messages and has what it needs, or says why it does not get that, and ending it is a message as
+well. `win32::panel` has what the windows on them share.
+
 **A request.** All changes to windows are asynchronous, so nothing waits for a program that
 hangs. The next looks check whether a change has come true and ask again, less and less often.
 A window that keeps moving itself is left in peace for some seconds. Only giving the focus and
@@ -311,7 +316,6 @@ trusts the width of its edges, and `win32::home` has Windows forget the place wh
 A bar with tabs comes right behind the window that it belongs to, so whatever covers that covers the
 bar as well. Windows puts a window on top when somebody clicks it, but not its bar, so that thread
 also compares the order each time. Pointing at such a bar counts as pointing at its window.
-`win32::panel` is what the bars and the page about the keys have in common.
 
 `config::bar` says what is in the bar of a screen and what it looks like, and the manager only hands
 that on. `win32::status` finds a place for everything, and does so again for a click, so both always

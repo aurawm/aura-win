@@ -5,7 +5,6 @@
 //! and again which keys are down.
 
 use std::cell::RefCell;
-use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -15,21 +14,21 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
-use windows_sys::Win32::Graphics::Gdi::{BeginPaint, DT_LEFT, EndPaint, HDC};
+use windows_sys::Win32::Graphics::Gdi::{DT_LEFT, HDC};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, GetForegroundWindow, GetMessageW, HWND_TOPMOST, MA_NOACTIVATE,
-    MSG, PostMessageW, PostThreadMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowPos,
-    WM_APP, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_HOTKEY, WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_PAINT,
+    GetForegroundWindow, HWND_TOPMOST, MA_NOACTIVATE, PostMessageW, SetTimer, WM_APP,
+    WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_HOTKEY, WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_PAINT,
     WM_TIMER, WS_EX_TOPMOST,
 };
 
+use super::color_ref;
 use super::keyboard::{NOBODYS_KEY, held_modifiers, keys_down};
 use super::panel::{self, BACKGROUND, Font, TEXT};
-use super::{color_ref, to_pixels};
+use super::queue::{self, Queue};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2};
 use crate::guide::{Entry, Page, arrange};
@@ -62,7 +61,7 @@ pub struct Contents {
 
 /// Tells the thread with the page to open or close it.
 pub struct Guide {
-    thread: u32,
+    thread: Queue,
     contents: Sender<Contents>,
 }
 
@@ -78,8 +77,7 @@ impl Guide {
     /// Opens the page, or closes it if it is open.
     pub fn toggle(&self, contents: Contents) {
         let is_there = self.contents.send(contents).is_ok();
-        // SAFETY: this only takes numbers. The thread has a queue since it is ready.
-        if !is_there || unsafe { PostThreadMessageW(self.thread, TOGGLE, 0, 0) } == 0 {
+        if !is_there || !self.thread.post(TOGGLE, 0) {
             error!("nobody shows the keys any more");
         }
     }
@@ -108,24 +106,18 @@ struct Board {
 
 impl Board {
     fn work(&mut self, new_contents: &Receiver<Contents>) {
-        // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
-        unsafe {
-            let mut message: MSG = zeroed();
-            while GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
-                match message.message {
-                    TOGGLE => {
-                        let contents = new_contents.try_iter().last();
-                        match contents.filter(|_| self.window.is_none()) {
-                            Some(contents) => self.open(contents),
-                            None => self.close(),
-                        }
-                    }
-                    CLOSE | WM_HOTKEY => self.close(),
-                    WM_TIMER => self.look_at_keys(),
-                    _ => {
-                        DispatchMessageW(&raw const message);
+        while let Some(message) = queue::next() {
+            match message.message {
+                TOGGLE => {
+                    let contents = new_contents.try_iter().last();
+                    match contents.filter(|_| self.window.is_none()) {
+                        Some(contents) => self.open(contents),
+                        None => self.close(),
                     }
                 }
+                CLOSE | WM_HOTKEY => self.close(),
+                WM_TIMER => self.look_at_keys(),
+                _ => queue::deliver(&message),
             }
         }
     }
@@ -147,11 +139,9 @@ impl Board {
         SHOWN.set(Some(Sheet { page, font, accent }));
         panel::set(window, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND as u32);
         panel::set(window, DWMWA_BORDER_COLOR, color_ref(accent));
-        let [x, y, w, h] = to_pixels(place);
+        panel::show(window, HWND_TOPMOST, place);
         // SAFETY: this is a window of this thread. The timer goes away with it.
         unsafe {
-            let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-            SetWindowPos(window, HWND_TOPMOST, x, y, w, h, flags);
             SetTimer(window, 1, LOOK_EVERY, None);
             // Whoever has the focus would hear this one, and might close something as well.
             // Nobody has it on the desktops of tests, where this would take the key from everybody.
@@ -167,11 +157,9 @@ impl Board {
         let Some(window) = self.window.take() else {
             return;
         };
-        // SAFETY: both belong to this thread. It does no harm if the key was never registered.
-        unsafe {
-            UnregisterHotKey(null_mut(), ESCAPE);
-            DestroyWindow(window);
-        }
+        // SAFETY: this only takes numbers. It does no harm if the key was never registered.
+        unsafe { UnregisterHotKey(null_mut(), ESCAPE) };
+        panel::destroy(window);
         SHOWN.set(None);
         info!("the page about the keys is closed");
     }
@@ -221,14 +209,11 @@ unsafe extern "system" fn procedure(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
-        // SAFETY: Windows fills in the structure, and hears when this is done.
-        WM_PAINT => unsafe {
-            let mut paint = zeroed();
-            let dc = BeginPaint(window, &raw mut paint);
-            SHOWN.with_borrow(|sheet| sheet.iter().for_each(|sheet| draw(dc, sheet)));
-            EndPaint(window, &raw const paint);
+        WM_PAINT => {
+            let draw = |dc| SHOWN.with_borrow(|it| it.iter().for_each(|sheet| draw(dc, sheet)));
+            panel::repaint(window, draw);
             0
-        },
+        }
         // The page covers all of it.
         WM_ERASEBKGND => 1,
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,

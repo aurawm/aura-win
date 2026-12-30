@@ -7,38 +7,33 @@
 //! starts it. So Windows does not keep it behind all others either, and that is up to aura-win.
 
 use std::cell::RefCell;
-use std::mem::zeroed;
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::Instant;
 
 use tracing::{debug, error, info, warn};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_CLOAKED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
-};
-use windows_sys::Win32::Graphics::Gdi::{BitBlt, InvalidateRect, SRCCOPY, ValidateRect};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND};
+use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, ValidateRect};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, FindWindowW, GW_HWNDNEXT, GWL_EXSTYLE, GetForegroundWindow,
-    GetMessageW, GetShellWindow, GetWindow, HWND_BOTTOM, IsWindowVisible, MSG, PostThreadMessageW,
-    SC_CLOSE, SPI_SETDESKWALLPAPER, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SetForegroundWindow, SetWindowLongW, SetWindowPos, WINDOWPOS, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_PAINT, WM_QUIT, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOLORCHANGE, WM_SYSCOMMAND,
-    WM_WINDOWPOSCHANGING, WS_EX_TOOLWINDOW,
+    FindWindowW, GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, HWND_BOTTOM, SC_CLOSE,
+    SPI_SETDESKWALLPAPER, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow,
+    SetWindowLongW, SetWindowPos, WINDOWPOS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND,
+    WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOLORCHANGE, WM_SYSCOMMAND, WM_WINDOWPOSCHANGING,
+    WS_EX_TOOLWINDOW,
 };
 
-use super::curtain::{all_screens, outer_of};
-use super::desktop::attribute;
+use super::curtain::all_screens;
+use super::desktop::{behind, is_cloaked, is_shown, outer_of};
+use super::queue::Queue;
 use super::wallpaper::Wallpaper;
-use super::{monitors, panel, to_pixels, wide};
+use super::{monitors, panel, queue, to_pixels, wide};
 use crate::geom::{Rect, Vec2};
 use crate::manager::Handle;
 
 /// What Windows calls this kind of window.
 pub const BACKGROUND: &str = "aura-win background";
-/// How many windows to go through at most. Their order may change meanwhile.
-const MOST_WINDOWS: usize = 5000;
 /// What a window is asked to do. Windows uses the last four bits itself.
 const COMMAND: WPARAM = 0xFFF0;
 
@@ -47,7 +42,7 @@ const COMMAND: WPARAM = 0xFFF0;
 pub struct Background {
     is_needed: bool,
     /// Has the window, if there is one.
-    thread: Option<u32>,
+    thread: Option<Queue>,
 }
 
 impl Background {
@@ -77,10 +72,7 @@ impl Background {
     }
 
     fn close(&mut self) {
-        if let Some(thread) = self.thread.take() {
-            // SAFETY: this only takes numbers. The thread has a queue since it is ready.
-            unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
-        }
+        self.thread.take().into_iter().for_each(Queue::end);
     }
 }
 
@@ -107,15 +99,8 @@ pub fn keep_in_place() {
 
 /// Whether it is as large as all screens, and nothing that one could see is behind it.
 fn is_in_place(window: HWND) -> bool {
-    // SAFETY: Windows checks the handle, and does not ask the programs.
-    let next = |window: &HWND| unsafe { GetWindow(*window, GW_HWNDNEXT) };
-    let mut behind = std::iter::successors(Some(next(&window)), |window| Some(next(window)))
-        .take(MOST_WINDOWS)
-        .take_while(|window| !window.is_null());
-    // SAFETY: as above.
-    let is_shown = |window: HWND| unsafe { IsWindowVisible(window) != 0 };
-    let is_seen = |window: HWND| is_shown(window) && attribute(window, DWMWA_CLOAKED, 0_u32) == 0;
-    outer_of(window) == Some(all_screens()) && !behind.any(is_seen)
+    let is_seen = |window: HWND| is_shown(window) && !is_cloaked(window);
+    outer_of(window) == Some(all_screens()) && !behind(window).any(is_seen)
 }
 
 /// Does not wait for its thread.
@@ -135,24 +120,21 @@ fn work() {
     }
     let corners = DWMWCP_DONOTROUND as u32;
     panel::set(window, DWMWA_WINDOW_CORNER_PREFERENCE, corners);
-    // SAFETY: the window belongs to this thread, and Windows checks whether it is there. The message
-    // is ours, and Windows fills it in before anybody uses it.
+    // Unlike the others it can have the focus, as that of Explorer can.
+    // SAFETY: the window belongs to this thread, and Windows checks whether it is there.
+    unsafe { SetWindowLongW(window, GWL_EXSTYLE, WS_EX_TOOLWINDOW as i32) };
+    PAINTER.set(painter_of(window.into()));
+    put(window);
+    queue::deliver_all();
+    // SAFETY: as above.
     unsafe {
-        // Unlike the others it can have the focus, as that of Explorer can.
-        SetWindowLongW(window, GWL_EXSTYLE, WS_EX_TOOLWINDOW as i32);
-        PAINTER.set(painter_of(window.into()));
-        put(window);
-        let mut message: MSG = zeroed();
-        while GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
-            DispatchMessageW(&raw const message);
-        }
         // Otherwise Windows would give it to any window, also to one that is out of sight.
         let shell = GetShellWindow();
         if GetForegroundWindow() == window && !shell.is_null() {
             SetForegroundWindow(shell);
         }
-        DestroyWindow(window);
     }
+    panel::destroy(window);
 }
 
 thread_local! {
@@ -184,14 +166,8 @@ fn paint(window: HWND) {
     let place = outer_of(window).unwrap_or_default();
     let on_window = |area: Rect| area.moved_to(area.min() - place.min());
     let screens: Vec<_> = monitors::areas().into_iter().map(on_window).collect();
-    let [.., w, h] = to_pixels(place);
-    let is_there = panel::with_dc_of(window, |dc| {
-        panel::in_memory(dc, place.size(), |memory| {
-            Wallpaper::chosen().draw(memory, &screens);
-            // SAFETY: both are there unless the window is gone, and Windows checks that.
-            unsafe { BitBlt(dc, 0, 0, w, h, memory, 0, 0, SRCCOPY) != 0 }
-        })
-    });
+    let draw = |dc| Wallpaper::chosen().draw(dc, &screens);
+    let is_there = panel::with_dc_of(window, |dc| panel::at_once(dc, place.size(), draw));
     match is_there {
         true => debug!("it took {:?} to draw the background", start.elapsed()),
         false => warn!("Windows does not draw the background"),

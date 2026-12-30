@@ -5,19 +5,19 @@
 //! for that. It starts another one, unless the first has run in somebody's console, or brings the
 //! windows back.
 
-use std::mem::zeroed;
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use tracing::{error, warn};
-use windows_sys::Win32::Foundation::{CloseHandle, STATUS_CONTROL_C_EXIT};
+use windows_sys::Win32::Foundation::STATUS_CONTROL_C_EXIT;
 use windows_sys::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS, GetCurrentProcess, GetExitCodeProcess, INFINITE,
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, TerminateProcess,
-    WaitForSingleObject,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, TerminateProcess, WaitForSingleObject,
 };
 
+use super::desktop::open;
 use super::run::{Options, log_path};
 use super::tray::Leftover;
 use super::{home, pipe, process, show_message};
@@ -125,17 +125,12 @@ fn start_again(options: &Options) -> bool {
 /// Waits until a process ends, and says what with. Nothing if it is gone already.
 fn wait_for(process: u32) -> Option<u32> {
     let rights = PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
-    // SAFETY: the process is closed again. If it is gone already there is no handle.
+    let process = open(process, rights)?;
+    let mut code = 0;
+    // SAFETY: the process is open, and Windows writes to a number that is ours.
     unsafe {
-        let handle = OpenProcess(rights, 0, process);
-        if handle.is_null() {
-            return None;
-        }
-        WaitForSingleObject(handle, INFINITE);
-        let mut code = zeroed();
-        let is_known = GetExitCodeProcess(handle, &raw mut code) != 0;
-        CloseHandle(handle);
-        is_known.then_some(code)
+        WaitForSingleObject(process.as_raw_handle(), INFINITE);
+        (GetExitCodeProcess(process.as_raw_handle(), &raw mut code) != 0).then_some(code)
     }
 }
 

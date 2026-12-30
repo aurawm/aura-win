@@ -5,28 +5,25 @@
 //! still sees how it gets there. Whoever clicks meets the real windows.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::mem::zeroed;
 use std::ptr::null_mut;
 
 use anyhow::{Error, Result, ensure};
 use tracing::debug;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GWL_EXSTYLE, GetLayeredWindowAttributes, GetSystemMetrics, GetWindowLongW,
-    GetWindowRect, IsIconic, LWA_ALPHA, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SW_HIDE, SetLayeredWindowAttributes, ShowWindow, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_PAINT, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT,
+    GWL_EXSTYLE, GetLayeredWindowAttributes, GetSystemMetrics, GetWindowLongW, LWA_ALPHA,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE,
+    ShowWindow, WM_DPICHANGED, WM_ERASEBKGND, WM_PAINT, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 use super::bars::status_bars;
 use super::canvas::{OPAQUE, Piece, put_behind, put_in_front};
 use super::compositor::{Compositor, Picture, Root, Visual};
-use super::desktop::{attribute, is_desktop, shown_windows};
+use super::desktop::{frame_of, is_cloaked, is_desktop, is_minimised, outer_of, shown_windows};
 use super::fade::Fade;
+use super::panel;
 use super::swatch::{self, BACKDROP, Swatch, bare_color, main_screen};
-use super::{panel, to_rect};
 use crate::curve::Curve;
 use crate::geom::{Rect, Vec2};
 use crate::glide::Glide;
@@ -128,17 +125,11 @@ pub fn backdrop(region: Rect) -> Vec<Piece> {
 /// A window where it is, and how far its corners are from those with the edges that nobody sees.
 /// Nothing if there is nothing to be seen of it.
 fn piece(window: HWND) -> Option<(Piece, [Vec2; 2])> {
-    // SAFETY: Windows checks the handle.
-    let (kind, is_minimised) = unsafe {
-        (
-            GetWindowLongW(window, GWL_EXSTYLE) as u32,
-            IsIconic(window) != 0,
-        )
-    };
-    let is_hidden = is_minimised || attribute(window, DWMWA_CLOAKED, 0_u32) != 0;
-    if is_hidden {
+    if is_minimised(window) || is_cloaked(window) {
         return None;
     }
+    // SAFETY: Windows checks the handle.
+    let kind = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
     let opacity = opacity_of(window, kind).filter(|opacity| *opacity > 0)?;
     let (outer, place) = (outer_of(window)?, frame_of(window)?);
     let window = window.into();
@@ -170,21 +161,6 @@ fn opacity_of(window: HWND, kind: u32) -> Option<u8> {
         // have such windows to get messages, and clicks go through them.
         false => (kind & WS_EX_TRANSPARENT == 0).then_some(OPAQUE),
     }
-}
-
-/// With the edges that nobody sees.
-pub fn outer_of(window: HWND) -> Option<Rect> {
-    // SAFETY: Windows checks the handle and only writes to a rectangle that is ours.
-    unsafe {
-        let mut outer: RECT = zeroed();
-        (GetWindowRect(window, &raw mut outer) != 0).then(|| to_rect(outer))
-    }
-}
-
-pub fn frame_of(window: HWND) -> Option<Rect> {
-    let nowhere = RECT::default();
-    let frame = to_rect(attribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, nowhere));
-    (frame.area() > 0.0).then_some(frame)
 }
 
 /// What it takes to put pictures on a curtain.
@@ -419,8 +395,7 @@ impl Curtain {
         let kind = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP;
         let window = panel::new_window(CURTAIN, kind, Vec2::ZERO);
         ensure!(!window.is_null(), "Windows does not open a window for it");
-        // SAFETY: the window is ours.
-        unsafe { SetLayeredWindowAttributes(window, 0, OPAQUE, LWA_ALPHA) };
+        panel::set_opacity(window, OPAQUE);
         let make = || {
             let (root, screens) = (compositor.root(window)?, compositor.visual()?);
             let waiting = compositor.visual()?;
@@ -429,7 +404,7 @@ impl Curtain {
             root.visual.add(&screens)?;
             Ok((root, screens, waiting))
         };
-        let (root, screens, waiting) = make().inspect_err(|_: &Error| destroy(window))?;
+        let (root, screens, waiting) = make().inspect_err(|_: &Error| panel::destroy(window))?;
         Ok(Self {
             layers: BTreeMap::new(),
             screens,
@@ -639,13 +614,8 @@ impl Drop for Curtain {
     fn drop(&mut self) {
         self.layers.clear();
         self.workshop.old.clear();
-        destroy(self.workshop.curtain);
+        panel::destroy(self.workshop.curtain);
     }
-}
-
-fn destroy(window: HWND) {
-    // SAFETY: the window belongs to this thread, and nobody uses it any more.
-    unsafe { DestroyWindow(window) };
 }
 
 /// The smallest rectangle with all screens in it.

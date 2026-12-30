@@ -1,23 +1,18 @@
 //! Plain colours for the compositor. It only shows pictures of windows, so each colour is a window
 //! of its own.
 
-use std::mem::zeroed;
-
 use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAK, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
 };
-use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CLR_INVALID, EndPaint, GetPixel, UpdateWindow,
-};
+use windows_sys::Win32::Graphics::Gdi::{CLR_INVALID, GetPixel, UpdateWindow};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GWLP_USERDATA, GetDesktopWindow, GetSystemMetrics, GetWindowLongPtrW,
-    HWND_BOTTOM, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW,
-    SetWindowPos, WindowFromPoint,
+    GWLP_USERDATA, GetDesktopWindow, GetSystemMetrics, GetWindowLongPtrW, HWND_BOTTOM, SM_CXSCREEN,
+    SM_CYSCREEN, SetWindowLongPtrW, WindowFromPoint,
 };
 
-use super::curtain::outer_of;
-use super::{panel, to_pixels};
+use super::desktop::outer_of;
+use super::panel;
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::manager::Handle;
@@ -58,14 +53,11 @@ impl Swatch {
         );
         let Color([r, g, b]) = color;
         let color = u32::from_be_bytes([KNOWN, r, g, b]) as isize;
-        let [_, _, w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));
-        let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         // SAFETY: the window is ours, and the number as well.
-        unsafe {
-            SetWindowLongPtrW(window, GWLP_USERDATA, color);
-            SetWindowPos(window, HWND_BOTTOM, 0, 0, w, h, flags);
-            UpdateWindow(window);
-        }
+        unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, color) };
+        panel::show(window, HWND_BOTTOM, Rect::from_min_size(Vec2::ZERO, size));
+        // SAFETY: as above.
+        unsafe { UpdateWindow(window) };
         Some(swatch)
     }
 
@@ -76,8 +68,7 @@ impl Swatch {
 
 impl Drop for Swatch {
     fn drop(&mut self) {
-        // SAFETY: the window belongs to this thread, and nobody uses it any more.
-        unsafe { DestroyWindow(self.window) };
+        panel::destroy(self.window);
     }
 }
 
@@ -98,13 +89,8 @@ pub fn color_of(window: HWND) -> Option<Color> {
 /// Has a window of this thread be nothing but a colour.
 pub fn paint(window: HWND, color: Color) {
     let size = outer_of(window).unwrap_or_default().size();
-    // SAFETY: Windows fills in the structure, and hears when this is done.
-    unsafe {
-        let mut paint = zeroed();
-        let dc = BeginPaint(window, &raw mut paint);
-        panel::fill(dc, Rect::from_min_size(Vec2::ZERO, size), color);
-        EndPaint(window, &raw const paint);
-    }
+    let whole = Rect::from_min_size(Vec2::ZERO, size);
+    panel::repaint(window, |dc| panel::fill(dc, whole, color));
 }
 
 /// The colour of the screen where there is no window, if there is such a place. Windows does not say

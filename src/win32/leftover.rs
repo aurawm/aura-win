@@ -11,7 +11,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
-use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::System::StationsAndDesktops::{
     GetThreadDesktop, GetUserObjectInformationW, UOI_IO,
 };
@@ -21,7 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::BOOL;
 
-use super::{monitors, to_pixels};
+use super::{from_rect, monitors};
 
 /// If Explorer has only crashed, or is about to start, it is there by then.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -79,13 +78,7 @@ fn has_input() -> bool {
 /// Has windows use all of every screen.
 fn release() {
     for area in monitors::partly_reserved() {
-        let [x, y, w, h] = to_pixels(area);
-        let mut all = RECT {
-            left: x,
-            top: y,
-            right: x + w,
-            bottom: y + h,
-        };
+        let mut all = from_rect(area);
         // SAFETY: Windows only reads the structure, and finds the screen by what is in it.
         let is_done = unsafe {
             SystemParametersInfoW(SPI_SETWORKAREA, 0, (&raw mut all).cast(), SPIF_SENDCHANGE)

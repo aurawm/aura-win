@@ -3,20 +3,19 @@
 //! The graphics card moves and stretches them, and the programs do not notice.
 
 use tracing::warn;
-use windows_sys::Win32::Foundation::{HWND, RECT, SIZE};
+use windows_sys::Win32::Foundation::{HWND, SIZE};
 use windows_sys::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
     DWM_TNP_VISIBLE, DWMWA_CLOAK, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
     DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GWL_EXSTYLE, GetWindowLongW, HWND_BOTTOM, HWND_TOPMOST, LWA_ALPHA,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetPropW, SetWindowPos,
-    WINDOW_EX_STYLE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
+    GWL_EXSTYLE, GetWindowLongW, HWND_BOTTOM, HWND_TOPMOST, SetPropW, WINDOW_EX_STYLE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
 };
 
 use super::desktop::{class_of, shown_windows};
-use super::{panel, to_pixels, wide};
+use super::{from_rect, panel, wide};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::manager::Handle;
 
@@ -115,8 +114,8 @@ impl Picture {
         let is_there = piece.seen.area() > 0.0;
         let how = DWM_THUMBNAIL_PROPERTIES {
             dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | source,
-            rcDestination: edges(piece.seen),
-            rcSource: edges(part.unwrap_or_default()),
+            rcDestination: from_rect(piece.seen),
+            rcSource: from_rect(part.unwrap_or_default()),
             opacity: piece.opacity,
             fVisible: is_there.into(),
             ..Default::default()
@@ -132,16 +131,6 @@ impl Drop for Picture {
     fn drop(&mut self) {
         // SAFETY: nobody uses it after this.
         self.id.map(|id| unsafe { DwmUnregisterThumbnail(id) });
-    }
-}
-
-fn edges(place: Rect) -> RECT {
-    let [left, top, w, h] = to_pixels(place);
-    RECT {
-        left,
-        top,
-        right: left + w,
-        bottom: top + h,
     }
 }
 
@@ -171,10 +160,7 @@ pub fn put_in_front(window: HWND, held: Option<Handle>, place: Rect) {
 /// not allow that if that one belongs to a program with more rights, and does nothing at all then.
 /// So it comes behind the one before that, or in front of all.
 pub fn put_behind(window: HWND, others: &[HWND], place: Rect) {
-    let [x, y, w, h] = to_pixels(place);
-    let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-    // SAFETY: Windows checks both handles.
-    let put = |after: HWND| unsafe { SetWindowPos(window, after, x, y, w, h, flags) != 0 };
+    let put = |after: HWND| panel::show(window, after, place);
     let is_there = others.iter().rev().any(|other| put(*other)) || put(HWND_TOPMOST);
     if !is_there {
         warn!("Windows does not show a window of aura-win");
@@ -198,8 +184,7 @@ impl Canvas {
         if window.is_null() {
             return None;
         }
-        // SAFETY: the window is ours.
-        unsafe { SetLayeredWindowAttributes(window, 0, 0, LWA_ALPHA) };
+        panel::set_opacity(window, 0);
         put_in_front(window, None, region);
         Some(Self {
             window,
@@ -217,9 +202,7 @@ impl Canvas {
             return None;
         }
         panel::set(window, DWMWA_CLOAK, 1);
-        let ([x, y, w, h], flags) = (to_pixels(region), SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        // SAFETY: the window is ours.
-        unsafe { SetWindowPos(window, HWND_BOTTOM, x, y, w, h, flags) };
+        panel::show(window, HWND_BOTTOM, region);
         Some(Self {
             window,
             region,
@@ -253,16 +236,14 @@ impl Canvas {
     }
 
     pub fn set_opacity(&self, opacity: u8) {
-        // SAFETY: the window is ours.
-        unsafe { SetLayeredWindowAttributes(self.window, 0, opacity, LWA_ALPHA) };
+        panel::set_opacity(self.window, opacity);
     }
 }
 
 impl Drop for Canvas {
     fn drop(&mut self) {
         self.pictures.clear();
-        // SAFETY: the window belongs to this thread, and nobody uses it any more.
-        unsafe { DestroyWindow(self.window) };
+        panel::destroy(self.window);
     }
 }
 
@@ -271,11 +252,11 @@ mod tests {
     use std::ptr::{null, null_mut};
 
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, IsWindowVisible, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow, WS_EX_NOACTIVATE,
-        WS_POPUP,
+        CreateWindowExW, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow, WS_EX_NOACTIVATE, WS_POPUP,
     };
     use windows_sys::core::w;
 
+    use super::super::desktop::is_shown;
     use super::*;
 
     /// Windows refuses that if the other one belongs to a program with more rights, and then it
@@ -305,26 +286,18 @@ mod tests {
         assert!(!window.is_null());
         let place = Rect::new(-50.0, -50.0, 7.0, 9.0);
         // SAFETY: as above.
-        unsafe {
-            DestroyWindow(gone);
-            ShowWindow(other, SW_SHOWNOACTIVATE);
-        }
+        unsafe { ShowWindow(other, SW_SHOWNOACTIVATE) };
+        panel::destroy(gone);
         for behind in [vec![gone], vec![gone, other], vec![]] {
             // SAFETY: as above.
             unsafe { ShowWindow(window, SW_HIDE) };
             put_behind(window, &behind, place);
-            // SAFETY: as above.
-            let is_visible = unsafe { IsWindowVisible(window) != 0 };
-            assert!(is_visible && is_topmost(window), "{behind:?}");
+            assert!(is_shown(window) && is_topmost(window), "{behind:?}");
             let all = shown_windows();
             let at = |of: HWND| all.iter().position(|it| *it == of).unwrap();
             assert_eq!(at(window) > at(other), behind.contains(&other));
         }
-        // SAFETY: as above.
-        unsafe {
-            DestroyWindow(other);
-            DestroyWindow(window);
-        }
+        [other, window].into_iter().for_each(panel::destroy);
     }
 
     #[test]

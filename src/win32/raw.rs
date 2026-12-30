@@ -4,6 +4,7 @@
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 
+use anyhow::{Result, ensure};
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
@@ -20,10 +21,10 @@ pub const MOUSE: Device = (1, 2);
 pub const KEYBOARD: Device = (1, 6);
 
 /// Windows only sends this to a window. Nobody can see this one or find it.
-pub fn invisible_window() -> HWND {
+pub fn invisible_window() -> Result<HWND> {
     let class = wide("Static");
     // SAFETY: the name of the class ends with a zero, and Windows itself has made that class.
-    unsafe {
+    let window = unsafe {
         let (parent, nothing) = (HWND_MESSAGE, null_mut());
         let name = class.as_ptr();
         CreateWindowExW(
@@ -40,7 +41,9 @@ pub fn invisible_window() -> HWND {
             nothing,
             null(),
         )
-    }
+    };
+    ensure!(!window.is_null(), "there is no window to listen with");
+    Ok(window)
 }
 
 /// Has Windows send copies to a window of this thread, or stop that. Says whether it does.

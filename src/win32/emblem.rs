@@ -23,7 +23,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     ICON_SMALL2, ICONINFO, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, WM_GETICON,
 };
 
-use super::desktop::{class_of, path_of_program, process_of};
+use super::desktop::{class_of, owner_of, path_of_program};
 use super::sheet::info;
 
 /// How long a window may take to answer, in ms. One that hangs has the last icon that it had.
@@ -82,7 +82,7 @@ impl Emblem {
     pub fn of_program(window: HWND) -> Result<Self> {
         let name = match class_of(window) == FRAME {
             true => format!("shell:AppsFolder\\{}", app_of(window)?),
-            false => path_of_program(process_of(window)),
+            false => path_of_program(owner_of(window).1),
         };
         Self::of_item(&name)
     }

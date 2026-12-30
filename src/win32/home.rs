@@ -8,21 +8,18 @@ use std::mem::{size_of, zeroed};
 use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DwmSetWindowAttribute};
-use windows_sys::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT};
+use windows_sys::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetPropW, GetWindowPlacement, GetWindowRect, IsHungAppWindow, IsIconic, IsWindow,
-    IsZoomed, RemovePropW, SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SetPropW,
-    SetWindowPlacement, WINDOWPLACEMENT, WPF_ASYNCWINDOWPLACEMENT,
+    EnumWindows, GetPropW, GetWindowPlacement, IsHungAppWindow, IsWindow, RemovePropW,
+    SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SetPropW, SetWindowPlacement,
+    WINDOWPLACEMENT, WPF_ASYNCWINDOWPLACEMENT,
 };
 use windows_sys::core::{BOOL, PCWSTR, w};
 
-use super::desktop::{place, put_on_top};
+use super::desktop::{is_maximised, is_minimised, outer_of, place, put_on_top};
 use super::monitors::Monitors;
-use super::{stubs, title_bar, to_pixels, to_rect};
+use super::{from_rect, monitors, panel, stubs, title_bar, to_rect};
 use crate::geom::{Rect, vec2};
 use crate::manager::{Handle, Look, Monitor};
 
@@ -135,14 +132,8 @@ fn placement(hwnd: HWND) -> Option<WINDOWPLACEMENT> {
 
 /// Placements do not count what a bar at the left or at the top takes up.
 fn beside_bars(hwnd: HWND) -> Option<crate::geom::Vec2> {
-    // SAFETY: the size tells Windows which structure this is.
-    let info = unsafe {
-        let mut info: MONITORINFO = zeroed();
-        info.cbSize = size_of::<MONITORINFO>() as u32;
-        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        (GetMonitorInfoW(monitor, &raw mut info) != 0).then_some(info)?
-    };
-    Some(to_rect(info.rcWork).min() - to_rect(info.rcMonitor).min())
+    let (area, usable) = monitors::around(hwnd)?;
+    Some(usable.min() - area.min())
 }
 
 /// What Windows calls a place that it chooses itself.
@@ -160,13 +151,7 @@ fn settle(hwnd: HWND, home: Home, how: i32) {
     let (Some(mut placement), Some(bars)) = (placement(hwnd), beside_bars(hwnd)) else {
         return;
     };
-    let [x, y, w, h] = to_pixels(home.outer.translated(-bars));
-    placement.rcNormalPosition = RECT {
-        left: x,
-        top: y,
-        right: x + w,
-        bottom: y + h,
-    };
+    placement.rcNormalPosition = from_rect(home.outer.translated(-bars));
     placement.flags = WPF_ASYNCWINDOWPLACEMENT;
     placement.showCmd = how as u32;
     placement.ptMinPosition = ANYWHERE;
@@ -175,17 +160,8 @@ fn settle(hwnd: HWND, home: Home, how: i32) {
     unsafe { SetWindowPlacement(hwnd, &raw const placement) };
 }
 
-pub fn set_border(window: Handle, color: Option<u32>) {
-    let color = color.unwrap_or(USUAL_BORDER);
-    // SAFETY: the attribute is a number of four bytes, and Windows checks the handle.
-    unsafe {
-        DwmSetWindowAttribute(
-            window.hwnd(),
-            DWMWA_BORDER_COLOR as u32,
-            (&raw const color).cast(),
-            size_of::<u32>() as u32,
-        )
-    };
+pub fn set_border(hwnd: HWND, color: Option<u32>) {
+    panel::set(hwnd, DWMWA_BORDER_COLOR, color.unwrap_or(USUAL_BORDER));
 }
 
 unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
@@ -250,11 +226,9 @@ fn send_home(hwnd: HWND, home: Home) {
 }
 
 fn ask_to_go(hwnd: HWND, home: Home) {
-    // SAFETY: Windows checks the handle.
-    let (is_minimised, is_maximised, before) = unsafe {
-        let before = GetPropW(hwnd, LEVEL) as usize;
-        (IsIconic(hwnd) != 0, IsZoomed(hwnd) != 0, before)
-    };
+    let (is_minimised, is_maximised) = (is_minimised(hwnd), is_maximised(hwnd));
+    // SAFETY: Windows checks the handle, and the property is only a number.
+    let before = unsafe { GetPropW(hwnd, LEVEL) } as usize;
     // Even if it is right now: the last request to change that may still be on its way.
     if before != 0 {
         put_on_top(hwnd, before == WAS_ON_TOP);
@@ -277,12 +251,8 @@ fn show(hwnd: HWND, how: i32) {
 }
 
 fn is_home(hwnd: HWND, home: Home) -> bool {
-    // SAFETY: Windows checks the handle and writes to a rectangle that is ours.
-    let (outer, is_minimised, is_maximised) = unsafe {
-        let mut outer: RECT = zeroed();
-        GetWindowRect(hwnd, &raw mut outer);
-        (outer, IsIconic(hwnd) != 0, IsZoomed(hwnd) != 0)
-    };
+    let outer = outer_of(hwnd).unwrap_or_default();
+    let (is_minimised, is_maximised) = (is_minimised(hwnd), is_maximised(hwnd));
     if is_maximised && is_moved_maximised(hwnd) || !title_bar::is_as_before(hwnd) {
         return false;
     }
@@ -290,7 +260,7 @@ fn is_home(hwnd: HWND, home: Home) -> bool {
     match (is_minimised, home.is_maximised) {
         (true, _) => normal_place(hwnd).is_some_and(is_close),
         (false, true) => is_maximised,
-        (false, false) => !is_maximised && is_close(to_rect(outer)),
+        (false, false) => !is_maximised && is_close(outer),
     }
 }
 
@@ -318,7 +288,7 @@ fn send_all_home(patience: Duration, goes_on: impl Fn() -> bool) -> usize {
     title_bar::stop();
     for (hwnd, home) in &mut left {
         home.outer = within_reach(home.outer, &monitors);
-        set_border((*hwnd).into(), None);
+        set_border(*hwnd, None);
         send_home(*hwnd, *home);
     }
     let mut looks = 0;
@@ -344,8 +314,7 @@ fn has_arrived(hwnd: HWND, home: Home) -> bool {
     if unsafe { IsWindow(hwnd) } == 0 {
         return true;
     }
-    // SAFETY: as above.
-    let is_restored = unsafe { IsZoomed(hwnd) == 0 && IsIconic(hwnd) == 0 };
+    let is_restored = !is_maximised(hwnd) && !is_minimised(hwnd);
     if is_moved_maximised(hwnd) && is_restored {
         forget_maximised(hwnd, home);
     }

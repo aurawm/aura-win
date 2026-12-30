@@ -11,26 +11,22 @@
 use std::cell::RefCell;
 use std::mem::{size_of, zeroed};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread;
 
 use anyhow::{Context, Result};
 use tracing::{error, info, warn};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::Threading::{
-    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
-};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_KEYBOARD, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
     MOD_SHIFT, MOD_WIN, RegisterHotKey, SendInput, UnregisterHotKey, VK_CONTROL, VK_LWIN, VK_MENU,
     VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, KillTimer, LLKHF_UP,
-    MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WH_KEYBOARD_LL, WM_APP,
-    WM_HOTKEY, WM_TIMER,
+    CallNextHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY,
+    WM_TIMER,
 };
 
-use super::hook::Hook;
+use super::hook::{self, Hook};
+use super::queue::{self, Queue};
 use super::run::Message;
 use crate::config::Binding;
 use crate::keys::{Key, Modifiers};
@@ -49,37 +45,22 @@ pub(super) const NOBODYS_KEY: u16 = 0xE8;
 
 /// Tells the thread with the keys about new ones.
 pub struct Keyboard {
-    thread: u32,
+    thread: Queue,
     bindings: Sender<Vec<Binding>>,
 }
 
 impl Keyboard {
     pub fn new(sender: Sender<Message>) -> Result<Self> {
         let (bindings, new_bindings) = channel();
-        let (ready, is_ready) = channel();
-        let thread = thread::Builder::new().name("keyboard".into());
-        thread
-            .spawn(move || {
-                // SAFETY: looking for a message has Windows create a queue, so that nothing
-                // that somebody posts from now on gets lost.
-                unsafe {
-                    let mut message: MSG = zeroed();
-                    let nobody = std::ptr::null_mut();
-                    PeekMessageW(&raw mut message, nobody, 0, 0, PM_NOREMOVE);
-                    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-                    let _ = ready.send(GetCurrentThreadId());
-                }
-                Desk::new(sender).work(&new_bindings);
-            })
-            .context("cannot listen to keys")?;
-        let thread = is_ready.recv().context("cannot listen to keys")?;
+        let work = move |()| Desk::new(sender).work(&new_bindings);
+        let thread = Queue::start("keyboard", || Ok(()), work);
+        let thread = thread.context("cannot listen to keys")?;
         Ok(Self { thread, bindings })
     }
 
     pub fn bind(&self, bindings: Vec<Binding>) {
         let is_there = self.bindings.send(bindings).is_ok();
-        // SAFETY: this only takes numbers. The thread has a queue since it is ready.
-        if !is_there || unsafe { PostThreadMessageW(self.thread, REBIND, 0, 0) } == 0 {
+        if !is_there || !self.thread.post(REBIND, 0) {
             error!("nobody listens to the keys any more");
         }
     }
@@ -89,7 +70,6 @@ impl Keyboard {
 #[derive(Default)]
 struct Catch {
     bindings: Vec<Binding>,
-    thread: u32,
     /// Keys that nobody else has heard of being pressed, so nobody may hear them come up, and
     /// when they were pressed or have repeated last.
     down: Vec<(Key, u32)>,
@@ -134,8 +114,6 @@ struct Desk {
     sender: Sender<Message>,
     registered: Vec<Binding>,
     hook: Hook,
-    /// Says when to put the hook in place again. 0 if there is none.
-    timer: usize,
 }
 
 impl Desk {
@@ -143,33 +121,27 @@ impl Desk {
         Self {
             sender,
             registered: Vec::new(),
-            hook: Hook::new(WH_KEYBOARD_LL, Some(on_key)),
-            timer: 0,
+            hook: Hook::new(WH_KEYBOARD_LL, Some(on_key), RENEW_EVERY),
         }
     }
 
     fn work(&mut self, new_bindings: &Receiver<Vec<Binding>>) {
-        // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
-        unsafe {
-            let mut message: MSG = zeroed();
-            while GetMessageW(&raw mut message, std::ptr::null_mut(), 0, 0) > 0 {
-                let index = message.wParam;
-                match message.message {
-                    REBIND => {
-                        if let Some(bindings) = new_bindings.try_iter().last() {
-                            self.bind(bindings);
-                        }
-                    }
-                    WM_HOTKEY => self.press(self.registered.get(index)),
-                    CAUGHT => {
-                        let caught = CATCH.with_borrow(|c| c.bindings.get(index).cloned());
-                        self.press(caught.as_ref());
-                    }
-                    WM_TIMER if self.hook.is_there() => self.hook.put_in_place(),
-                    _ => {
-                        DispatchMessageW(&raw const message);
+        hook::hurry();
+        while let Some(message) = queue::next() {
+            let index = message.wParam;
+            match message.message {
+                REBIND => {
+                    if let Some(bindings) = new_bindings.try_iter().last() {
+                        self.bind(bindings);
                     }
                 }
+                WM_HOTKEY => self.press(self.registered.get(index)),
+                CAUGHT => {
+                    let caught = CATCH.with_borrow(|c| c.bindings.get(index).cloned());
+                    self.press(caught.as_ref());
+                }
+                WM_TIMER if self.hook.is_there() => self.hook.put_in_place(),
+                _ => queue::deliver(&message),
             }
         }
     }
@@ -204,28 +176,15 @@ impl Desk {
     fn catch(&mut self, bindings: Vec<Binding>) {
         let names: Vec<_> = bindings.iter().map(ToString::to_string).collect();
         let is_needed = !bindings.is_empty();
-        CATCH.with_borrow_mut(|catch| {
-            catch.bindings = bindings;
-            // SAFETY: this only asks for a number.
-            catch.thread = unsafe { GetCurrentThreadId() };
-        });
+        CATCH.with_borrow_mut(|catch| catch.bindings = bindings);
         if is_needed {
             warn!(
                 "somebody else has these keys, so they need a hook: {}",
                 names.join(", ")
             );
             self.hook.put_in_place();
-            if self.timer == 0 {
-                // SAFETY: this only takes numbers. The timer sends messages to this thread.
-                self.timer = unsafe { SetTimer(std::ptr::null_mut(), 0, RENEW_EVERY, None) };
-            }
-            return;
-        }
-        self.hook.remove();
-        if self.timer != 0 {
-            // SAFETY: this is a timer that this thread has started.
-            unsafe { KillTimer(std::ptr::null_mut(), self.timer) };
-            self.timer = 0;
+        } else {
+            self.hook.remove();
         }
     }
 }
@@ -256,12 +215,17 @@ fn register(index: usize, binding: &Binding) -> bool {
 /// Programs and Windows open a menu if somebody presses alt or the Windows key and nothing
 /// else. They have not heard of our key, so they get to hear another one.
 pub(super) fn press_nobodys_key() {
+    press(NOBODYS_KEY);
+}
+
+/// Presses a key, and lets go of it at once.
+fn press(key: Key) {
     // SAFETY: both inputs are complete, and Windows gets their number and size.
     unsafe {
         let mut inputs: [INPUT; 2] = zeroed();
         for (input, flags) in inputs.iter_mut().zip([0, KEYEVENTF_KEYUP]) {
             input.r#type = INPUT_KEYBOARD;
-            input.Anonymous.ki.wVk = NOBODYS_KEY;
+            input.Anonymous.ki.wVk = key;
             input.Anonymous.ki.dwFlags = flags;
         }
         SendInput(2, inputs.as_ptr(), size_of::<INPUT>() as i32);
@@ -302,8 +266,7 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         let is_ours = CATCH.with_borrow_mut(|catch| {
             let (pressed, is_ours) = catch.on_key(press, held_modifiers());
             if let Some(index) = pressed {
-                // SAFETY: this only takes numbers, and does not wait.
-                unsafe { PostThreadMessageW(catch.thread, CAUGHT, index, 0) };
+                Queue::own().post(CAUGHT, index);
             }
             is_ours
         });
@@ -317,6 +280,8 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
     use crate::config::Action;
     use crate::layout::Side;
@@ -435,19 +400,6 @@ mod tests {
         }
     }
 
-    fn press_f24() {
-        // SAFETY: both inputs are complete, and Windows gets their number and size.
-        unsafe {
-            let mut inputs: [INPUT; 2] = zeroed();
-            for (input, flags) in inputs.iter_mut().zip([0, KEYEVENTF_KEYUP]) {
-                input.r#type = INPUT_KEYBOARD;
-                input.Anonymous.ki.wVk = F24;
-                input.Anonymous.ki.dwFlags = flags;
-            }
-            SendInput(2, inputs.as_ptr(), size_of::<INPUT>() as i32);
-        }
-    }
-
     /// How often F24 has reached us after it was pressed three times.
     fn presses_that_arrive(keyboard: &Keyboard, messages: &Receiver<Message>) -> usize {
         let binding = Binding {
@@ -460,7 +412,7 @@ mod tests {
         keyboard.bind(vec![binding]);
         thread::sleep(std::time::Duration::from_millis(300));
         for _ in 0..3 {
-            press_f24();
+            press(F24);
             thread::sleep(std::time::Duration::from_millis(100));
         }
         let is_it = |m: &Message| matches!(m, Message::Act(Action::Workspace(6)));

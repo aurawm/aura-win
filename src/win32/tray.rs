@@ -19,18 +19,19 @@ use windows_sys::Win32::UI::Shell::{
     NIN_SELECT, NOTIFY_ICON_MESSAGE, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateIcon, CreatePopupMenu, DestroyIcon, DestroyMenu, DestroyWindow,
-    DispatchMessageW, FindWindowExW, FindWindowW, GetForegroundWindow, GetMessageW,
-    GetSystemMetrics, HICON, HMENU, IsWindow, KillTimer, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
-    PostMessageW, PostThreadMessageW, RegisterWindowMessageW, SM_CXSMICON, SM_MENUDROPALIGNMENT,
-    SetForegroundWindow, SetTimer, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN,
-    TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WM_CONTEXTMENU, WM_NULL, WM_QUIT, WM_TIMER,
+    AppendMenuW, CreateIcon, CreatePopupMenu, DestroyIcon, DestroyMenu, FindWindowExW, FindWindowW,
+    GetForegroundWindow, GetSystemMetrics, HICON, HMENU, IsWindow, KillTimer, MF_CHECKED,
+    MF_SEPARATOR, MF_STRING, PostMessageW, RegisterWindowMessageW, SM_CXSMICON,
+    SM_MENUDROPALIGNMENT, SetForegroundWindow, SetTimer, TPM_LEFTALIGN, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WM_CONTEXTMENU,
+    WM_NULL, WM_TIMER,
 };
 use windows_sys::core::w;
 
 use super::autostart::{Autostart, Status};
 use super::desktop::owner_of;
 use super::panel::{self, BACKGROUND};
+use super::queue::{self, Queue};
 use super::run::Message;
 use super::wide;
 use crate::config::{ACCENT, Color};
@@ -77,7 +78,7 @@ const MENU: [Option<(Choice, &str)>; 10] = [
 
 /// The icon, for as long as this is there.
 pub struct Tray {
-    thread: u32,
+    thread: Queue,
     has_ended: Receiver<()>,
 }
 
@@ -97,8 +98,7 @@ impl Tray {
 
 impl Drop for Tray {
     fn drop(&mut self) {
-        // SAFETY: this only takes numbers. The thread has a queue since it is ready.
-        unsafe { PostThreadMessageW(self.thread, WM_QUIT, 0, 0) };
+        self.thread.end();
         // If aura-win was gone first, its icon would stay until somebody points at it.
         if self.has_ended.recv_timeout(FAREWELL).is_err() {
             warn!("the taskbar is busy, and may keep the icon for a while");
@@ -180,13 +180,7 @@ fn work(chosen: Sender<Message>, has_log: bool) {
     };
     // From now on it hears of a new taskbar, also while it is talking to the last one.
     ICON.with(|own| own.get_or_init(|| icon).show());
-    // SAFETY: Windows only writes to a message that is ours.
-    unsafe {
-        let mut message: MSG = zeroed();
-        while GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
-            DispatchMessageW(&raw const message);
-        }
-    }
+    queue::deliver_all();
     ICON.with(|own| own.get().into_iter().for_each(Icon::remove));
 }
 
@@ -249,11 +243,9 @@ impl Icon {
 
     fn remove(&self) {
         self.say(NIM_DELETE);
-        // SAFETY: both are ours, and nobody uses them any more.
-        unsafe {
-            DestroyWindow(self.window);
-            DestroyIcon(self.picture);
-        }
+        panel::destroy(self.window);
+        // SAFETY: it is ours, and nobody uses it any more.
+        unsafe { DestroyIcon(self.picture) };
     }
 
     /// Shows the menu, and passes on what somebody has chosen there.

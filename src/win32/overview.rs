@@ -7,8 +7,6 @@
 //! nobody types into a window that is behind it.
 
 use std::cell::{Cell, RefCell};
-use std::mem::zeroed;
-use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -20,19 +18,20 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, MA_NOACTIVATE, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
-    PostThreadMessageW, SWP_NOZORDER, WINDOWPOS, WM_APP, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    MA_NOACTIVATE, PostMessageW, SWP_NOZORDER, WINDOWPOS, WM_APP, WM_CLOSE, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP,
     WM_WINDOWPOSCHANGING, WS_EX_LAYERED,
 };
 
 use super::canvas::{Canvas, OPAQUE, Piece};
 use super::clock::{clock, next_picture, wait_for_beat, wait_until_seen};
-use super::curtain::{backdrop, outer_of};
+use super::curtain::backdrop;
+use super::desktop::outer_of;
 use super::glider::are_animations_on;
 use super::hands::Hands;
 use super::keyboard::held_modifiers;
+use super::queue::{self, Queue};
 use super::run::Message;
 use super::scenery::{Paint, Scenery, Stroke};
 use super::swatch::{self, Swatch};
@@ -58,7 +57,7 @@ const BREADTH: f64 = 200.0;
 
 /// Tells the thread with the overview what there is to see.
 pub struct OverviewWindow {
-    thread: u32,
+    thread: Queue,
     news: Sender<Overview>,
     /// Whether one sees it, or is about to.
     is_there: Arc<AtomicBool>,
@@ -108,20 +107,15 @@ impl OverviewWindow {
             self.is_there.store(true, Ordering::SeqCst);
         }
         let is_there = self.news.send(overview).is_ok();
-        if !is_there || !self.post(SHOW) {
+        if !is_there || !self.thread.post(SHOW, 0) {
             error!("nobody shows the overview any more");
         }
-    }
-
-    fn post(&self, message: u32) -> bool {
-        // SAFETY: this only takes numbers. The thread has a queue since it is ready.
-        unsafe { PostThreadMessageW(self.thread, message, 0, 0) != 0 }
     }
 }
 
 impl Drop for OverviewWindow {
     fn drop(&mut self) {
-        self.post(WM_QUIT);
+        self.thread.end();
     }
 }
 
@@ -160,14 +154,19 @@ struct Stage {
 
 impl Stage {
     fn work(&mut self, news: &Receiver<Overview>) {
-        // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
-        let mut message: MSG = unsafe { zeroed() };
         loop {
             let is_busy = self.view.as_mut().is_some_and(View::is_busy);
-            if !next(&mut message, is_busy) {
+            let message = match is_busy {
+                true => queue::at_hand(),
+                false => queue::next(),
+            };
+            let Some(message) = message else {
+                if !is_busy {
+                    return;
+                }
                 self.go_on();
                 continue;
-            }
+            };
             match message.message {
                 WM_QUIT => return,
                 SHOW => {
@@ -177,8 +176,7 @@ impl Stage {
                         self.is_there.store(self.view.is_some(), Ordering::SeqCst);
                     }
                 }
-                // SAFETY: Windows has filled in the message.
-                _ => _ = unsafe { DispatchMessageW(&raw const message) },
+                _ => queue::deliver(&message),
             }
         }
     }
@@ -220,19 +218,6 @@ impl Stage {
             self.view = None;
             self.is_there.store(false, Ordering::SeqCst);
         }
-    }
-}
-
-/// The next message, if there is one. If nobody is busy this waits for it.
-fn next(message: &mut MSG, is_busy: bool) -> bool {
-    // SAFETY: the message is ours, and Windows only writes to it.
-    unsafe {
-        if is_busy {
-            return PeekMessageW(message, null_mut(), 0, 0, PM_REMOVE) != 0;
-        }
-        // It says 0 if this is the end, and -1 for a mistake that cannot happen here.
-        GetMessageW(message, null_mut(), 0, 0);
-        true
     }
 }
 
@@ -550,6 +535,8 @@ unsafe extern "system" fn procedure(
 
 #[cfg(test)]
 mod tests {
+    use std::ptr::null_mut;
+
     use super::*;
 
     #[test]

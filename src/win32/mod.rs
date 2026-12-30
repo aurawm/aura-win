@@ -35,6 +35,7 @@ mod overview;
 mod panel;
 mod pipe;
 mod process;
+mod queue;
 mod raw;
 mod registry;
 mod run;
@@ -112,6 +113,17 @@ fn to_rect(rect: RECT) -> Rect {
         (rect.right - rect.left).into(),
         (rect.bottom - rect.top).into(),
     )
+}
+
+/// The same for Windows, in whole pixels.
+fn from_rect(rect: Rect) -> RECT {
+    let [left, top, w, h] = to_pixels(rect);
+    RECT {
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+    }
 }
 
 /// Windows has blue first.

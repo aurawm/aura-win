@@ -149,9 +149,7 @@ fn icon_of(window: Handle, size: usize, before: &[u32]) -> Vec<u32> {
 mod tests {
     use std::ptr::null_mut;
 
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, HWND_MESSAGE,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, HWND_MESSAGE};
     use windows_sys::core::w;
 
     use super::super::panel;
@@ -209,8 +207,7 @@ mod tests {
         });
         assert!(is_there);
         check(handle);
-        // SAFETY: it is ours.
-        unsafe { DestroyWindow(window) };
+        panel::destroy(window);
     }
 
     /// The shell takes longer for that than everything else here together.

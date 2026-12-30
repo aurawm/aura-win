@@ -19,7 +19,7 @@ use windows::Win32::Graphics::DirectComposition::{
     IDCompositionVisual, IDCompositionVisual3,
 };
 use windows::core::{IUnknown, Interface, Result as WindowsResult};
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
     DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmUnregisterThumbnail,
@@ -30,6 +30,7 @@ use windows_sys::core::w;
 
 use super::canvas::OPAQUE;
 use super::clock::ticks;
+use super::from_rect;
 use crate::curve::Curve;
 use crate::geom::{Rect, Vec2};
 
@@ -133,12 +134,7 @@ impl Compositor {
                 | DWM_TNP_OPACITY
                 | DWM_TNP_VISIBLE
                 | DWM_TNP_SOURCECLIENTAREAONLY,
-            rcDestination: RECT {
-                left: 0,
-                top: 0,
-                right: size.x.round() as i32,
-                bottom: size.y.round() as i32,
-            },
+            rcDestination: from_rect(Rect::from_min_size(Vec2::ZERO, size)),
             opacity: OPAQUE,
             fVisible: 1,
             ..Default::default()

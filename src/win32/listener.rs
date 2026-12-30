@@ -13,7 +13,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::mem::zeroed;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -21,21 +20,19 @@ use std::thread;
 
 use anyhow::{Context, Result};
 use tracing::error;
-use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-};
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
+    CHILDID_SELF, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
-    EVENT_SYSTEM_MOVESIZESTART, GWL_STYLE, GetMessageW, GetWindowLongW, GetWindowRect, IsZoomed,
-    MSG, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WS_CHILD,
+    EVENT_SYSTEM_MOVESIZESTART, GWL_STYLE, GetWindowLongW, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
+    WS_CHILD,
 };
 
+use super::desktop::{is_maximised, outer_of};
 use super::run::Message;
-use super::to_rect;
+use super::{monitors, queue};
 use crate::manager::covers;
 
 /// What to listen to: from the first event up to the second one.
@@ -87,20 +84,8 @@ thread_local! {
 
 /// Whether a window is maximised or fills its screen.
 fn is_large(hwnd: HWND) -> bool {
-    // SAFETY: Windows checks the handle and only writes to structures that are ours, and the size
-    // tells it which one the second one is.
-    let (is_maximised, window, screen) = unsafe {
-        let mut window: RECT = zeroed();
-        let mut info: MONITORINFO = zeroed();
-        info.cbSize = size_of::<MONITORINFO>() as u32;
-        GetWindowRect(hwnd, &raw mut window);
-        GetMonitorInfoW(
-            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
-            &raw mut info,
-        );
-        (IsZoomed(hwnd) != 0, window, info.rcMonitor)
-    };
-    is_maximised || covers(to_rect(window), to_rect(screen))
+    let both = outer_of(hwnd).zip(monitors::around(hwnd));
+    is_maximised(hwnd) || both.is_some_and(|(outer, (screen, _))| covers(outer, screen))
 }
 
 /// Whether a window that has moved is large now, or was so before. If it was, somebody may have
@@ -121,7 +106,7 @@ pub fn listen(bell: Bell) -> Result<()> {
         for (from, to) in EVENTS {
             hook(from, to);
         }
-        pump();
+        queue::deliver_all();
     };
     thread.spawn(work).context("cannot listen to windows")?;
     Ok(())
@@ -145,16 +130,6 @@ fn hook(from: u32, to: u32) {
     if hook.is_null() {
         // It will still notice when it looks, only later.
         error!("Windows does not say when event {from:#x} happens");
-    }
-}
-
-fn pump() {
-    // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
-    unsafe {
-        let mut message: MSG = zeroed();
-        while GetMessageW(&raw mut message, std::ptr::null_mut(), 0, 0) > 0 {
-            DispatchMessageW(&raw const message);
-        }
     }
 }
 
