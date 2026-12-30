@@ -95,7 +95,11 @@ fn a_bar_comes_and_goes_with_its_window() {
     let [_, shown] = join(&stage, &titles);
     let is_gone = |stage: &Stage| stage.bars().is_empty();
     stage.act("workspace 2");
-    until("it is gone with its workspace", || is_gone(&stage));
+    until("it is out of sight with its workspace", || {
+        let screen = stage.os.monitors()[0].area;
+        let mut bars = stage.bars().into_iter();
+        !bars.any(|bar| place_of(&stage, bar).overlaps(screen))
+    });
     stage.act("workspace 1");
     until("it is back", || is_above(&stage, shown));
 
@@ -152,11 +156,11 @@ fn nothing_is_left_of_bars_that_are_gone() {
     let titles = ["app 0", "app 1"];
     join(&stage, &titles);
     let round = || {
-        for action in ["next-tab", "workspace 2"] {
+        for action in ["next-tab", "toggle-fullscreen real"] {
             stage.act(action);
         }
         until("there is none", || stage.bars().is_empty());
-        stage.act("workspace 1");
+        stage.act("toggle-fullscreen real");
         until("there is one", || stage.bars().len() == 1);
     };
     (0..5).for_each(|_| round());

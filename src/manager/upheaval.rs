@@ -89,10 +89,12 @@ impl<O: Os> Manager<O> {
 
     /// Notices that a window is not minimised any more.
     pub(super) fn welcome_back(&mut self, id: WindowId) {
+        let now = self.now;
         let Some(App {
             retreat,
             errand,
             names,
+            appeared,
             ..
         }) = self.apps.get_mut(&id)
         else {
@@ -107,6 +109,7 @@ impl<O: Os> Manager<O> {
             names.app_id
         );
         *errand = Errand::new(errand.goal());
+        *appeared = now;
         if self.shell.focused() == Some(id) {
             self.wish_for_focus(true);
         }

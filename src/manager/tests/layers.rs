@@ -71,3 +71,124 @@ fn a_floating_window_comes_in_front_of_a_fullscreen_one() {
     assert_eq!(room.desktop().foreground, Some(a));
     assert_eq!(room.frame(a), WHOLE);
 }
+
+const VIDEO: &str = "[[rule]]\napp-id = \"video\"\nfloating = true\n";
+
+impl Room {
+    fn is_on_top(&self, window: Handle) -> bool {
+        self.desktop().window(window).look.is_on_top
+    }
+}
+
+#[test]
+fn only_floating_windows_are_always_on_top() {
+    let mut room = Room::with(VIDEO, |_| {});
+    let [video, tile] = ["video", "tile"].map(|name| room.open(name));
+    assert!(room.is_on_top(video) && !room.is_on_top(tile));
+    // Some programs can be told to do that by themselves.
+    room.desktop().window(tile).look.is_on_top = true;
+    room.wait(0.5);
+    assert!(room.is_on_top(video) && !room.is_on_top(tile));
+    for is_floating in [true, false] {
+        room.act("toggle-floating");
+        assert_eq!(room.is_on_top(tile), is_floating);
+    }
+    // Windows itself takes care that no tile gets in front of it.
+    room.desktop().requests.clear();
+    room.desktop().activate(tile);
+    assert_eq!(room.desktop().windows[0].handle, video);
+    room.wait(0.5);
+    assert!(room.desktop().requests.is_empty());
+}
+
+#[test]
+fn a_floating_window_is_not_on_top_of_a_fullscreen_one_that_is_in_use() {
+    let mut room = Room::with(VIDEO, |_| {});
+    let [video, tile] = ["video", "tile"].map(|name| room.open(name));
+    room.act("toggle-fullscreen");
+    assert!(!room.is_on_top(video));
+    assert_eq!(room.desktop().windows[0].handle, tile);
+    room.act("focus floating");
+    assert!(room.is_on_top(video));
+    room.act("focus floating");
+    assert!(!room.is_on_top(video));
+    assert_eq!(room.desktop().windows[0].handle, tile);
+    // A game may put itself on top while it fills the screen.
+    room.desktop().window(tile).look.is_on_top = true;
+    room.wait(1.0);
+    assert!(room.is_on_top(tile));
+    room.act("toggle-fullscreen");
+    assert!(room.is_on_top(video) && !room.is_on_top(tile));
+    assert!(room.requests_in(5.0).is_empty());
+}
+
+/// Whoever goes to another program with alt and tab would not see it.
+#[test]
+fn a_floating_window_that_fills_the_screen_is_only_on_top_if_it_wants_that_itself() {
+    let mut room = Room::with(VIDEO, |_| {});
+    let video = room.open("video");
+    assert!(room.is_on_top(video));
+    room.act("toggle-fullscreen");
+    assert!(!room.is_on_top(video));
+    room.desktop().window(video).look.is_on_top = true;
+    room.wait(1.0);
+    assert!(room.is_on_top(video));
+    room.act("toggle-fullscreen");
+    assert!(room.is_on_top(video));
+    assert!(room.requests_in(5.0).is_empty());
+}
+
+#[test]
+fn a_floating_window_is_not_on_top_of_a_game_that_is_left_alone() {
+    let config = format!("{VIDEO}[[rule]]\napp-id = \"game\"\nignore = true");
+    let mut room = Room::with(&config, |desktop| {
+        desktop.monitors.push(monitor("B", 1920.0));
+    });
+    let [video, tile] = ["video", "tile"].map(|name| room.open(name));
+    let game = room.desktop().open("game");
+    let screens = room.desktop().monitors.clone();
+    room.desktop().window(game).set_frame(screens[1].area);
+    room.wait(0.5);
+    assert!(room.is_on_top(video), "it is on another screen");
+    room.desktop().window(game).set_frame(screens[0].area);
+    room.wait(0.5);
+    assert!(!room.is_on_top(video));
+    assert_eq!(room.desktop().windows[0].handle, game);
+    // Whoever does something on the other screen still sees the game.
+    room.desktop().foreground = Some(DESKTOP);
+    room.wait(0.5);
+    assert!(!room.is_on_top(video));
+    room.desktop().activate(tile);
+    room.wait(0.5);
+    assert!(room.is_on_top(video));
+    room.desktop().activate(game);
+    room.wait(0.5);
+    assert!(!room.is_on_top(video));
+    room.desktop().close(game);
+    room.wait(0.5);
+    assert!(room.is_on_top(video));
+    assert!(room.requests_in(5.0).is_empty());
+}
+
+/// When monitors change, Windows minimises some, and aura-win has them come back.
+#[test]
+fn a_window_that_is_about_to_come_back_takes_nothing_off_the_top() {
+    let mut room = Room::with(VIDEO, |_| {});
+    let [below, above] = ["video", "video"].map(|name| room.open(name));
+    assert!(room.frame(below).overlaps(room.frame(above)));
+    room.wait(10.0);
+    room.lock();
+    room.unlock();
+    room.desktop().window(above).mood = Mood::Hung;
+    room.desktop().change(above, |look| {
+        (look.is_minimised, look.is_on_top) = (true, false);
+    });
+    for _ in 0..50 {
+        room.wait(0.02);
+        assert!(room.is_on_top(below));
+    }
+    assert!(room.manager.ids.contains_key(&above), "it is not given up");
+    room.desktop().window(above).mood = Mood::Obedient;
+    room.wait(3.0);
+    assert!(room.is_on_top(above) && room.is_on_top(below));
+}

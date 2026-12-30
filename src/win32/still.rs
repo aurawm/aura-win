@@ -18,7 +18,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::{BOOL, s, w};
 
-use super::curtain::{OPAQUE, Picture, Piece, frame_of};
+use super::canvas::{OPAQUE, Picture, Piece};
+use super::curtain::frame_of;
 use super::{panel, to_pixels};
 use crate::geom::{Rect, Vec2};
 use crate::manager::Handle;

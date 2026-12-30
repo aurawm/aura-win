@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Bars, Handle, Look, Monitor, Os};
+use crate::manager::{Bars, Handle, Look, Monitor, Os, Slide, Way};
 use crate::rules::Names;
 
 pub const DESKTOP: Handle = Handle(1);
@@ -34,15 +34,19 @@ pub enum Mood {
     Stubborn(Vec2),
     /// Goes back to where it wants to be, all the time.
     Restless(Rect),
+    /// Puts itself on top of all others, all the time.
+    Vain,
 }
 
 #[derive(Debug, Clone, Copy)]
 enum Order {
     Place(Rect),
     Glide(Rect),
+    Slide(Rect),
     MoveTo(Vec2),
     Minimise,
     Restore,
+    Level(bool),
 }
 
 #[derive(Debug, Clone)]
@@ -58,6 +62,8 @@ pub struct FakeWindow {
     queue: Vec<(f64, Order)>,
     /// When it hears of the last order.
     heard_at: f64,
+    /// When its picture is there.
+    arrives_at: f64,
 }
 
 impl FakeWindow {
@@ -90,7 +96,7 @@ impl FakeWindow {
 
     fn obey(&mut self, order: Order) {
         match order {
-            Order::Place(outer) | Order::Glide(outer) => self.set_outer(outer),
+            Order::Place(to) | Order::Glide(to) | Order::Slide(to) => self.set_outer(to),
             Order::MoveTo(corner) => {
                 self.set_outer(Rect::from_min_size(corner, self.look.outer.size()));
             }
@@ -98,6 +104,7 @@ impl FakeWindow {
             // One that was maximised before it was minimised is maximised again.
             Order::Restore if self.look.is_minimised => self.look.is_minimised = false,
             Order::Restore => self.look.is_maximised = false,
+            Order::Level(is_on_top) => self.look.is_on_top = is_on_top,
         }
     }
 }
@@ -118,6 +125,14 @@ pub struct Desktop {
     pub is_focus_locked: bool,
     /// Everything that aura-win has asked for.
     pub requests: Vec<String>,
+    /// What one is to see when the view goes to another part of a workspace, or to another one.
+    pub slides: Vec<(Handle, Way, Slide)>,
+    /// Which screens still show that, and until when.
+    sliding: Vec<(Rect, f64)>,
+    /// How many times somebody has said that one is not to see that any more.
+    pub ended: usize,
+    /// The window that somebody carries, as far as aura-win says.
+    pub held: Option<Handle>,
     pub commands: Vec<String>,
     pub bars: Bars,
     /// How much later than usual windows hear of something that one is to see, because something
@@ -169,10 +184,12 @@ impl Desktop {
             home: None,
             queue: Vec::new(),
             heard_at: 0.0,
+            arrives_at: 0.0,
         };
         let offset = (self.last % 10) as f64 * 20.0;
         window.set_frame(Rect::new(200.0 + offset, 150.0 + offset, 800.0, 600.0));
         self.windows.insert(0, window);
+        self.sort();
         self.foreground = Some(handle);
         handle
     }
@@ -181,7 +198,13 @@ impl Desktop {
         let index = self.windows.iter().position(|w| w.handle == handle);
         let window = self.windows.remove(index.expect("the window exists"));
         self.windows.insert(0, window);
+        self.sort();
         self.foreground = Some(handle);
+    }
+
+    /// Nothing gets in front of those that are always on top.
+    fn sort(&mut self) {
+        self.windows.sort_by_key(|window| !window.look.is_on_top);
     }
 
     /// Windows gives the focus to whatever comes next, wherever that is.
@@ -223,7 +246,7 @@ impl Desktop {
 
     pub fn advance(&mut self, dt: f64) {
         self.now += dt;
-        let mut minimised = Vec::new();
+        let (mut minimised, mut raised) = (Vec::new(), Vec::new());
         for window in &mut self.windows {
             if matches!(window.mood, Mood::Hung | Mood::Busy) {
                 continue;
@@ -234,28 +257,38 @@ impl Desktop {
                 .map(|(_, order)| order)
                 .collect();
             for order in due {
-                if matches!(order, Order::Minimise) {
-                    minimised.push(window.handle);
+                match order {
+                    Order::Minimise => minimised.push(window.handle),
+                    Order::Level(true) => raised.push(window.handle),
+                    _ => {}
                 }
                 window.obey(order);
             }
             if let Mood::Restless(home) = window.mood {
                 window.set_frame(home);
             }
+            window.look.is_on_top |= window.mood == Mood::Vain;
         }
         for window in minimised {
             self.pass_on_focus(window);
         }
+        self.windows.sort_by_key(|w| !raised.contains(&w.handle));
+        self.sort();
     }
 
     fn enqueue(&mut self, handle: Handle, order: Order) {
+        self.enqueue_for(handle, order, 0.0);
+    }
+
+    /// One is to see that for so long.
+    fn enqueue_for(&mut self, handle: Handle, order: Order, time: f64) {
         self.requests.push(format!("{order:?} for {handle:?}"));
         let now = self.now;
         if !self.has(handle) {
             return;
         }
         let heard = match order {
-            Order::Glide(_) => now + CURTAIN + self.load,
+            Order::Glide(_) | Order::Slide(_) => now + CURTAIN + self.load,
             _ => now,
         };
         let window = self.window(handle);
@@ -264,6 +297,10 @@ impl Desktop {
             window.queue.pop();
         }
         window.heard_at = heard;
+        window.arrives_at = now;
+        if matches!(order, Order::Glide(_) | Order::Slide(_)) {
+            window.arrives_at = heard + time;
+        }
         let free_at = window.queue.last().map_or(heard, |(at, _)| at.max(heard));
         let at = match window.mood {
             Mood::Slow(seconds) => free_at + seconds,
@@ -365,8 +402,36 @@ impl Os for FakeOs {
         self.0.borrow_mut().enqueue(window, Order::Place(outer));
     }
 
-    fn glide(&mut self, window: Handle, outer: Rect, _time: f64) {
-        self.0.borrow_mut().enqueue(window, Order::Glide(outer));
+    fn glide(&mut self, window: Handle, outer: Rect, time: f64) {
+        let mut desktop = self.0.borrow_mut();
+        desktop.enqueue_for(window, Order::Glide(outer), time);
+    }
+
+    fn slide(&mut self, window: Handle, way: Way, slide: Slide) {
+        let mut desktop = self.0.borrow_mut();
+        desktop.slides.push((window, way, slide));
+        let until = desktop.now + 1.25 * slide.time;
+        desktop
+            .sliding
+            .retain(|(screen, _)| *screen != slide.screen);
+        desktop.sliding.push((slide.screen, until));
+        desktop.enqueue_for(window, Order::Slide(way.to), slide.time);
+    }
+
+    fn is_sliding(&self, screen: Rect) -> bool {
+        let desktop = self.0.borrow();
+        let mut sliding = desktop.sliding.iter();
+        sliding.any(|(other, until)| *other == screen && desktop.now < *until)
+    }
+
+    fn end_slide(&mut self, screen: Rect) {
+        let mut desktop = self.0.borrow_mut();
+        desktop.ended += 1;
+        desktop.sliding.retain(|(other, _)| *other != screen);
+    }
+
+    fn hold(&mut self, window: Option<Handle>) {
+        self.0.borrow_mut().held = window;
     }
 
     fn has_heard(&self, window: Handle) -> bool {
@@ -394,9 +459,28 @@ impl Os for FakeOs {
             return;
         }
         let index = desktop.windows.iter().position(|w| w.handle == window);
-        let moved = desktop.windows.remove(index.expect("it exists"));
+        let mut moved = desktop.windows.remove(index.expect("it exists"));
         let index = desktop.windows.iter().position(|w| w.handle == above);
-        (desktop.windows).insert(index.expect("it exists") + 1, moved);
+        let index = index.expect("it exists");
+        moved.look.is_on_top &= desktop.windows[index].look.is_on_top;
+        desktop.windows.insert(index + 1, moved);
+        desktop.sort();
+    }
+
+    fn is_on_its_way(&self, window: Handle) -> bool {
+        let desktop = self.0.borrow();
+        let window = desktop.windows.iter().find(|w| w.handle == window);
+        window.is_some_and(|window| window.arrives_at > desktop.now)
+    }
+
+    fn set_on_top(&mut self, window: Handle, is_on_top: bool) {
+        let mut desktop = self.0.borrow_mut();
+        let order = Order::Level(is_on_top);
+        (desktop.requests).push(format!("{order:?} for {window:?}"));
+        let at = desktop.now + REACTION;
+        if desktop.has(window) {
+            desktop.window(window).queue.insert(0, (at, order));
+        }
     }
 
     fn give_focus(&mut self, window: Option<Handle>) {

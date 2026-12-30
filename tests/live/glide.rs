@@ -42,11 +42,12 @@ fn film(stage: &Stage, count: usize, start: Instant, seconds: f64) -> Film {
             note(places, stage.os.look(*window).unwrap().frame);
         }
         let front = stage.curtains().first().copied();
+        // A photo takes a while, above all the first one.
+        let now = start.elapsed().as_secs_f64();
         let Some(photo) = front.and_then(|curtain: Handle| Photo::of(stage, curtain)) else {
             wait(0.001);
             continue;
         };
-        let now = start.elapsed().as_secs_f64();
         (film.from, film.to) = (film.from.min(now), now);
         let unfinished = photo.find(program::UNFINISHED, stage.usable());
         film.unfinished.extend(unfinished);
@@ -101,7 +102,9 @@ fn one_sees_tiles_glide_although_they_are_there_at_once() {
             film.to * 1000.0,
             film.seen.iter().map(Vec::len).collect::<Vec<_>>()
         );
-        assert!(film.from < 0.15 && film.to < 1.3 && stage.curtains().is_empty());
+        assert!(film.from < 0.15, "{action}: {}", film.from);
+        assert!(film.to < 1.3, "{action}: {}", film.to);
+        assert!(stage.curtains().is_empty(), "{action}");
         for (number, title) in both.iter().enumerate() {
             let (real, seen) = (&film.real[number], &film.seen[number]);
             // Its program has only heard of it once.
@@ -122,6 +125,27 @@ fn one_sees_tiles_glide_although_they_are_there_at_once() {
     }
 }
 
+/// Some terminals can be told to be on top of everything. No curtain could cover them there.
+#[test]
+fn one_sees_a_tile_glide_that_was_always_on_top() {
+    let mut stage = Stage::new(SLOW);
+    stage.open("app", 2);
+    stage.tell("app 1", program::ON_TOP, 0);
+    until("it is on top", || stage.look("app 1").is_on_top);
+    stage.start();
+    let both = two(&stage);
+    assert!(!stage.look("app 1").is_on_top);
+    let start = Instant::now();
+    stage.act("toggle-split");
+    let film = film(&stage, 2, start, 1.5);
+    let places: Vec<_> = film.seen.iter().map(Vec::len).collect();
+    assert!(places.iter().all(|count| *count >= 5), "{places:?}");
+    assert!(stage.is_settled(&both));
+    stage.act("quit");
+    until("it is on top again", || stage.look("app 1").is_on_top);
+    assert!(!stage.look("app 0").is_on_top);
+}
+
 #[test]
 fn one_does_not_see_that_a_program_is_slow() {
     let stage = Stage::with(SLOW, 2);
@@ -139,6 +163,35 @@ fn one_does_not_see_that_a_program_is_slow() {
     assert!(stage.is_settled(&both) && stage.curtains().is_empty());
 }
 
+/// Whoever moves pictures one by one misses some of them as soon as something else keeps them busy.
+#[test]
+fn windows_glide_evenly_even_if_aura_has_no_time() {
+    let stage = Stage::with(SLOW, 2);
+    let both = two(&stage);
+    let before = stage.frame(both[1]);
+    let start = Instant::now();
+    stage.act("toggle-split");
+    until("it has its new place", || stage.frame(both[1]) != before);
+    let film = stage.without_aura(|| film(&stage, 2, start, 1.1));
+    // Without any help it gets to its goal, and until then every photo shows it somewhere else.
+    let after = stage.frame(both[1]);
+    let seen = &film.seen[1];
+    println!(
+        "{} places while nobody moved anything: {seen:?}",
+        seen.len()
+    );
+    assert!(is_inside(seen[seen.len() - 1], after), "{after:?}");
+    // If aura-win had to move it, there would be one or two. More depends on how fast these photos
+    // are, and other tests may keep the processor busy.
+    assert!(seen.len() >= 5, "{seen:?}");
+    let steps = seen
+        .windows(2)
+        .map(|two| (two[1].max() - two[0].max()).length());
+    assert!({ steps }.all(|step| step < 250.0), "{seen:?}");
+    until("it goes on", || stage.curtains().is_empty());
+    assert!(stage.is_settled(&both));
+}
+
 /// As Explorer does and many others that draw with the processor: first nothing, and then piece by
 /// piece.
 #[test]
@@ -153,7 +206,11 @@ fn one_does_not_see_programs_draw() {
         stage.act(action);
         let film = film(&stage, 2, start, 1.5);
         assert_eq!(film.unfinished, [], "{action}");
-        assert!(film.seen.iter().all(|seen| seen.len() >= 5), "{action}");
+        let seen = &film.seen;
+        assert!(
+            seen.iter().all(|seen| seen.len() >= 5),
+            "{action}: {seen:?}"
+        );
         assert!(stage.is_settled(&both) && stage.curtains().is_empty());
     }
 }

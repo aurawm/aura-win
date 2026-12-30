@@ -19,7 +19,8 @@
 | --- | --- |
 | `geom`, `layout`, `physics`, `shell` | Aura's core: where windows belong. Knows nothing of Windows. |
 | `config`, `rules`, `keys` | What the user can choose. |
-| `glide` | The way that a window takes to its place. |
+| `glide` | The way that a window or a view takes to its place. |
+| `curve` | How a number changes over time, as the compositor of Windows wants to hear it. |
 | `guide` | What the page about the keys says, and where on it. |
 | `manager` | Compares what there is with what should be, and closes the gap. |
 | `manager::os` | The trait `Os`: all that the manager can see and do. |
@@ -59,17 +60,54 @@ no such call, so that happens on the thread `hands`.
 
 **Gliding.** Only pictures glide. The manager asks for that with `Os::glide`, and `win32::glider`
 puts a curtain (`win32::curtain`) in front of that part of the screen: a window with live pictures
-of everything behind it, which the compositor draws, moves and stretches on the graphics card. Once
-it is there, the windows themselves go to their place at once, so a program draws its window once at
-its new size, however slow it is. In the end the curtain fades, and what it shows is what is behind
-it. Clicks go through it. A picture ends where its window really is, since some do not want the size
-that they were asked for. All edges of all windows move alike, so tiles stay next to each other, and
-a bar with tabs goes along with its window. Each step is for the time at which the screen shows it.
-`win32::trips` only thinks about all of that, and does not need Windows for its tests. A curtain
-lies behind everything that is always on top, such as menus and the taskbar. Pictures do not know
-how opaque their window is, and what is blurred behind a window is sharp there. Windows only glide
-on the screen where they are already, and not while somebody holds an edge or that window, or while
-monitors change. If anything about this does not work, they jump.
+of everything behind it. Once it is there, the windows themselves go to their place at once, so a
+program draws its window once at its new size, however slow it is. In the end the curtain fades, and
+what it shows is what is behind it. Clicks go through it. A picture ends where its window really is,
+since some do not want the size that they were asked for. All edges of all windows move alike, so
+tiles stay next to each other, and a bar with tabs goes along with its window. `win32::trips` only
+thinks about all of that, and does not need Windows for its tests.
+
+A curtain lies behind everything that is always on top, such as menus and the taskbar, but in front
+of every window that is on its way. Windows does not let it go behind a window of a program with
+more rights, and does nothing at all then, so it takes the next place in front of that one
+(`canvas::put_behind`). It also stays behind the window that somebody carries: `Os::hold` says which
+one that is, and one sees that window itself, because a picture would always be a bit late. It shows
+all that is behind it. Nobody puts a window on top meanwhile: `Os::is_on_its_way` tells the manager
+when that is over. Pictures do not know how opaque their window is, and what is blurred behind a
+window is sharp there. Windows only glide on the screen where they are already, and not while
+somebody holds an edge or that window, or while monitors change. Nor does one that has just opened
+or come back: Windows shows that in front of everything, so one would see it twice. If anything
+about this does not work, they jump. A window that has not heard of its place after 1 s hears of it
+anyway, and one that never rests does not keep the curtain for longer than that.
+
+**What is on top.** Windows that float are always on top, so Windows itself keeps tiles behind them,
+whatever somebody clicks. `manager::top` asks for that with `Os::set_on_top`, and takes it away from
+tiles. It also takes it away from windows that float behind a fullscreen
+window, and on a screen that is filled by a window that aura-win leaves alone, such as a game. Only
+among those that float or fill the screen it has to put windows in order (`Os::put_below`). A second
+note on each window says whether it was always on top before, and it is so again when it goes home.
+
+**The compositor.** aura-win does not move these pictures step by step. It says once which curve
+each of them follows (`curve`, `win32::compositor`), and the compositor of Windows plays that in
+every picture of the screen, also while aura-win or a program is busy. Whoever moves pictures step
+by step and waits with `DwmFlush` only gets every other picture of the screen, which is what
+aura-win did at first. `DwmpCreateSharedThumbnailVisual`, which gives the compositor a live
+picture of a window, is not documented, but Windows has it since version 10, and other programs use
+it as well. Two things to know about it: a picture is only sharp if it was made as large as its
+window, so there is a new one when a window gets another size. And a new one may be empty in the
+first picture of the screen. So nobody sees them before the second one.
+
+**Sliding.** When a screen goes to another part of its workspace, or to another workspace,
+`manager::slide` says where the view was and where it goes, and with `Os::slide` which windows come
+along: those that leave, those that come, and those that the view passes by. Their pictures stay
+where they are, and only the view moves (`win32::views`). So they keep together, whoever turns back
+on the way does so without a jump, and a window that somebody takes along glides from its old place
+to the new one. From one workspace it is one step to any other, to the right if that has a higher
+number. So they cannot all lie side by side. If something still slides where the next one has to go,
+that is over at once (`Os::end_slide`), and one only sees the last step. The windows themselves go
+to their place or below the screens at once, as when they glide. Pictures end at the edge of the
+usable part of the screen, so they do not cover bars or another monitor. Bars with tabs wait next to
+their windows, wherever those are, so they are there when these come.
 
 **Stills.** Explorer and many others that draw with the processor begin with an empty window when
 its size changes, and then draw piece by piece. A live picture shows all of that. So a window that
@@ -77,8 +115,11 @@ gets another size first gets a still (`win32::still`) in front of its live pictu
 picture as well, on a window of its own that is cloaked, and Windows freezes that one without
 copying anything. The program only hears of its new size after that. The still fades at the end of
 the way, but not before the program has had 0.1 s to draw. Making one takes some milliseconds, so
-there is one for each window for as long as that is open. `SetWindowCompositionAttribute`, which
-freezes a window, is not documented. If it is missing or says no, windows glide without stills.
+there is one for each window for as long as that is open. A bar with tabs has one as well, because
+Windows shows a live picture with its old size for a moment. Both pictures of a window that one can
+see through would hide more than one of them, so while the still fades, both get lighter such that
+they hide as much as before (`win32::fade`). `SetWindowCompositionAttribute`, which freezes a
+window, is not documented. If it is missing or says no, windows glide without stills.
 
 **Patience.** The manager asks a window again that does not go where it belongs. A window that
 glides only hears of its place once the curtain and the still are there, and that takes much longer
@@ -162,10 +203,11 @@ while it is open, and only then, that thread asks Windows every 15 ms what is he
 registered meanwhile, so that the window with the focus does not hear it.
 
 **Bars.** After every look `manager::bars` says which bars there are to be: one at the top of each
-screen, and one above every slot with several windows, which comes from `manager::tabs`. Each says
-where it is and what is in it. `win32::bars` shows them, on a thread of its own, and only does
-something about what has changed. `win32::status` and `win32::tabs` draw them, and know what a click
-is for. That arrives as a message, like a key does. No bar ever has the focus.
+screen, and one above every slot with several windows, which comes from `manager::tabs`. Slots that
+nobody sees have one as well, below the screens with their window. Each says where it is and what is
+in it. `win32::bars` shows them, on a thread of its own, and only does something about what has
+changed. `win32::status` and `win32::tabs` draw them, and know what a click is for. That arrives as
+a message, like a key does. No bar ever has the focus.
 
 The bar at the top of a screen lies behind all windows, so whatever fills the screen covers it. The
 room for it comes from what Windows says is usable, before the shell hears of that. It is not

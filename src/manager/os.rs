@@ -7,6 +7,7 @@
 use anyhow::Result;
 
 use super::bars::Bars;
+use super::slide::{Slide, Way};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::rules::Names;
@@ -24,6 +25,8 @@ pub struct Look {
     pub is_cloaked: bool,
     pub is_minimised: bool,
     pub is_maximised: bool,
+    /// Whether it is in front of all usual windows, whatever has the focus.
+    pub is_on_top: bool,
     /// Whether somebody moves or resizes it with the mouse right now.
     pub is_in_hand: bool,
     pub is_child: bool,
@@ -98,10 +101,20 @@ pub trait Os {
     /// whether aura-win may move it at all.
     fn claim(&mut self, window: Handle, look: &Look) -> bool;
     fn place(&mut self, window: Handle, outer: Rect);
-    /// The same, but one can see how it gets there. `time` is how long that is to take, in
+    /// The same, but one can see how it gets there. `time` is how long that takes, in
     /// seconds. The window itself is there before that, but only hears of it once nobody sees
     /// what it does.
     fn glide(&mut self, window: Handle, outer: Rect, time: f64);
+    /// The same while the view goes to another part of a workspace, or to another workspace. All
+    /// windows of a `slide` are to be seen where they are there meanwhile.
+    fn slide(&mut self, window: Handle, way: Way, slide: Slide);
+    /// Whether the view of a screen is still on its way.
+    fn is_sliding(&self, screen: Rect) -> bool;
+    /// A screen shows something else than what slides there.
+    fn end_slide(&mut self, screen: Rect);
+    /// Somebody carries this window now, or none any more. One sees the window itself then, in
+    /// front of everything that glides.
+    fn hold(&mut self, window: Option<Handle>);
     /// Whether a window has heard of where it was last asked to go.
     fn has_heard(&self, window: Handle) -> bool;
     /// Moves a window as it is, even if it is maximised.
@@ -110,6 +123,11 @@ pub trait Os {
     /// Has a window that is minimised be as it was before, and one that is maximised be neither.
     fn restore(&mut self, window: Handle);
     fn put_below(&mut self, window: Handle, above: Handle);
+    /// Has a window always be on top, or be like any other. It is as before once aura-win ends.
+    fn set_on_top(&mut self, window: Handle, is_on_top: bool);
+    /// Whether one sees the picture of a window on its way. Nobody may put it on top meanwhile,
+    /// because one would see the window itself in front of that.
+    fn is_on_its_way(&self, window: Handle) -> bool;
     /// Gives the focus to a window, or to the desktop.
     fn give_focus(&mut self, window: Option<Handle>);
     /// Nothing for the usual one.

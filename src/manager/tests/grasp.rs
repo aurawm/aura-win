@@ -66,6 +66,34 @@ fn a_floating_window_goes_along_with_the_cursor() {
     assert!(room.requests_in(5.0).is_empty());
 }
 
+/// Nothing that makes room for it may come in front of it.
+#[test]
+fn windows_hears_which_one_is_carried() {
+    let mut room = Room::new();
+    let [left, right] = room.pair();
+    assert_eq!(room.desktop().held, None);
+    room.grasp(left, LEFT.center(), Purpose::Carry);
+    assert_eq!(room.desktop().held, Some(left));
+    room.ungrasp();
+    assert_eq!(room.desktop().held, None);
+    // An edge is no window in the hand, and Windows has a loop of its own for title bars.
+    room.grasp(right, RIGHT.center(), Purpose::Resize);
+    assert_eq!(room.desktop().held, None);
+    room.ungrasp();
+    room.take(right, vec2(200.0, 10.0));
+    let by = vec2(-300.0, 200.0);
+    let to = room.frame(right).translated(by);
+    room.desktop().window(right).look.frame = to;
+    room.desktop().window(right).look.outer = to;
+    let cursor = room.desktop().cursor + by;
+    room.desktop().cursor = cursor;
+    room.wait(0.1);
+    assert_eq!(room.desktop().held, Some(right));
+    room.desktop().window(right).look.is_in_hand = false;
+    room.wait(1.0);
+    assert_eq!(room.desktop().held, None);
+}
+
 #[test]
 fn a_tile_goes_along_and_the_others_make_room() {
     let mut room = Room::new();

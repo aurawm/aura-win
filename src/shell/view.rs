@@ -250,6 +250,13 @@ impl Shell {
         window.slot.translated(-self.offset(window.cell))
     }
 
+    /// Where a cell is, without what bars take up, seen from the one that is shown.
+    pub fn place_of_cell(&self, cell: CellId) -> Rect {
+        let screen = self.screens.get(self.workspaces[cell.workspace].screen);
+        let usable = screen.map_or(self.dark, |screen| screen.usable);
+        usable.translated(self.offset(cell))
+    }
+
     /// How far a cell is from the screen that its workspace is on or was on last.
     pub(super) fn offset(&self, cell: CellId) -> Vec2 {
         let workspace = &self.workspaces[cell.workspace];

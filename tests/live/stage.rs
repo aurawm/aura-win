@@ -1,5 +1,6 @@
 //! A desktop that nobody sees, with aura-win and other programs on it.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fs::File;
 use std::mem::{size_of, zeroed};
@@ -14,6 +15,10 @@ use aura_win::manager::{Handle, Look, Os};
 use aura_win::win32::{self, Win32};
 use windows_sys::Win32::Foundation::{
     CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HWND, SetHandleInformation,
+};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_RECTDESTINATION, DWM_TNP_VISIBLE, DwmRegisterThumbnail,
+    DwmUpdateThumbnailProperties,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection,
@@ -37,9 +42,13 @@ use windows_sys::Win32::System::Threading::{
     WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GW_HWNDNEXT, GetPropW, GetWindow, GetWindowThreadProcessId,
-    PostMessageW, WHEEL_DELTA, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_RBUTTONDOWN,
+    CreateWindowExW, DestroyWindow, FindWindowExW, FindWindowW, GW_HWNDNEXT, GWL_EXSTYLE, GetPropW,
+    GetWindow, GetWindowLongW, GetWindowThreadProcessId, LWA_ALPHA, PostMessageW,
+    SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow, WHEEL_DELTA, WM_LBUTTONDOWN,
+    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
+use windows_sys::core::w;
 
 use crate::program;
 
@@ -48,6 +57,12 @@ unsafe extern "system" {
     /// Has a window draw itself somewhere else. The other bindings only have it with those for
     /// printers.
     fn PrintWindow(hwnd: HWND, dc: HDC, flags: u32) -> i32;
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtSuspendProcess(process: HANDLE) -> i32;
+    fn NtResumeProcess(process: HANDLE) -> i32;
 }
 
 const GENERIC_ALL: u32 = 0x1000_0000;
@@ -276,6 +291,19 @@ impl Stage {
         std::fs::write(&self.config, config).unwrap();
     }
 
+    /// Has aura-win do nothing at all while something else happens.
+    pub fn without_aura<T>(&self, act: impl FnOnce() -> T) -> T {
+        let aura = self.aura.unwrap();
+        // SAFETY: this has started the process, and it goes on in any case: if something panics
+        // meanwhile, everything ends together with this.
+        unsafe {
+            assert_eq!(NtSuspendProcess(aura), 0);
+            let result = act();
+            assert_eq!(NtResumeProcess(aura), 0);
+            result
+        }
+    }
+
     /// Ends aura-win as a crash would.
     pub fn kill(&mut self) {
         // SAFETY: this is a process that this has started.
@@ -491,6 +519,8 @@ impl Stage {
 
 impl Drop for Stage {
     fn drop(&mut self) {
+        // A thread with a window cannot go to another desktop.
+        MIRROR.with_borrow_mut(Option::take);
         // SAFETY: this ends every process that this has started, and nothing else.
         unsafe { CloseHandle(self.job) };
         let _ = std::fs::remove_file(&self.config);
@@ -542,6 +572,77 @@ pub fn colors(window: Handle, size: Vec2) -> HashSet<u32> {
     }
 }
 
+/// A window that nobody sees, with a picture of another one. The only way to take a photo of
+/// something that only the compositor has: Windows says that there is nothing on such a window.
+struct Mirror {
+    of: Handle,
+    window: HWND,
+}
+
+thread_local! {
+    static MIRROR: RefCell<Option<Mirror>> = const { RefCell::new(None) };
+}
+
+impl Mirror {
+    fn new(of: Handle, size: Vec2) -> Self {
+        let kind = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST;
+        let kind = kind | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let ([w, h], nobody) = ([size.x as i32, size.y as i32], null_mut());
+        let (class, title) = (w!("STATIC"), w!("mirror"));
+        // SAFETY: both texts end with a zero, Windows checks the other handle, and only writes to
+        // a number that is ours.
+        unsafe {
+            let window = CreateWindowExW(
+                kind,
+                class,
+                title,
+                WS_POPUP,
+                0,
+                0,
+                w,
+                h,
+                nobody,
+                nobody,
+                nobody,
+                nobody.cast_const(),
+            );
+            assert!(!window.is_null(), "there is no mirror");
+            SetLayeredWindowAttributes(window, 0, 0, LWA_ALPHA);
+            let mut how: DWM_THUMBNAIL_PROPERTIES = zeroed();
+            how.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE;
+            (how.rcDestination.right, how.rcDestination.bottom) = (w, h);
+            how.fVisible = 1;
+            let mut id = 0;
+            DwmRegisterThumbnail(window, of.0 as HWND, &raw mut id);
+            DwmUpdateThumbnailProperties(id, &raw const how);
+            ShowWindow(window, SW_SHOWNOACTIVATE);
+            Self { of, window }
+        }
+    }
+
+    /// What to take a photo of instead of this window.
+    fn of(window: Handle, size: Vec2) -> HWND {
+        // SAFETY: Windows checks the handle.
+        let kind = unsafe { GetWindowLongW(window.0 as HWND, GWL_EXSTYLE) } as u32;
+        if kind & WS_EX_NOREDIRECTIONBITMAP == 0 {
+            return window.0 as HWND;
+        }
+        MIRROR.with_borrow_mut(|mirror| {
+            let known = mirror.take().filter(|mirror| mirror.of == window);
+            mirror
+                .insert(known.unwrap_or_else(|| Self::new(window, size)))
+                .window
+        })
+    }
+}
+
+impl Drop for Mirror {
+    fn drop(&mut self) {
+        // SAFETY: the window belongs to this thread. Its picture goes away with it.
+        unsafe { DestroyWindow(self.window) };
+    }
+}
+
 /// What there is to be seen on a window.
 pub struct Photo {
     place: Rect,
@@ -573,7 +674,7 @@ impl Photo {
             );
             assert!(!bitmap.is_null(), "there is no room for {place:?}");
             let before = SelectObject(dc, bitmap);
-            let is_there = PrintWindow(window.0 as HWND, dc, EVERYTHING) != 0;
+            let is_there = PrintWindow(Mirror::of(window, place.size()), dc, EVERYTHING) != 0;
             GdiFlush();
             let pixels = std::slice::from_raw_parts(to.cast::<u32>(), (w * h) as usize).to_vec();
             SelectObject(dc, before);
@@ -584,24 +685,33 @@ impl Photo {
     }
 
     /// The smallest part of `area` with everything in there that has this colour, as Windows
-    /// writes it.
+    /// writes it. Where a picture fades in front of the same one, that is rounded.
     pub fn find(&self, color: u32, area: Rect) -> Option<Rect> {
+        const ROUNDED: u8 = 2;
         let [r, g, b, _] = color.to_le_bytes();
-        let color = u32::from_be_bytes([0, r, g, b]);
+        let is_same = |pixel: u32| {
+            let [_, red, green, blue] = pixel.to_be_bytes();
+            let parts = [(red, r), (green, g), (blue, b)];
+            parts.iter().all(|(a, b)| a.abs_diff(*b) <= ROUNDED)
+        };
         let width = self.place.w as usize;
-        let is_in =
-            |row: &(usize, &[u32])| (area.y..area.max().y).contains(&(self.place.y + row.0 as f64));
-        let rows = self.pixels.chunks(width).enumerate().filter(is_in);
+        let corner = self.place.min();
+        let is_in = |x: usize, y: usize| area.contains(corner + vec2(x as f64, y as f64));
+        let rows = self.pixels.chunks(width).enumerate();
         let ends = rows.filter_map(|(y, row)| {
-            let is_it = |pixel: &u32| pixel & 0x00ff_ffff == color;
-            Some((y, row.iter().position(is_it)?, row.iter().rposition(is_it)?))
+            let is_it = |(x, pixel): (usize, &u32)| is_same(*pixel) && is_in(x, y);
+            let mut all = row.iter().enumerate().filter(|it| is_it(*it));
+            let (left, _) = all.next()?;
+            Some((y, left, all.next_back().map_or(left, |(right, _)| right)))
         });
         let around = ends.map(|(y, left, right)| [left, y, right + 1, y + 1]);
         let [left, top, right, bottom] =
             around.reduce(|a, b| [a[0].min(b[0]), a[1], a[2].max(b[2]), b[3]])?;
         let size = vec2((right - left) as f64, (bottom - top) as f64);
-        let corner = self.place.min() + vec2(left as f64, top as f64);
-        Some(Rect::from_min_size(corner, size))
+        Some(Rect::from_min_size(
+            corner + vec2(left as f64, top as f64),
+            size,
+        ))
     }
 }
 

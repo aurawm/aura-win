@@ -23,9 +23,19 @@ headings that have no entries for a release.
   button moves it, and the right one resizes it at the closest corner. The program does not hear of
   these clicks, unless it fills the screen or gets all keys. `drag-with-modifier` turns that off.
 - Windows glide to their new place and size when tiles change places, make room, turn from side by
-  side to one above the other, or get larger with a key. The graphics card does that. Programs draw
-  their window only once, and one does not see them do it. `glide-time` in the configuration says
-  how long it takes. 0 turns it off, and so does the setting "Animation effects" of Windows.
+  side to one above the other, or get larger with a key. The compositor of Windows moves them as
+  often as the screen shows a new picture, however busy the programs are. Those draw their window
+  only once, and one does not see them do it. A window that has just opened or come back is at its
+  place at once, and one that you carry stays in front. `glide-time` in the configuration says how
+  long it takes. 0 turns it off, and so does the setting "Animation effects" of Windows.
+- Floating windows are always on top, whatever you click or point at, except
+  where a window fills the screen. Tiles never are, even if their program is set to be, as some
+  terminals are. So they glide like the others and hide no floating window. All windows are as they
+  were when aura-win stops.
+- Going to another of the nine screens of a workspace has everything slide past, together with what
+  lies in between. So does going to another workspace: one with a higher number comes from the
+  right. Whoever turns back on the way does so without a jump. That also takes as long as
+  `glide-time` says.
 - A window gets the focus when the mouse points at it, and the cursor goes along when a key takes
   you to another window or screen. `focus-follows-mouse` and `cursor-follows-focus` turn that off.
 - A bar at the top of each screen shows the workspaces that have windows, which one you are on, the

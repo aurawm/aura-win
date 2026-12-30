@@ -6,21 +6,24 @@
 //! more, is in front of the live one before the program hears of its new size, and fades once it
 //! has had time to draw.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::curtain::Moved;
+use super::fade::{BLEND, Fade};
+use super::in_pixels;
+use super::views::{View, Views};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::glide::Glide;
-use crate::manager::{Handle, is_same};
+use crate::manager::{Handle, Slide, Way, is_same};
 
 /// How long a picture waits at its goal for a window that has not done anything yet, counted from
 /// when that was asked, in seconds.
 const PATIENCE: f64 = 0.5;
+/// So long after somebody has asked for it, in seconds, a window goes to its place even if one sees
+/// that. If it still does not rest so long after the end, one sees the window itself from then on.
+const LONGEST_WAIT: f64 = 1.0;
 /// How long a program gets to draw its window after that has its new size, in seconds.
 const EFFORT: f64 = 0.1;
-/// How long a still takes to fade, in seconds. If there is time, it does so at the end of the way,
-/// where the picture hardly moves any more.
-const BLEND: f64 = 0.1;
 
 /// The bar above a window, with its tabs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,6 +33,8 @@ struct Tabs {
     offset: Vec2,
     wider: f64,
     height: f64,
+    /// Windows shows a live picture with the old size for a moment, so there is a still as well.
+    front: Front,
 }
 
 impl Tabs {
@@ -40,7 +45,14 @@ impl Tabs {
             offset: place.min() - outer.min(),
             wider: place.w - outer.w,
             height: place.h,
+            front: Front::Nothing,
         }
+    }
+
+    /// Has it be ready for another size, or not. `last` is what was in front of the bar before.
+    fn ready(self, last: Option<Front>, changes_size: bool) -> Self {
+        let front = Front::new(last, changes_size);
+        Self { front, ..self }
     }
 
     /// The other way round.
@@ -48,21 +60,19 @@ impl Tabs {
         let size = vec2(outer.w + self.wider, self.height);
         Rect::from_min_size(outer.min() + self.offset, size)
     }
-}
 
-/// Rounds all edges, so that windows next to each other stay so.
-fn in_pixels(place: Rect) -> Rect {
-    let (min, max) = (place.min().round(), place.max().round());
-    Rect::from_min_size(min, max - min)
-}
-
-pub fn around(a: Rect, b: Rect) -> Rect {
-    let (min, max) = (a.min().min(b.min()), a.max().max(b.max()));
-    Rect::from_min_size(min, max - min)
+    /// The picture of the bar, if there is this one of the window.
+    fn along(&self, window: Moved) -> Moved {
+        Moved {
+            glide: (window.glide).along_the_top(self.offset, self.wider, self.height),
+            still: self.front.still(),
+            ..window
+        }
+    }
 }
 
 pub fn is_inside(part: Rect, whole: Rect) -> bool {
-    around(part, whole) == whole
+    part.around(whole) == whole
 }
 
 /// What is in front of the live picture of a window.
@@ -76,7 +86,7 @@ pub enum Front {
         picture: Handle,
         /// Not before this it is what it is called.
         is_still: bool,
-        opacity: f64,
+        fade: Fade,
     },
 }
 
@@ -91,39 +101,34 @@ impl Front {
     }
 
     /// Whether nobody would see the program draw now.
-    fn is_shut(self) -> bool {
+    fn is_shut(self, now: f64) -> bool {
         match self {
             Self::Nothing => true,
             Self::Wanted => false,
-            Self::Still {
-                is_still, opacity, ..
-            } => is_still && opacity >= 1.0,
+            Self::Still { is_still, fade, .. } => is_still && fade.at(now) >= 1.0,
         }
     }
 
-    /// Fades for so many seconds, or comes back.
-    fn turn(&mut self, is_to_fade: bool, seconds: f64) {
+    /// Fades from now on, or comes back.
+    fn turn(&mut self, is_to_fade: bool, now: f64) {
         let Self::Still {
             is_still: true,
-            opacity,
+            fade,
             ..
         } = self
         else {
             return;
         };
-        let step = seconds / BLEND;
-        *opacity = (*opacity + if is_to_fade { -step } else { step }).clamp(0.0, 1.0);
-        if *opacity <= 0.0 {
+        *fade = fade.turned(is_to_fade, now);
+        if fade.at(now) <= 0.0 {
             *self = Self::Nothing;
         }
     }
 
     /// The still, and how much of it there is to be seen.
-    pub fn still(self) -> Option<(Handle, f64)> {
+    pub fn still(self) -> Option<(Handle, Fade)> {
         match self {
-            Self::Still {
-                picture, opacity, ..
-            } => Some((picture, opacity)),
+            Self::Still { picture, fade, .. } => Some((picture, fade)),
             _ => None,
         }
     }
@@ -132,14 +137,23 @@ impl Front {
 /// A window whose picture is on its way.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Trip {
+    /// Of the picture. If a view shows it, that is where it is in the workspace.
     glide: Glide,
+    /// The screen of that view.
+    screen: Option<Rect>,
+    /// Where the window itself belongs.
+    to: Rect,
+    /// Whether it goes where nobody sees it. Then it stays as large as it is.
+    leaves: bool,
     /// How long that is to take.
     time: f64,
-    /// Whether one has seen the picture move.
+    /// Whether the picture is on its way already.
     has_started: bool,
-    /// Where the window itself was before it was asked to go to the goal, and when that was.
+    /// Where the window itself was before it was asked to go there, and when that was.
     from: Rect,
     asked_at: Option<f64>,
+    /// Since when the window waits to be asked, wherever it was to go meanwhile.
+    sent_at: f64,
     /// Where it was asked to go before that. Its program may still be busy with it.
     earlier: Option<Rect>,
     /// Where the window itself was last, and since when.
@@ -154,26 +168,108 @@ impl Trip {
     /// it was on its way to somewhere else.
     pub fn new(from: Rect, to: Rect, now: f64, time: f64, last: Option<Self>) -> Option<Self> {
         let glide = match &last {
-            Some(last) => last.glide.turn(to, now, time),
+            // The way may be too short to follow, but one still sees the picture.
+            Some(last) => last.glide.turn(to, now, time).or_else(|| {
+                let is_needed = !last.has_been_asked() || !last.is_bare();
+                is_needed.then(|| Glide::ended(to, now, time))
+            }),
             None => Glide::new(from, to, now, time),
         };
+        glide.map(|glide| Self::with(glide, [from, to], now, time, last))
+    }
+
+    /// The same for one that a view shows.
+    fn turn_in(self, view: &View, [from, to]: [Rect; 2], now: f64, time: f64) -> Self {
+        let goal = to.translated(view.goal());
+        let glide = self.glide.turn(goal, now, time);
+        let glide = glide.unwrap_or_else(|| Glide::ended(goal, now, time));
+        Self::with(glide, [from, to], now, time, Some(self))
+    }
+
+    /// For one that comes along with a view.
+    fn along(view: &View, from: Rect, way: Way, now: f64, time: f64, last: Option<Self>) -> Self {
+        let leaves = way.seen[1] != way.to;
+        let to = if leaves {
+            from.moved_to(way.to.min())
+        } else {
+            way.to
+        };
+        let [seen, goal] = way.seen.map(|place| place.translated(view.goal()));
+        let before = last.map(|last| match last.screen == Some(view.screen) {
+            true => last.glide,
+            // From now on it is in the workspace, and not on the screen.
+            false => last.glide.translated(view.at(now)),
+        });
+        let glide = match before {
+            // It leaves, or only passes by.
+            Some(before) if leaves => Some(before),
+            Some(before) => before.turn(goal, now, time),
+            None => Glide::new(seen, goal, now, time),
+        };
+        let glide = glide.unwrap_or_else(|| Glide::ended(goal, now, time));
+        let is_there = from == to && last.is_none_or(|last| !last.has_been_asked());
+        Self {
+            screen: Some(view.screen),
+            leaves,
+            asked_at: is_there.then_some(now),
+            ..Self::with(glide, [from, to], now, time, last)
+        }
+    }
+
+    fn with(glide: Glide, [from, to]: [Rect; 2], now: f64, time: f64, last: Option<Self>) -> Self {
         let changes_size = from.size().round() != to.size().round();
-        glide.map(|glide| Self {
+        let has_waited = last.filter(|last| !last.has_been_asked());
+        let bar = last.and_then(|last| last.bar);
+        Self {
             glide,
+            screen: last.and_then(|last| last.screen),
+            to,
+            leaves: false,
             time,
             has_started: last.is_some_and(|last| last.has_started),
             from,
             asked_at: None,
-            earlier: last.map(|last| last.glide.goal()),
+            sent_at: has_waited.map_or(now, |last| last.sent_at),
+            earlier: last.map(|last| last.to),
             real: from,
             since: now,
             front: Front::new(last.map(|last| last.front), changes_size),
-            bar: last.and_then(|last| last.bar),
-        })
+            bar: bar.map(|tabs| tabs.ready(Some(tabs.front), changes_size)),
+        }
     }
 
+    /// What is in front of its live picture, and in front of that of its bar.
+    fn fronts(&self) -> impl Iterator<Item = Front> + use<> {
+        let bar = self.bar.map(|tabs| tabs.front);
+        [self.front].into_iter().chain(bar)
+    }
+
+    fn fronts_mut(&mut self) -> impl Iterator<Item = &mut Front> {
+        let bar = self.bar.as_mut().map(|tabs| &mut tabs.front);
+        [&mut self.front].into_iter().chain(bar)
+    }
+
+    fn turn_fronts(&mut self, is_to_fade: bool, now: f64) {
+        self.fronts_mut()
+            .for_each(|front| front.turn(is_to_fade, now));
+    }
+
+    fn is_bare(&self) -> bool {
+        self.fronts().all(|front| front == Front::Nothing)
+    }
+
+    /// Where the window itself belongs.
     pub fn goal(&self) -> Rect {
-        self.glide.goal()
+        self.to
+    }
+
+    /// What there is to be seen of it, from now on.
+    fn seen(&self, view: Option<&View>) -> Moved {
+        Moved {
+            glide: self.glide,
+            view: view.map(|view| (view.part, view.glide())),
+            still: self.front.still(),
+        }
     }
 
     pub fn has_been_asked(&self) -> bool {
@@ -181,50 +277,68 @@ impl Trip {
     }
 
     /// All of the screen where there may be something to see of it.
-    fn region(&self, now: f64) -> Rect {
-        let goal = self.glide.goal();
-        let windows = around(around(self.from, goal), in_pixels(self.glide.place(now)));
+    fn region(&self, view: Option<&View>, now: f64) -> Rect {
+        if let Some(view) = view {
+            return view.part;
+        }
+        let goal = self.to;
+        let windows = self
+            .from
+            .around(goal)
+            .around(in_pixels(self.glide.place(now)));
         self.bar.map_or(windows, |tabs| {
-            around(windows, around(tabs.place(self.from), tabs.place(goal)))
+            windows
+                .around(tabs.place(self.from))
+                .around(tabs.place(goal))
         })
     }
 
-    fn is_behind(&self, curtain: Option<Rect>, now: f64) -> bool {
-        curtain.is_some_and(|curtain| is_inside(self.region(now), curtain))
+    fn is_behind(&self, curtain: Option<Rect>, view: Option<&View>, now: f64) -> bool {
+        curtain.is_some_and(|curtain| is_inside(self.region(view, now), curtain))
     }
 
     /// Where the window itself and its bar belong.
     pub fn orders(&self, window: Handle) -> impl Iterator<Item = Order> + use<> {
-        let goal = self.glide.goal();
+        let goal = self.to;
         let bar = self.bar.map(|tabs| (tabs.bar, tabs.place(goal)));
         [(window, goal)].into_iter().chain(bar)
     }
 
-    /// Goes on while the window itself is at `real`, `seconds` after the last picture. Says whether
-    /// there is still something else to see than the window where it is.
-    fn step(&mut self, real: Rect, now: f64, seconds: f64) -> bool {
+    /// Goes on while the window itself is at `real`. Says whether there is still something else to
+    /// see than the window where it is.
+    fn step(&mut self, view: Option<&View>, real: Rect, now: f64) -> bool {
         if real != self.real {
             (self.real, self.since) = (real, now);
         }
-        let (goal, is_over) = (self.glide.goal(), self.glide.is_over(now));
+        let is_over = self.glide.is_over(now) && view.is_none_or(|view| view.is_over(now));
+        let end = view.map_or(f64::NEG_INFINITY, View::end);
+        let end = self.glide.end().max(end);
         let Some(asked_at) = self.asked_at else {
-            self.front.turn(false, seconds);
+            self.turn_fronts(false, now);
             return true;
         };
-        if is_same(real, goal) {
-            let has_drawn = now >= self.since + EFFORT && now >= self.glide.end() - BLEND;
-            self.front.turn(has_drawn, seconds);
-            return !is_over || self.front != Front::Nothing;
+        if now > asked_at + self.time + LONGEST_WAIT {
+            return false;
+        }
+        if is_same(real, self.to) {
+            let has_drawn = now >= self.since + EFFORT && now >= end - BLEND;
+            self.turn_fronts(has_drawn, now);
+            return !is_over || !self.is_bare();
         }
         let is_late = |earlier| is_same(real, earlier);
         if real == self.from || self.earlier.is_some_and(is_late) {
             // Its program has not got to it yet.
             return !is_over || now - asked_at < PATIENCE;
         }
-        // It does not want that size, or somebody else has moved it.
-        let turned = self.glide.turn(real, now, self.time);
-        self.glide = turned.unwrap_or_else(|| Glide::ended(real, now, self.time));
-        turned.is_some() || self.front != Front::Nothing
+        // It does not want that size, or somebody else has moved it. In a workspace it is as far
+        // from its place as on the screen.
+        let goal = self.glide.goal();
+        let (min, max) = (real.min() - self.to.min(), real.max() - self.to.max());
+        let goal = Rect::from_min_size(goal.min() + min, goal.size() + max - min);
+        let turned = self.glide.turn(goal, now, self.time);
+        self.glide = turned.unwrap_or_else(|| Glide::ended(goal, now, self.time));
+        self.to = real;
+        turned.is_some() || !is_over || !self.is_bare()
     }
 }
 
@@ -234,45 +348,99 @@ pub type Order = (Handle, Rect);
 #[derive(Default)]
 pub struct Trips {
     pub all: BTreeMap<Handle, Trip>,
+    views: Views,
+    /// The window that somebody carries.
+    pub held: Option<Handle>,
     /// When the last picture was.
     pub last: f64,
     pub is_over: bool,
 }
 
 impl Trips {
-    pub fn region(&self) -> Option<Rect> {
-        let regions = self.all.values().map(|trip| trip.region(self.last));
-        regions.reduce(around)
+    /// Has a window glide to `to`. It is at `from` itself. Says whether there is something to see.
+    pub fn send(&mut self, window: Handle, from: Rect, to: Rect, now: f64, time: f64) -> bool {
+        let last = self.all.remove(&window);
+        let view = last.and_then(|last| self.views.of(last.screen).copied());
+        let trip = match (last, view) {
+            (Some(last), Some(view)) => Some(last.turn_in(&view, [from, to], now, time)),
+            _ => Trip::new(from, to, now, time, last),
+        };
+        let is_any = trip.is_some();
+        self.all.extend(trip.map(|trip| (window, trip)));
+        is_any
     }
 
-    /// Where the pictures are to be at `now`, unless they show windows where they are. `real` says
+    /// Has a window come along with a view.
+    pub fn slide(&mut self, window: Handle, from: Rect, way: Way, slide: &Slide, now: f64) {
+        let view = self.views.send(slide, now);
+        let last = self.all.remove(&window);
+        let trip = Trip::along(&view, from, way, now, slide.time, last);
+        self.all.insert(window, trip);
+    }
+
+    /// Whether a window comes along with a view, and nobody knows whether it has tabs.
+    pub fn is_without_bar(&self, window: Handle) -> bool {
+        let trip = self.all.get(&window);
+        trip.is_some_and(|trip| trip.screen.is_some() && trip.bar.is_none())
+    }
+
+    /// Whether the view of this screen is still on its way.
+    pub fn is_sliding(&self, screen: Rect, now: f64) -> bool {
+        self.views
+            .of(Some(screen))
+            .is_some_and(|view| !view.is_over(now))
+    }
+
+    /// Has everything that slides on this screen be where it belongs.
+    pub fn end_slide(&mut self, screen: Rect) -> Vec<Order> {
+        let is_it = |trip: &Trip| trip.screen == Some(screen);
+        let (ended, others) = std::mem::take(&mut self.all)
+            .into_iter()
+            .partition(|(_, trip)| is_it(trip));
+        self.all = others;
+        self.views.retain(|other| other != screen);
+        last_orders(ended)
+    }
+
+    /// All windows and bars that are on their way.
+    pub fn windows(&self) -> BTreeSet<Handle> {
+        let all = self.all.iter();
+        let orders = all.flat_map(|(window, trip)| trip.orders(*window));
+        orders.map(|(window, _)| window).collect()
+    }
+
+    pub fn region(&self) -> Option<Rect> {
+        let view = |trip: &Trip| self.views.of(trip.screen);
+        let regions = (self.all.values()).map(|trip| trip.region(view(trip), self.last));
+        regions.reduce(Rect::around)
+    }
+
+    /// How the pictures go on from `now` on, unless they show windows where they are. `real` says
     /// where a window itself is, if something may happen to it.
     pub fn go_on(
         &mut self,
         now: f64,
-        visible: Option<Rect>,
         real: impl Fn(Handle) -> Option<Rect>,
     ) -> BTreeMap<Handle, Moved> {
-        let last = std::mem::replace(&mut self.last, now);
+        self.last = now;
+        self.views.go_on(now);
+        let views = &self.views;
         let mut places = BTreeMap::new();
         self.all.retain(|window, trip| {
+            let view = views.of(trip.screen);
             if !trip.has_started {
-                trip.has_started = trip.is_behind(visible, now);
-                // The picture before this one has shown it where it was.
-                trip.glide = trip
-                    .glide
-                    .starting(if trip.has_started { last } else { now });
+                (trip.glide, trip.has_started) = (trip.glide.starting(now), true);
             }
-            let goes_on = real(*window).is_some_and(|real| trip.step(real, now, now - last));
+            let goes_on = real(*window).is_some_and(|it| trip.step(view, it, now));
             if goes_on {
-                let place = in_pixels(trip.glide.place(now));
-                let still = trip.front.still();
-                places.insert(*window, Moved { place, still });
-                let bar = trip.bar.map(|tabs| (tabs.bar, tabs.place(place).into()));
+                let moved = trip.seen(view);
+                places.insert(*window, moved);
+                let bar = trip.bar.map(|tabs| (tabs.bar, tabs.along(moved)));
                 places.extend(bar);
             }
             goes_on
         });
+        self.forget_views();
         places
     }
 
@@ -281,396 +449,105 @@ impl Trips {
         let now = self.last;
         let mut orders = Vec::new();
         for (window, trip) in &mut self.all {
-            let is_hidden = trip.front.is_shut() && trip.is_behind(safe, now);
-            if trip.asked_at.is_some() || !is_hidden {
+            let is_behind = trip.is_behind(safe, self.views.of(trip.screen), now);
+            let is_hidden = is_behind && trip.fronts().all(|front| front.is_shut(now));
+            let is_overdue = now > trip.sent_at + LONGEST_WAIT;
+            if trip.asked_at.is_some() || !(is_hidden || is_overdue) {
                 continue;
             }
             if let Some(real) = real(*window) {
                 (trip.from, trip.asked_at) = (real, Some(now));
+                if trip.leaves {
+                    trip.to = real.moved_to(trip.to.min());
+                }
                 orders.extend(trip.orders(*window));
             }
         }
         orders
     }
 
-    /// Which windows need a still.
+    /// Which windows and bars need a still.
     pub fn without_still(&self) -> Vec<Handle> {
-        let all = self.all.iter();
-        let are_waiting = all.filter(|(_, trip)| trip.front == Front::Wanted);
-        are_waiting.map(|(window, _)| *window).collect()
+        let fronts = self.all.iter().flat_map(|(window, trip)| {
+            let bar = trip.bar.map(|tabs| (tabs.bar, tabs.front));
+            [(*window, trip.front)].into_iter().chain(bar)
+        });
+        let are_waiting = fronts.filter(|(_, front)| *front == Front::Wanted);
+        are_waiting.map(|(window, _)| window).collect()
     }
 
     /// There is a picture that is about to become a still, or none.
     pub fn take_still(&mut self, window: Handle, picture: Option<Handle>) {
+        let new = picture.map_or(Front::Nothing, |picture| Front::Still {
+            picture,
+            is_still: false,
+            fade: Fade::GONE,
+        });
         if let Some(trip) = self.all.get_mut(&window) {
-            trip.front = picture.map_or(Front::Nothing, |picture| Front::Still {
-                picture,
-                is_still: false,
-                opacity: 0.0,
-            });
+            trip.front = new;
         }
+        let bars = self.all.values_mut().filter_map(|trip| trip.bar.as_mut());
+        bars.filter(|tabs| tabs.bar == window)
+            .for_each(|tabs| tabs.front = new);
     }
 
     /// From now on this picture does not change any more. It looks the same as the live one until
     /// the program draws something.
     pub fn freeze(&mut self, still: Handle) {
-        for trip in self.all.values_mut() {
+        for front in self.all.values_mut().flat_map(Trip::fronts_mut) {
             if let Front::Still {
                 picture,
                 is_still: is_still @ false,
-                opacity,
-            } = &mut trip.front
+                fade,
+            } = front
                 && *picture == still
             {
-                (*is_still, *opacity) = (true, 1.0);
+                (*is_still, *fade) = (true, Fade::WHOLE);
             }
         }
     }
 
     pub fn needs(&self, still: Handle) -> bool {
-        let stills = self.all.values().filter_map(|trip| trip.front.still());
-        { stills }.any(|(picture, _)| picture == still)
+        let fronts = self.all.values().flat_map(Trip::fronts);
+        { fronts.filter_map(Front::still) }.any(|(picture, _)| picture == still)
     }
 
     /// Has a bar go along with its window if that is on its way. `place` is where it belongs in
     /// the end. Says where it belongs now.
     pub fn attach(&mut self, bar: Handle, window: Handle, place: Rect) -> Rect {
         let is_it = |trip: &&mut Trip| trip.bar.is_some_and(|tabs| tabs.bar == bar);
-        for trip in self.all.values_mut().filter(is_it) {
-            trip.bar = None;
-        }
+        let others = self.all.values_mut().filter(is_it);
+        let last = others.filter_map(|trip| trip.bar.take()).last();
         let Some(trip) = self.all.get_mut(&window) else {
             return place;
         };
-        let tabs = Tabs::new(bar, place, trip.glide.goal());
-        trip.bar = Some(tabs);
-        match trip.asked_at {
-            Some(_) => place,
-            None => tabs.place(trip.from),
-        }
+        let tabs = Tabs::new(bar, place, trip.to);
+        let now = tabs.place(trip.from);
+        let is_there = trip.has_been_asked();
+        let changes_size = !is_there && now.size().round() != place.size().round();
+        trip.bar = Some(tabs.ready(last.map(|last| last.front), changes_size));
+        if is_there { place } else { now }
     }
 
     /// Has all windows be where they belong, without anything to see.
     pub fn jump(&mut self) -> Vec<Order> {
-        let all = std::mem::take(&mut self.all).into_iter();
-        let waiting = all.filter(|(_, trip)| trip.asked_at.is_none());
-        let orders = waiting.flat_map(|(window, trip)| trip.orders(window));
-        orders.collect()
+        self.views = Views::default();
+        last_orders(std::mem::take(&mut self.all))
     }
+
+    fn forget_views(&mut self) {
+        let all = &self.all;
+        let is_needed = |screen| all.values().any(|trip| trip.screen == Some(screen));
+        self.views.retain(is_needed);
+    }
+}
+
+/// What windows and bars still have to hear if nobody is to see any more how they get there.
+fn last_orders(trips: BTreeMap<Handle, Trip>) -> Vec<Order> {
+    let waiting = trips.into_iter().filter(|(_, trip)| !trip.has_been_asked());
+    let orders = waiting.flat_map(|(window, trip)| trip.orders(window));
+    orders.collect()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const WINDOW: Handle = Handle(1);
-    const BAR: Handle = Handle(3);
-    const STILL: Handle = Handle(4);
-    const FROM: Rect = Rect::new(0.0, 0.0, 500.0, 400.0);
-    const TO: Rect = Rect::new(1000.0, 200.0, 800.0, 300.0);
-    const SCREEN: Rect = Rect::new(0.0, 0.0, 1920.0, 1080.0);
-    const TIME: f64 = 0.2;
-    const PICTURE: f64 = 1.0 / 60.0;
-
-    fn trip(from: Rect, to: Rect, last: Option<Trip>) -> Trip {
-        Trip::new(from, to, 0.0, TIME, last).unwrap()
-    }
-
-    /// One window behind a curtain, which does what it is asked a while later.
-    struct Scene {
-        trips: Trips,
-        window: Rect,
-        delay: f64,
-        /// When it does what.
-        queue: Vec<(f64, Rect)>,
-        now: f64,
-        count: u32,
-        /// What there is if somebody needs one, and since which picture.
-        still: Option<Handle>,
-        still_since: u32,
-    }
-
-    impl Scene {
-        fn new(delay: f64) -> Self {
-            let all = [(WINDOW, trip(FROM, TO, None))].into();
-            Self {
-                trips: Trips {
-                    all,
-                    ..Trips::default()
-                },
-                window: FROM,
-                delay,
-                queue: Vec::new(),
-                now: 0.0,
-                count: 0,
-                still: Some(STILL),
-                still_since: 0,
-            }
-        }
-
-        /// Where the pictures are next, and what the windows are asked then. `answer` says what
-        /// a window makes of a place.
-        fn step(&mut self, answer: impl Fn(Rect) -> Rect) -> (BTreeMap<Handle, Moved>, Vec<Order>) {
-            self.now += PICTURE;
-            let since = |least| (self.count >= least).then_some(SCREEN);
-            let (visible, safe) = (since(1), since(2));
-            self.count += 1;
-            let due = |(at, _): &(f64, Rect)| *at <= self.now;
-            while self.queue.first().is_some_and(due) {
-                self.window = answer(self.queue.remove(0).1);
-            }
-            for window in self.trips.without_still() {
-                self.trips.take_still(window, self.still);
-                self.still_since = self.count;
-            }
-            if self.count >= self.still_since + 2 {
-                self.trips.freeze(STILL);
-            }
-            let places = self.trips.go_on(self.now, visible, |_| Some(self.window));
-            let orders = self.trips.ask(safe, |_| Some(self.window));
-            let at = self.now + self.delay;
-            self.queue.extend(orders.iter().map(|(_, to)| (at, *to)));
-            (places, orders)
-        }
-
-        /// The same, with the window itself if there is no picture of it.
-        fn picture(&mut self, answer: impl Fn(Rect) -> Rect) -> (Rect, Vec<Order>) {
-            let (places, orders) = self.step(answer);
-            let place = places.get(&WINDOW).map(|moved| moved.place);
-            (place.unwrap_or(self.window), orders)
-        }
-
-        fn film(&mut self, count: usize, answer: impl Fn(Rect) -> Rect) -> Vec<Rect> {
-            (0..count).map(|_| self.picture(&answer).0).collect()
-        }
-
-        /// How much there is to be seen of the still, picture by picture, and whether the window
-        /// has got its new size meanwhile and for how long.
-        fn stills(&mut self, count: usize) -> Vec<(f64, Option<f64>)> {
-            let mut since = None;
-            let mut picture = |_| {
-                let moved = self.step(|to| to).0.get(&WINDOW).copied();
-                if self.window == TO {
-                    since = since.or(Some(self.now));
-                }
-                let still = moved.and_then(|moved| moved.still);
-                (
-                    still.map_or(0.0, |still| still.1),
-                    since.map(|since| self.now - since),
-                )
-            };
-            (0..count).map(&mut picture).collect()
-        }
-    }
-
-    fn longest_step(film: &[Rect]) -> f64 {
-        let step = |two: &[Rect]| {
-            let (min, max) = (two[1].min() - two[0].min(), two[1].max() - two[0].max());
-            min.length().max(max.length())
-        };
-        film.windows(2).map(step).fold(0.0, f64::max)
-    }
-
-    #[test]
-    fn a_window_only_hears_of_it_once_the_curtain_hides_it() {
-        let mut scene = Scene::new(0.0);
-        assert_eq!(scene.picture(|to| to), (FROM, vec![]));
-        // The curtain is there, and the picture moves.
-        let (second, orders) = scene.picture(|to| to);
-        assert!(second.x > FROM.x && orders.is_empty());
-        assert_eq!(scene.picture(|to| to).1, [(WINDOW, TO)]);
-        // Once is enough.
-        for _ in 0..60 {
-            assert!(scene.picture(|to| to).1.is_empty());
-        }
-        assert!(scene.trips.all.is_empty());
-    }
-
-    #[test]
-    fn one_does_not_see_how_long_the_program_takes() {
-        let films = [0.0, 0.03, 0.1, 0.24].map(|delay| Scene::new(delay).film(30, |to| to));
-        assert!(films.iter().all(|film| *film == films[0]), "{films:?}");
-        let film = &films[0];
-        assert!(film.windows(2).all(|two| two[1].x >= two[0].x), "{film:?}");
-        assert!(longest_step(film) < 300.0, "{film:?}");
-        assert_eq!(film[29], TO);
-        // If it takes even longer, the picture waits for it, but not forever.
-        assert_eq!(Scene::new(0.4).film(60, |to| to)[..30], film[..]);
-        let hung = Scene::new(9.0).film(60, |to| to);
-        assert_eq!((hung[25], hung[59]), (TO, FROM));
-    }
-
-    #[test]
-    fn a_picture_ends_where_its_window_really_is() {
-        // This one is never narrower than that, and only comes in whole characters.
-        let least = |to: Rect| Rect::new(to.x, to.y, to.w.max(1000.0), to.h - 13.0);
-        for delay in [0.0, 0.05, 0.1] {
-            let mut scene = Scene::new(delay);
-            let film = scene.film(60, least);
-            assert_eq!(film[59], least(TO));
-            assert!(longest_step(&film) < 300.0, "{film:?}");
-            // It does not get there with a jump.
-            assert!(longest_step(&film[10..]) < 60.0, "{film:?}");
-        }
-    }
-
-    #[test]
-    fn a_picture_does_not_go_where_its_window_was_to_go_before() {
-        let middle = Rect::new(300.0, 0.0, 500.0, 400.0);
-        let mut scene = Scene::new(0.08);
-        let last = Trip {
-            has_started: true,
-            asked_at: Some(0.0),
-            ..trip(FROM, middle, None)
-        };
-        scene.trips.all = [(WINDOW, trip(FROM, TO, Some(last)))].into();
-        // It has not even begun with that.
-        scene.queue = vec![(0.07, middle)];
-        let film = scene.film(60, |to| to);
-        assert!(film.windows(2).all(|two| two[1].x >= two[0].x), "{film:?}");
-        assert_eq!(film[59], TO);
-    }
-
-    #[test]
-    fn one_does_not_see_a_program_draw() {
-        for delay in [0.0, 0.05, 0.2] {
-            let stills = Scene::new(delay).stills(60);
-            for (still, since) in &stills {
-                // Nothing of the live picture until the program has had time to draw.
-                let is_hidden = since.is_none_or(|since| since < EFFORT);
-                assert!(!is_hidden || since.is_none() || *still == 1.0, "{stills:?}");
-            }
-            // Then it fades, without a jump and without coming back.
-            let fading = &stills[stills
-                .iter()
-                .position(|(_, since)| since.is_some())
-                .unwrap()..];
-            let steps = fading.windows(2).map(|two| two[0].0 - two[1].0);
-            let is_even = |step: f64| (-1e-9..=PICTURE / BLEND + 1e-9).contains(&step);
-            assert!({ steps }.all(is_even), "{stills:?}");
-            assert_eq!(stills[59].0, 0.0);
-        }
-    }
-
-    #[test]
-    fn a_window_has_to_wait_for_its_still() {
-        let mut scene = Scene::new(0.0);
-        assert_eq!(scene.trips.without_still(), [WINDOW]);
-        // One that is only about to become one hides nothing.
-        scene.trips.take_still(WINDOW, Some(STILL));
-        for _ in 0..3 {
-            scene.trips.go_on(0.1, Some(SCREEN), |_| Some(FROM));
-            assert!(scene.trips.ask(Some(SCREEN), |_| Some(FROM)).is_empty());
-        }
-        assert!(scene.trips.needs(STILL) && scene.trips.without_still().is_empty());
-        scene.trips.freeze(STILL);
-        let orders = scene.trips.ask(Some(SCREEN), |_| Some(FROM));
-        assert_eq!(orders, [(WINDOW, TO)]);
-    }
-
-    #[test]
-    fn windows_also_glide_without_stills() {
-        // Windows does not make any, or a window only moves and there is nothing to draw.
-        let mut scene = Scene::new(0.0);
-        scene.still = None;
-        let mut only_moves = Scene::new(0.0);
-        let beside = FROM.translated(vec2(700.0, 0.0));
-        only_moves.trips.all = [(WINDOW, trip(FROM, beside, None))].into();
-        assert!(only_moves.trips.without_still().is_empty());
-        for (mut scene, goal) in [(scene, TO), (only_moves, beside)] {
-            scene.film(2, |to| to);
-            assert_eq!(scene.picture(|to| to).1, [(WINDOW, goal)]);
-            assert_eq!(scene.film(40, |to| to)[39], goal);
-            assert!(scene.trips.all.is_empty());
-        }
-    }
-
-    #[test]
-    fn a_still_comes_back_before_a_window_changes_again() {
-        let mut scene = Scene::new(0.0);
-        // It has begun to fade.
-        let half = (0..60).find(|_| {
-            let still = scene.step(|to| to).0[&WINDOW].still;
-            still.is_some_and(|(_, opacity)| (0.2..0.8).contains(&opacity))
-        });
-        assert!(half.is_some());
-        let last = scene.trips.all.get(&WINDOW).copied();
-        let next = Trip::new(scene.window, FROM, scene.now, TIME, last).unwrap();
-        scene.trips.all.insert(WINDOW, next);
-        assert!(scene.trips.without_still().is_empty());
-        let mut last = 0.0;
-        loop {
-            let (places, orders) = scene.step(|to| to);
-            let opacity = places[&WINDOW].still.unwrap().1;
-            assert!(opacity > last);
-            last = opacity;
-            if !orders.is_empty() {
-                break;
-            }
-        }
-        assert_eq!(last, 1.0);
-        scene.film(60, |to| to);
-        assert!(scene.trips.all.is_empty() && scene.window == FROM);
-    }
-
-    #[test]
-    fn a_window_that_somebody_takes_is_where_it_is() {
-        let mut scene = Scene::new(0.0);
-        scene.film(5, |to| to);
-        let places = scene.trips.go_on(0.1, Some(SCREEN), |_| None);
-        assert!(places.is_empty());
-        assert!(scene.trips.all.is_empty());
-    }
-
-    #[test]
-    fn nothing_moves_where_there_is_no_curtain() {
-        let mut trips = Trips {
-            all: [(WINDOW, trip(FROM, TO, None))].into(),
-            ..Trips::default()
-        };
-        let small = Some(Rect::new(0.0, 0.0, 1000.0, 1000.0));
-        for picture in 1..60 {
-            let places = trips.go_on(f64::from(picture) * PICTURE, small, |_| Some(FROM));
-            assert_eq!(places[&WINDOW].place, FROM);
-            assert!(trips.ask(small, |_| Some(FROM)).is_empty());
-        }
-        assert_eq!(trips.region(), Some(around(FROM, TO)));
-        assert_eq!(trips.jump(), [(WINDOW, TO)]);
-    }
-
-    #[test]
-    fn a_bar_is_always_right_above_its_window() {
-        // The window has an invisible edge of 7 px on both sides.
-        let above = |outer: Rect| Rect::new(outer.x + 7.0, outer.y - 26.0, outer.w - 14.0, 26.0);
-        let mut scene = Scene::new(0.0);
-        assert_eq!(scene.trips.attach(BAR, Handle(2), above(TO)), above(TO));
-        // It stays where it is until the curtain hides it as well.
-        assert_eq!(scene.trips.attach(BAR, WINDOW, above(TO)), above(FROM));
-        let mut orders = Vec::new();
-        for _ in 0..10 {
-            let (places, new) = scene.step(|to| to);
-            assert_eq!(places[&BAR], above(places[&WINDOW].place).into());
-            orders.extend(new);
-        }
-        // That is above the screen at first, so the curtain has to be larger.
-        assert_eq!(orders, []);
-        assert_eq!(scene.trips.jump(), [(WINDOW, TO), (BAR, above(TO))]);
-    }
-
-    #[test]
-    fn a_bar_goes_with_the_window_that_can_be_seen() {
-        let bar = Rect::new(1000.0, 174.0, 800.0, 26.0);
-        let mut trips = Trips::default();
-        let (one, other) = (Handle(1), Handle(2));
-        trips.all = [one, other].map(|w| (w, trip(FROM, TO, None))).into();
-        trips.attach(BAR, one, bar);
-        trips.attach(BAR, other, bar);
-        assert_eq!(trips.all[&one].bar, None);
-        assert_eq!(trips.all[&other].bar.map(|tabs| tabs.bar), Some(BAR));
-        if let Some(trip) = trips.all.get_mut(&other) {
-            trip.asked_at = Some(0.0);
-        }
-        // Its own window is there already, and only the picture is not.
-        assert_eq!(trips.attach(BAR, other, bar), bar);
-    }
-}
+mod tests;

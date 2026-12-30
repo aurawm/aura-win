@@ -34,6 +34,7 @@ ends that. It starts the program from where it is now, so do that again if you m
 | alt+ctrl+h, j, k, l | resize it |
 | alt+1 to alt+0 | go to a workspace |
 | alt+shift+1 to alt+shift+0 | send the window there; with `take-to` instead of `send-to` you go along |
+| alt+ctrl+left, down, up, right | go to another of the nine screens of the workspace |
 | alt+return | open a terminal |
 | alt+ctrl+shift+h, j, k, l | make it a tab of the window on that side |
 | alt+n, alt+shift+n | show the next tab, or the previous one |
@@ -56,9 +57,12 @@ With alt held down you can take a window anywhere: drag with the left button to 
 right one to resize it at the closest corner. The program below does not hear of these clicks. If
 you need them there, turn that off with `drag-with-modifier = false`.
 
+Every workspace is three screens wide and three high.
+
 Windows glide to their new place and size when the layout changes. `glide-time` says how long that
 takes, and `glide-time = 0` turns it off. They also jump if "Animation effects" is off in the
-settings of Windows.
+settings of Windows. If you go to another of the nine screens or to another workspace, all windows
+slide past until you are there.
 
 The bar at the top of each screen shows the workspaces with windows, the title of the focused
 window and the time. A click on a number goes to that workspace. `bar-height = 0` turns it off.

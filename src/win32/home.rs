@@ -20,13 +20,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::{BOOL, PCWSTR, w};
 
-use super::desktop::place;
+use super::desktop::{place, put_on_top};
 use super::monitors::Monitors;
 use super::{to_pixels, to_rect};
 use crate::geom::{Rect, vec2};
 use crate::manager::{Handle, Look, Monitor};
 
 const NOTE: PCWSTR = w!("aura-win.home");
+/// Whether a window was always on top, for which there is no more room on the other note.
+const LEVEL: PCWSTR = w!("aura-win.on-top");
+const WAS_ON_TOP: usize = 1;
+const WAS_USUAL: usize = 2;
 /// Has Windows draw the border of a window as it usually does.
 const USUAL_BORDER: u32 = 0xFFFF_FFFF;
 /// How long to wait before looking whether a window has arrived.
@@ -74,9 +78,9 @@ impl Home {
     }
 }
 
-/// Notes down where a window is, unless there is a note already. Says whether Windows lets
-/// us do that. It does not for the windows of an administrator, and those cannot be moved
-/// either.
+/// Notes down where a window is and whether it is always on top, unless there is a note already.
+/// Says whether Windows lets us do that. It does not for the windows of an administrator, and those
+/// cannot be moved either.
 pub fn claim(window: Handle, look: &Look) -> bool {
     let hwnd = window.hwnd();
     if note_of(hwnd).is_some() {
@@ -90,8 +94,15 @@ pub fn claim(window: Handle, look: &Look) -> bool {
         outer,
         is_maximised: look.is_maximised,
     };
-    // SAFETY: Windows checks the handle, and the property is only a number to it.
-    unsafe { SetPropW(hwnd, NOTE, home.to_note() as usize as _) != 0 }
+    let level = match look.is_on_top {
+        true => WAS_ON_TOP,
+        false => WAS_USUAL,
+    };
+    // SAFETY: Windows checks the handle, and the properties are only numbers to it.
+    unsafe {
+        SetPropW(hwnd, LEVEL, level as _);
+        SetPropW(hwnd, NOTE, home.to_note() as usize as _) != 0
+    }
 }
 
 /// Whether aura-win has noted down where this window is, as it does with all that it manages.
@@ -199,7 +210,14 @@ fn within_reach(outer: Rect, monitors: &[Monitor]) -> Rect {
 /// Asks a window to go back to where it was.
 fn send_home(hwnd: HWND, home: Home) {
     // SAFETY: Windows checks the handle.
-    let (is_minimised, is_maximised) = unsafe { (IsIconic(hwnd) != 0, IsZoomed(hwnd) != 0) };
+    let (is_minimised, is_maximised, before) = unsafe {
+        let before = GetPropW(hwnd, LEVEL) as usize;
+        (IsIconic(hwnd) != 0, IsZoomed(hwnd) != 0, before)
+    };
+    // Even if it is right now: the last request to change that may still be on its way.
+    if before != 0 {
+        put_on_top(hwnd, before == WAS_ON_TOP);
+    }
     if is_minimised {
         return place_minimised(hwnd, home);
     }
@@ -273,8 +291,11 @@ fn has_arrived(hwnd: HWND, home: Home) -> bool {
     }
     let is_there = is_home(hwnd, home);
     if is_there {
-        // SAFETY: as above. The property is only a number, so there is nothing to free.
-        unsafe { RemovePropW(hwnd, NOTE) };
+        // SAFETY: as above. The properties are only numbers, so there is nothing to free.
+        unsafe {
+            RemovePropW(hwnd, NOTE);
+            RemovePropW(hwnd, LEVEL);
+        }
     }
     is_there
 }

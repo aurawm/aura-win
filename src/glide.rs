@@ -4,7 +4,8 @@
 //! them take the same time, so windows that are next to each other stay so. If the window is to go
 //! somewhere else meanwhile, it turns without a jolt.
 
-use crate::geom::{Rect, Vec2};
+use crate::curve::{Curve, Point};
+use crate::geom::{Rect, Vec2, vec2};
 
 /// How fast the spring pulls: with this, one part in a hundred of the way is left after the time
 /// that a glide is said to take.
@@ -12,6 +13,9 @@ const PACE: f64 = 6.64;
 /// It goes on for this many times as long. What is left then is so little and so slow that nobody
 /// sees it jump.
 const REST: f64 = 1.25;
+/// In so many pieces a compositor calculates it. That is less than half a pixel off, however long
+/// the way is.
+const PIECES: u32 = 24;
 /// Nobody needs to follow a shorter way, in px.
 const LEAST_WAY: f64 = 10.0;
 
@@ -94,6 +98,66 @@ impl Glide {
     /// The same, but it only starts now.
     pub fn starting(self, now: f64) -> Self {
         Self { since: now, ..self }
+    }
+
+    /// The same, but so far from there.
+    pub fn translated(self, way: Vec2) -> Self {
+        let to = self.to.translated(way);
+        Self { to, ..self }
+    }
+
+    /// The same with each corner so far from there.
+    pub fn reshaped(self, min: Vec2, max: Vec2) -> Self {
+        let size = self.to.size() + max - min;
+        let to = Rect::from_min_size(self.to.min() + min, size);
+        Self { to, ..self }
+    }
+
+    /// Something that stays above this one: so far from its corner, so much wider, and always of
+    /// the same height.
+    pub fn along_the_top(self, offset: Vec2, wider: f64, height: f64) -> Self {
+        let [min, max] = self.corners;
+        let pull = |of: fn(Pull) -> Vec2| vec2(of(max).x, of(min).y);
+        let size = vec2(self.to.w + wider, height);
+        Self {
+            to: Rect::from_min_size(self.to.min() + offset, size),
+            corners: [
+                min,
+                Pull {
+                    way: pull(|corner| corner.way),
+                    speed: pull(|corner| corner.speed),
+                },
+            ],
+            ..self
+        }
+    }
+
+    /// The left edge, the top edge, the width and the height as time goes by.
+    pub fn curves(&self) -> [Curve; 4] {
+        let Rect { x, y, w, h } = self.to;
+        let curve = |rest: f64, part: fn([Vec2; 2]) -> f64| {
+            let [min, max] = self.corners;
+            if part([min.way, max.way]) == 0.0 && part([min.speed, max.speed]) == 0.0 {
+                return Curve::resting(rest);
+            }
+            let point = |number: u32| {
+                let at = self.duration() * f64::from(number) / f64::from(PIECES);
+                let [min, max] = self.corners_at(self.since + at);
+                Point {
+                    at,
+                    value: rest + part([min.way, max.way]),
+                    slope: part([min.speed, max.speed]),
+                }
+            };
+            let points: Vec<_> = (0..=PIECES).map(point).collect();
+            Curve::through(self.since, &points, rest)
+        };
+        [
+            curve(x, |[min, _]| min.x),
+            curve(y, |[min, _]| min.y),
+            curve(w, |[min, max]| max.x - min.x),
+            curve(h, |[min, max]| max.y - min.y),
+        ]
     }
 
     pub fn goal(&self) -> Rect {
@@ -200,6 +264,52 @@ mod tests {
             assert!((right.x - left.max().x - 10.0).abs() < 1e-6);
             assert_eq!([left.x, left.y, left.h], [10.0, 10.0, 1020.0]);
             assert!((right.max().x - RIGHT.max().x).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_compositor_shows_what_it_says() {
+        let there = Glide::new(LEFT, RIGHT, 100.0, TIME).unwrap();
+        let small = Rect::new(1500.0, 800.0, 200.0, 150.0);
+        let turned = there.turn(small, 100.05, TIME).unwrap();
+        let ended = Glide::ended(LEFT, 100.0, TIME);
+        for glide in [there, turned, ended] {
+            let curves = glide.curves();
+            for step in 0..400 {
+                let now = 100.05 + f64::from(step) / 1000.0;
+                let Rect { x, y, w, h } = glide.place(now);
+                for (curve, value) in curves.iter().zip([x, y, w, h]) {
+                    assert!((curve.at(now) - value).abs() < 0.4, "{glide:?} {now}");
+                }
+            }
+        }
+        // It only has to do something for what changes.
+        assert_eq!(
+            there.curves().map(|curve| curve.is_resting()),
+            [false, true, true, true]
+        );
+        assert!(ended.curves().iter().all(Curve::is_resting));
+    }
+
+    #[test]
+    fn others_go_along() {
+        let small = Rect::new(1500.0, 800.0, 200.0, 150.0);
+        let glide = Glide::new(LEFT, small, 0.0, TIME).unwrap();
+        // The part that one sees, without the edges.
+        let frame = glide.reshaped(vec2(7.0, 0.0), vec2(-7.0, -7.0));
+        let tabs = glide.along_the_top(vec2(7.0, -26.0), -14.0, 26.0);
+        for step in 0..30 {
+            let now = f64::from(step) / 100.0;
+            let Rect { x, y, w, h } = glide.place(now);
+            let all = [
+                (frame, Rect::new(x + 7.0, y, w - 14.0, h - 7.0)),
+                (tabs, Rect::new(x + 7.0, y - 26.0, w - 14.0, 26.0)),
+            ];
+            for (glide, wanted) in all {
+                let place = glide.place(now);
+                let off = [place.min() - wanted.min(), place.max() - wanted.max()];
+                assert!(off.iter().all(|off| off.length() < 1e-9), "{place:?}");
+            }
         }
     }
 

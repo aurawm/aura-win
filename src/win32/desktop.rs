@@ -22,12 +22,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_ROOT, GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE,
     GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos,
     GetForegroundWindow, GetGUIThreadInfo, GetShellWindow, GetWindow, GetWindowLongW,
-    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow,
-    IsWindowVisible, IsZoomed, PostMessageW, SW_MINIMIZE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos,
-    SetWindowPos, ShowWindowAsync, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
-    WindowFromPoint,
+    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST,
+    IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SW_MINIMIZE,
+    SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+    SWP_NOSIZE, SWP_NOZORDER, SetCursorPos, SetWindowPos, ShowWindowAsync, WM_CLOSE, WS_CAPTION,
+    WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_THICKFRAME, WindowFromPoint,
 };
 use windows_sys::core::BOOL;
 
@@ -39,7 +39,7 @@ use super::run::Message;
 use super::{color_ref, home, narrow, process, screens, to_pixels, to_rect};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Bars, Handle, Look, Monitor, Os};
+use crate::manager::{Bars, Handle, Look, Monitor, Os, Slide, Way};
 use crate::rules::Names;
 
 /// Longer titles are cut off. Nobody writes a rule for them.
@@ -92,15 +92,25 @@ impl Default for Win32 {
 
 /// Asks a window to go somewhere. Neither the focus nor the order changes.
 pub fn place(hwnd: HWND, outer: Rect) {
-    let [x, y, w, h] = to_pixels(outer);
-    set_position(hwnd, std::ptr::null_mut(), [x, y, w, h], SWP_NOZORDER);
+    let flags = SWP_NOZORDER;
+    set_position(hwnd, std::ptr::null_mut(), to_pixels(outer), flags);
 }
 
-/// The same, but it stays as large as it is.
+/// Asks a window to go somewhere as large as it is.
 pub fn move_to(hwnd: HWND, corner: Vec2) {
     let [x, y, ..] = to_pixels(Rect::from_min_size(corner, Vec2::ZERO));
     let flags = SWP_NOZORDER | SWP_NOSIZE;
     set_position(hwnd, std::ptr::null_mut(), [x, y, 0, 0], flags);
+}
+
+/// Has a window be in front of all usual ones from now on, or be one of them.
+pub fn put_on_top(hwnd: HWND, is_on_top: bool) {
+    let after = if is_on_top {
+        HWND_TOPMOST
+    } else {
+        HWND_NOTOPMOST
+    };
+    set_position(hwnd, after, [0; 4], SWP_NOMOVE | SWP_NOSIZE);
 }
 
 fn set_position(hwnd: HWND, after: HWND, [x, y, w, h]: [i32; 4], flags: u32) {
@@ -141,6 +151,13 @@ fn owner_of(hwnd: HWND) -> (u32, u32) {
 fn is_own(hwnd: HWND) -> bool {
     // SAFETY: this only asks for a number.
     owner_of(hwnd).1 == unsafe { GetCurrentProcessId() }
+}
+
+/// Whether this is what one sees behind all windows.
+pub fn is_desktop(hwnd: HWND) -> bool {
+    // SAFETY: this only asks for a handle.
+    let is_shell = unsafe { GetShellWindow() } == hwnd;
+    is_shell || DESKTOP_CLASSES.contains(&class_of(hwnd).as_str())
 }
 
 /// Asks the compositor, which knows without asking the program.
@@ -216,6 +233,7 @@ fn look_at(hwnd: HWND) -> Option<Look> {
         is_cloaked: attribute(hwnd, DWMWA_CLOAKED, 0_u32) != 0,
         is_minimised,
         is_maximised,
+        is_on_top: extended & WS_EX_TOPMOST != 0,
         is_in_hand: is_in_hand(hwnd),
         is_child: style & WS_CHILD != 0,
         is_tool: extended & WS_EX_TOOLWINDOW != 0 && !is_app,
@@ -306,9 +324,7 @@ impl Os for Win32 {
     }
 
     fn is_desktop(&self, window: Handle) -> bool {
-        // SAFETY: this only asks for a handle.
-        let is_shell = unsafe { GetShellWindow() } == window.hwnd();
-        is_shell || DESKTOP_CLASSES.contains(&class_of(window.hwnd()).as_str())
+        is_desktop(window.hwnd())
     }
 
     fn is_bar(&self, window: Handle) -> bool {
@@ -349,13 +365,28 @@ impl Os for Win32 {
         self.glider.send(window, outer, time);
     }
 
+    fn slide(&mut self, window: Handle, way: Way, slide: Slide) {
+        self.glider.slide(window, way, &slide);
+    }
+
+    fn is_sliding(&self, screen: Rect) -> bool {
+        self.glider.is_sliding(screen)
+    }
+
+    fn end_slide(&mut self, screen: Rect) {
+        self.glider.end_slide(screen);
+    }
+
+    fn hold(&mut self, window: Option<Handle>) {
+        self.glider.hold(window);
+    }
+
     fn has_heard(&self, window: Handle) -> bool {
         self.glider.has_asked(window)
     }
 
     fn move_to(&mut self, window: Handle, corner: Vec2) {
-        self.glider
-            .instead(window, || move_to(window.hwnd(), corner));
+        self.glider.move_to(window, corner);
     }
 
     fn minimise(&mut self, window: Handle) {
@@ -373,6 +404,14 @@ impl Os for Win32 {
     fn put_below(&mut self, window: Handle, above: Handle) {
         let flags = SWP_NOMOVE | SWP_NOSIZE;
         set_position(window.hwnd(), above.hwnd(), [0; 4], flags);
+    }
+
+    fn set_on_top(&mut self, window: Handle, is_on_top: bool) {
+        put_on_top(window.hwnd(), is_on_top);
+    }
+
+    fn is_on_its_way(&self, window: Handle) -> bool {
+        self.glider.is_on_its_way(window)
     }
 
     fn give_focus(&mut self, window: Option<Handle>) {

@@ -5,14 +5,16 @@ use tracing::debug;
 use super::errand::{Errand, Goal, Step};
 use super::hand::Large;
 use super::os::is_same;
-use super::{App, Handle, Manager, Os};
+use super::{App, Manager, Os};
 use crate::config::FullscreenKind;
-use crate::geom::{Rect, vec2};
+use crate::geom::{Rect, Vec2, vec2};
 use crate::shell::WindowId;
 
 /// How far below all screens windows wait that nobody is looking at, in px. Their shadows
 /// must not reach up there.
 const DEPTH: f64 = 100.0;
+/// How long Windows shows how a window opens, in seconds.
+const OPENING: f64 = 0.25;
 
 impl<O: Os> Manager<O> {
     pub(super) fn apply(&mut self) {
@@ -20,14 +22,31 @@ impl<O: Os> Manager<O> {
         if self.is_unsettled {
             return;
         }
+        self.move_windows();
+        self.show_bars();
+        self.mark_focused();
+    }
+
+    fn move_windows(&mut self) {
+        self.tell_held();
+        self.begin_slides();
         // What comes into sight goes first, so that one sees less of what is behind.
         let mut ids: Vec<_> = self.apps.keys().copied().collect();
         ids.sort_by_key(|id| !self.is_seen(*id));
         for id in ids {
             self.apply_to(id);
         }
-        self.show_bars();
-        self.mark_focused();
+        self.end_slides();
+    }
+
+    /// Before anything makes room for it.
+    fn tell_held(&mut self) {
+        let held = self.shell.carried().and_then(|id| self.apps.get(&id));
+        let held = held.map(|app| app.handle);
+        if held != self.held {
+            self.held = held;
+            self.os.hold(held);
+        }
     }
 
     pub(super) fn goal(&self, id: WindowId) -> Option<Goal> {
@@ -70,7 +89,14 @@ impl<O: Os> Manager<O> {
         if app.hand.is_some() || app.missing.is_some() || app.retreat.is_some() {
             return;
         }
-        let Some(goal) = self.goal(id) else { return };
+        if let Some(goal) = self.goal(id) {
+            self.apply_goal(id, goal);
+        }
+        // Only now it is clear whether it goes anywhere.
+        self.apply_level(id);
+    }
+
+    fn apply_goal(&mut self, id: WindowId, goal: Goal) {
         let is_there = self.is_there(id, goal);
         let handle = self.apps[&id].handle;
         let is_hung = !is_there && self.os.is_hung(handle);
@@ -143,8 +169,19 @@ impl<O: Os> Manager<O> {
         let App { handle, look, .. } = &self.apps[&id];
         let handle = *handle;
         let rect = match (goal, maximised) {
-            (Goal::At(_), Some(outer)) => return self.os.place(handle, outer),
-            (Goal::Parked, _) => return self.os.move_to(handle, self.parking_spot(id)),
+            (Goal::At(_), Some(outer)) => {
+                if !self.slides(id, goal, outer) {
+                    self.os.place(handle, outer);
+                }
+                return;
+            }
+            (Goal::Parked, _) => {
+                let spot = self.parking_spot(id);
+                if !self.slides(id, goal, Rect::from_min_size(spot, look.outer.size())) {
+                    self.os.move_to(handle, spot);
+                }
+                return;
+            }
             (Goal::At(rect), None) => rect,
         };
         let asked = self.request(id, rect);
@@ -152,7 +189,9 @@ impl<O: Os> Manager<O> {
         if is_maximised {
             self.os.restore(handle);
         }
-        if self.glides(id) {
+        if !is_maximised && self.slides(id, goal, outer) {
+            // Everything there comes along.
+        } else if self.glides(id) {
             let time = f64::from(self.config.layout.glide_time) / 1000.0;
             self.os.glide(handle, outer, time);
         } else {
@@ -166,24 +205,34 @@ impl<O: Os> Manager<O> {
     }
 
     /// Whether one is to see how a window gets to its place. That is only so on the screen where
-    /// it is already, so windows of another workspace are there at once. If somebody pulls at an
-    /// edge or carries the window, it has to be where the hand is.
+    /// it is already, so windows of another screen are there at once. If somebody pulls at an
+    /// edge or carries the window, it has to be where the hand is. While a window opens, Windows
+    /// shows that in front of everything, so one would see the window itself and its picture.
     fn glides(&self, id: WindowId) -> bool {
-        let App { look, errand, .. } = &self.apps[&id];
+        let App {
+            handle,
+            look,
+            errand,
+            appeared,
+            ..
+        } = &self.apps[&id];
         let screen = self.shell.screen_of(id);
         let screen = screen.and_then(|index| self.shell.screens().get(index));
         let is_here = screen.is_some_and(|screen| screen.area.contains(look.frame.center()));
+        // One may see it already, although it is not there yet.
+        let is_here = is_here || !self.os.has_heard(*handle);
         let is_held = self.carried_to(id).is_some() || self.shell.is_any_resizing();
         self.config.layout.glide_time > 0
             && errand.is_first_try()
             && is_here
+            && self.now - appeared >= OPENING
             && !look.is_maximised
             && !self.is_upheaval()
             && !is_held
     }
 
     /// Below its own screen, so that the window does not take on the scale of another one.
-    fn parking_spot(&self, id: WindowId) -> crate::geom::Vec2 {
+    pub(super) fn parking_spot(&self, id: WindowId) -> Vec2 {
         let screens = self.shell.screens();
         let bottom = screens.iter().map(|screen| screen.area.max().y);
         let own = self
@@ -210,55 +259,5 @@ impl<O: Os> Manager<O> {
             self.os.set_border(handle, self.config.border_focused);
         }
         self.marked = focused;
-    }
-
-    // --- what is on top ----------------------------------------------------
-
-    /// Has floating and fullscreen windows stay in front of tiles, even if Windows has just
-    /// put a tile on top because somebody has clicked it. `windows` is the order they are
-    /// in, front to back.
-    pub(super) fn restack(&mut self, windows: &[Handle]) {
-        let order = self.shell.stacking();
-        if order != self.stacking.0 {
-            self.stacking = (order, Errand::new(Goal::Parked));
-        }
-        let wrong = self.wrongly_on_top(windows);
-        let (nowhere, errand) = (Rect::default(), &mut self.stacking.1);
-        let step = match errand.step(wrong.is_empty(), nowhere, self.now, false) {
-            Step::Strayed => errand.insist(nowhere, self.now),
-            step => step,
-        };
-        if step == Step::Send {
-            for (handle, above) in wrong {
-                self.os.put_below(handle, above);
-            }
-        }
-    }
-
-    /// Windows that hide another one that should be in front of them, with that.
-    fn wrongly_on_top(&self, windows: &[Handle]) -> Vec<(Handle, Handle)> {
-        let place = |id: WindowId| {
-            let handle = self.apps.get(&id).filter(|app| app.hand.is_none())?.handle;
-            let place = windows.iter().position(|other| *other == handle)?;
-            Some((id, handle, place))
-        };
-        let order = self.stacking.0.iter().copied();
-        let order: Vec<_> = (order.filter(|id| self.is_seen(*id)))
-            .filter_map(place)
-            .collect();
-        // The tabs are always next to their window.
-        let parts = |id: WindowId| [self.shell.contents(id), self.shell.tab_bar(id)];
-        let overlap = |a: WindowId, b: WindowId| {
-            let mut a = parts(a).into_iter().flatten();
-            a.any(|a| parts(b).into_iter().flatten().any(|b| a.overlaps(b)))
-        };
-        let below = |(index, (id, handle, place)): (usize, &(WindowId, Handle, usize))| {
-            let above = order[..index].iter().filter(|(other, _, its_place)| {
-                its_place > place && self.shell.is_raised(*other) && overlap(*other, *id)
-            });
-            let lowest = above.max_by_key(|(_, _, place)| *place)?;
-            Some((*handle, lowest.1))
-        };
-        order.iter().enumerate().filter_map(below).collect()
     }
 }

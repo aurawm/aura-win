@@ -6,6 +6,7 @@
 //! sees through a trait. `win32` is that desktop, and the only place with system calls.
 
 pub mod config;
+pub mod curve;
 pub mod geom;
 pub mod glide;
 pub mod guide;

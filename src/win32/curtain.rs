@@ -1,102 +1,112 @@
-//! A window in front of all usual ones that shows live pictures of them.
+//! A window that shows live pictures of all those behind it.
 //!
-//! The graphics card moves and stretches these pictures, and the programs do not notice. So a
-//! window can already be where it belongs, with its program drawing it once at its new size, while
-//! one still sees how it gets there. Whoever clicks meets the real windows.
+//! The compositor moves and stretches these pictures, and the programs do not notice. So a window
+//! can already be where it belongs, with its program drawing it once at its new size, while one
+//! still sees how it gets there. Whoever clicks meets the real windows.
 
-use std::collections::BTreeMap;
-use std::mem::{size_of, zeroed};
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem::zeroed;
 use std::ptr::null_mut;
-use std::thread;
-use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::{
-    DWM_THUMBNAIL_PROPERTIES, DWM_TIMING_INFO, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
-    DWM_TNP_VISIBLE, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmFlush,
-    DwmGetCompositionTimingInfo, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
-    DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
-};
-use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use anyhow::{Error, Result, ensure};
+use tracing::debug;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GetLayeredWindowAttributes, GetWindowLongW,
-    GetWindowRect, HWND_TOPMOST, IsIconic, LWA_ALPHA, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SetLayeredWindowAttributes, SetPropW, SetWindowPos, WM_DPICHANGED, WM_ERASEBKGND,
-    WS_EX_LAYERED, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GetLayeredWindowAttributes, GetSystemMetrics,
+    GetWindowLongW, GetWindowRect, IsIconic, LWA_ALPHA, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SetLayeredWindowAttributes, ShowWindow,
+    WM_DPICHANGED, WM_ERASEBKGND, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT,
 };
 
-use super::desktop::{attribute, class_of, shown_windows};
-use super::{panel, to_pixels, to_rect, wide};
-use crate::geom::Rect;
+use super::canvas::{OPAQUE, Piece, put_behind, put_in_front};
+use super::compositor::{Compositor, Picture, Root, Visual};
+use super::desktop::{attribute, shown_windows};
+use super::fade::Fade;
+use super::{panel, to_rect};
+use crate::curve::Curve;
+use crate::geom::{Rect, Vec2};
+use crate::glide::Glide;
 use crate::manager::Handle;
 
 /// What Windows calls this kind of window.
 pub const CURTAIN: &str = "aura-win curtain";
-/// Whatever covers a whole screen may be a game, and then the taskbar goes away. Windows has this
-/// name for windows that are none.
-const NO_GAME: &str = "NonRudeHWND";
-pub const OPAQUE: u8 = 255;
-/// While a still fades, the live picture behind it comes this many times as fast. So one hardly
-/// sees through both, and a window that is meant to be seen through does not get darker.
-const LEAD: f64 = 4.0;
-/// If Windows says that the next picture comes later than this, in seconds, it is wrong.
-const LONGEST_WAIT: f64 = 0.1;
-/// While the screens are off, Windows may not wait for the next picture.
-const LEAST_PAUSE: Duration = Duration::from_millis(4);
+/// How long the curtain takes to vanish, in seconds. What pictures do not show comes back during
+/// that: shadows, and what is blurred behind a window.
+pub const FADE: f64 = 0.08;
+/// So much wider than needed is a curtain on each side, in px. Bars above windows only say later
+/// that they come along, and then it is large enough for them.
+const MARGIN: f64 = 40.0;
 
-/// What there is to be seen of a window, and where.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Piece {
-    pub window: Handle,
-    pub place: Rect,
-    pub opacity: u8,
-}
-
-/// Where there is to be a picture of a window.
+/// How a picture of a window moves, until somebody says something else.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Moved {
-    /// With the edges that nobody sees.
-    pub place: Rect,
-    /// What is in front of the live picture there, and how opaque.
-    pub still: Option<(Handle, f64)>,
+    pub glide: Glide,
+    /// The part of the screen outside of which there is nothing to be seen of it, and where the
+    /// corner of that is in the workspace. Then the window glides in there, and not on the screen.
+    pub view: Option<(Rect, Glide)>,
+    /// What is in front of the live picture.
+    pub still: Option<(Handle, Fade)>,
 }
 
-impl From<Rect> for Moved {
-    fn from(place: Rect) -> Self {
-        Self { place, still: None }
+impl Moved {
+    fn resting(place: Rect) -> Self {
+        Self {
+            glide: Glide::ended(place, 0.0, 0.0),
+            view: None,
+            still: None,
+        }
     }
 }
 
+/// What there is to be seen of a window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Sight {
+    window: Handle,
+    /// Without the edges that nobody sees.
+    moved: Moved,
+    /// How large the window itself is, and the still.
+    size: Vec2,
+    still_size: Vec2,
+    opacity: u8,
+}
+
 /// Everything in a part of the screen, back to front, as it would be without a curtain. But the
-/// windows in `moving` are to be seen there instead.
-pub fn scene(region: Rect, moving: &BTreeMap<Handle, Moved>) -> Vec<Piece> {
-    let all = shown_windows().into_iter().rev();
-    let all = all.flat_map(|window| {
-        let moved = moving.get(&window.into());
-        let live = piece(window, moved.map(|moved| moved.place));
-        let still = moved.and_then(|moved| moved.still);
-        live.into_iter().flat_map(move |live| layers(live, still))
+/// windows in `moving` are to be seen there instead. These places are with the edges that nobody
+/// sees.
+fn scene(curtain: HWND, region: Rect, moving: &BTreeMap<Handle, Moved>) -> Vec<Sight> {
+    let all: Vec<_> = behind(curtain).collect();
+    let all = all.into_iter().rev().filter_map(|window| {
+        let (piece, edges) = piece(window)?;
+        let moved = match moving.get(&piece.window) {
+            Some(moved) => Moved {
+                glide: moved.glide.reshaped(edges[0], edges[1]),
+                ..*moved
+            },
+            None => Moved::resting(Some(piece.place).filter(|place| place.overlaps(region))?),
+        };
+        let still = moved.still.and_then(|(still, _)| frame_of(still.hwnd()));
+        Some(Sight {
+            window: piece.window,
+            moved,
+            size: piece.place.size(),
+            still_size: still.unwrap_or(piece.place).size(),
+            opacity: piece.opacity,
+        })
     });
-    all.filter(|piece| piece.place.overlaps(region)).collect()
+    all.collect()
 }
 
-/// The live picture, and the still in front of it.
-fn layers(live: Piece, still: Option<(Handle, f64)>) -> impl Iterator<Item = Piece> {
-    let part = |share: f64| (f64::from(live.opacity) * share.clamp(0.0, 1.0)).round() as u8;
-    let behind = still.map_or(1.0, |(_, opacity)| (1.0 - opacity) * LEAD);
-    let front = still.map(|(window, opacity)| Piece {
-        window,
-        opacity: part(opacity),
-        ..live
-    });
-    let live = Piece {
-        opacity: part(behind),
-        ..live
-    };
-    [live].into_iter().chain(front)
+/// Front to back.
+fn behind(curtain: HWND) -> impl Iterator<Item = HWND> {
+    let all = shown_windows().into_iter();
+    all.skip_while(move |window| *window != curtain).skip(1)
 }
 
-fn piece(window: HWND, moved_to: Option<Rect>) -> Option<Piece> {
+/// A window where it is, and how far its corners are from those with the edges that nobody sees.
+/// Nothing if there is nothing to be seen of it.
+fn piece(window: HWND) -> Option<(Piece, [Vec2; 2])> {
     // SAFETY: Windows checks the handle.
     let (kind, is_minimised) = unsafe {
         (
@@ -105,22 +115,21 @@ fn piece(window: HWND, moved_to: Option<Rect>) -> Option<Piece> {
         )
     };
     let is_hidden = is_minimised || attribute(window, DWMWA_CLOAKED, 0_u32) != 0;
-    // The curtain does not cover those that are always on top.
-    if is_hidden || kind & WS_EX_TOPMOST != 0 {
+    if is_hidden {
         return None;
     }
     let opacity = opacity_of(window, kind).filter(|opacity| *opacity > 0)?;
-    let outer = outer_of(window)?;
-    let frame = frame_of(window).filter(|frame| frame.area() > 0.0)?;
-    let place = moved_to.map_or(frame, |to| {
-        let (min, max) = (frame.min() - outer.min(), frame.max() - outer.max());
-        Rect::from_min_size(to.min() + min, to.size() + max - min)
-    });
-    Some(Piece {
-        window: window.into(),
+    let (outer, place) = (outer_of(window)?, frame_of(window)?);
+    let window = window.into();
+    let piece = Piece {
+        window,
         place,
         opacity,
-    })
+    };
+    Some((
+        piece,
+        [place.min() - outer.min(), place.max() - outer.max()],
+    ))
 }
 
 /// Its picture does not know how opaque a window is. Nothing if there may be nothing to see.
@@ -156,201 +165,446 @@ pub fn frame_of(window: HWND) -> Option<Rect> {
     (frame.area() > 0.0).then_some(frame)
 }
 
-fn is_curtain(window: HWND) -> bool {
-    class_of(window) == CURTAIN
+/// What it takes to put pictures on a curtain.
+struct Workshop {
+    compositor: Compositor,
+    curtain: HWND,
+    /// Stills that nobody needs any more. They go away at once, and the compositor only hears of it
+    /// with its next picture, so these stay until then.
+    old: Vec<Shown>,
 }
 
-/// Whether it is in front of all usual windows, and so in front of a curtain.
-pub fn is_topmost(window: HWND) -> bool {
-    // SAFETY: Windows checks the handle.
-    unsafe { GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
+/// A picture that can be seen through.
+struct Shown {
+    of: Handle,
+    /// As large as what it shows. Only then it is just as sharp when it has that size, which is so
+    /// at the beginning of the way for a still, and at the end for a live picture.
+    size: Vec2,
+    visual: Visual,
+    _picture: Picture,
 }
 
-/// A live picture, for as long as this is there.
-pub struct Picture {
-    window: Handle,
-    /// Nothing if Windows does not make one.
-    id: Option<isize>,
-    /// What Windows has been told last, seen from the corner of the curtain.
-    shown: Option<Piece>,
-}
-
-impl Picture {
-    /// It comes in front of all others on the same curtain.
-    pub fn new(curtain: HWND, window: Handle) -> Self {
-        let mut id = 0;
-        // SAFETY: the curtain is ours, and Windows checks the other handle.
-        let result = unsafe { DwmRegisterThumbnail(curtain, window.hwnd(), &raw mut id) };
-        Self {
-            window,
-            id: (result == 0).then_some(id),
-            shown: None,
-        }
-    }
-
-    /// Whether Windows has made one, and the window is still there.
-    pub fn is_alive(&self) -> bool {
-        // SAFETY: Windows checks the number, and writes to a size that is ours.
-        let has_size = |id| unsafe { DwmQueryThumbnailSourceSize(id, &mut SIZE::default()) == 0 };
-        self.id.is_some_and(has_size)
-    }
-
-    /// Says whether that is anything new.
-    pub fn show(&mut self, piece: Piece) -> bool {
-        let Some(id) = self.id.filter(|_| self.shown != Some(piece)) else {
-            return false;
-        };
-        let [left, top, w, h] = to_pixels(piece.place);
-        let how = DWM_THUMBNAIL_PROPERTIES {
-            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE,
-            rcDestination: RECT {
-                left,
-                top,
-                right: left + w,
-                bottom: top + h,
-            },
-            opacity: piece.opacity,
-            fVisible: 1,
-            ..Default::default()
-        };
-        // SAFETY: the picture is there as long as this, and Windows only reads.
-        unsafe { DwmUpdateThumbnailProperties(id, &raw const how) };
-        self.shown = Some(piece);
-        true
-    }
-}
-
-impl Drop for Picture {
-    fn drop(&mut self) {
-        // SAFETY: nobody uses it after this.
-        self.id.map(|id| unsafe { DwmUnregisterThumbnail(id) });
-    }
-}
-
-/// How many of the windows in the old order can stay as they are if this is the new one. Windows
-/// puts every new picture in front of all others, so those after them have to be new.
-fn count_of_same(old: &[Handle], new: &[Handle]) -> usize {
-    let both = old.iter().zip(new);
-    both.take_while(|(old, new)| old == new).count()
-}
-
-pub struct Curtain {
-    window: HWND,
-    region: Rect,
-    /// Back to front.
-    pictures: Vec<Picture>,
-    opacity: u8,
-}
-
-impl Curtain {
-    /// For this part of the screen. Nobody can see it yet, so that there is time to put pictures
-    /// on it. Belongs to the thread that asks for it.
-    pub fn new(region: Rect) -> Option<Self> {
-        let kind = WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-        let window = panel::new_window(CURTAIN, kind, region.min());
-        if window.is_null() {
-            return None;
-        }
-        let ([x, y, w, h], no_game) = (to_pixels(region), wide(NO_GAME));
-        // Behind all others that are always on top: menus, the taskbar and the like.
-        let all = shown_windows().into_iter().rev();
-        let after = { all }.find(|window| is_topmost(*window) && !is_curtain(*window));
-        let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-        // SAFETY: the window is ours, the name ends with a zero, and Windows checks the handle.
-        unsafe {
-            SetLayeredWindowAttributes(window, 0, 0, LWA_ALPHA);
-            SetPropW(window, no_game.as_ptr(), 1 as _);
-            SetWindowPos(window, after.unwrap_or(HWND_TOPMOST), x, y, w, h, flags);
-        }
-        Some(Self {
-            window,
-            region,
-            pictures: Vec::new(),
-            opacity: 0,
+impl Shown {
+    fn new(by: &Workshop, of: Handle, size: Vec2) -> Result<Self> {
+        let picture = by.compositor.picture(by.curtain, of.hwnd(), size)?;
+        let visual = by.compositor.visual()?;
+        visual.add_picture(&picture)?;
+        Ok(Self {
+            of,
+            size,
+            visual,
+            _picture: picture,
         })
     }
 
-    pub fn region(&self) -> Rect {
-        self.region
+    fn is_of(&self, of: Handle, size: Vec2) -> bool {
+        self.of == of && self.size == size
     }
 
-    /// Back to front.
-    pub fn show(&mut self, scene: &[Piece]) {
-        let is_wanted = |picture: &Picture| scene.iter().any(|p| p.window == picture.window);
-        self.pictures.retain(is_wanted);
-        let old: Vec<_> = self.pictures.iter().map(|picture| picture.window).collect();
-        let new: Vec<_> = scene.iter().map(|piece| piece.window).collect();
-        // These only go once the new ones are there.
-        let _obsolete = self.pictures.split_off(count_of_same(&old, &new));
-        for (index, piece) in scene.iter().enumerate() {
-            if index == self.pictures.len() {
-                self.pictures.push(Picture::new(self.window, piece.window));
+    fn stretch(&mut self, by: &Compositor, glide: &Glide) -> Result<()> {
+        let [_, _, w, h] = glide.curves();
+        let share = |size: f64| 1.0 / size.max(1.0);
+        let (w, h) = (w.times(share(self.size.x)), h.times(share(self.size.y)));
+        self.visual.stretch(by, &w, &h)
+    }
+}
+
+/// The pictures of one window. Everything but those is there so that each of them only has to do
+/// one thing: the first one cuts off what is outside of a view, the second one goes with that view,
+/// and the third one with the window.
+struct Layer {
+    part: Visual,
+    view: Visual,
+    window: Visual,
+    live: Shown,
+    /// The live picture that this one has replaced. It is behind that one for as long as it may
+    /// take until there is something to be seen of a new one.
+    before: Option<Shown>,
+    still: Option<Shown>,
+    /// What the compositor has been told last.
+    seen: Option<Sight>,
+}
+
+impl Layer {
+    fn new(by: &Workshop, of: Handle, size: Vec2) -> Result<Self> {
+        let visual = || by.compositor.visual();
+        let (part, view, window) = (visual()?, visual()?, visual()?);
+        let live = Shown::new(by, of, size)?;
+        part.add(&view)?;
+        view.add(&window)?;
+        window.add(&live.visual)?;
+        Ok(Self {
+            part,
+            view,
+            window,
+            live,
+            before: None,
+            still: None,
+            seen: None,
+        })
+    }
+
+    /// Says whether that is anything new.
+    fn show(&mut self, by: &mut Workshop, sight: Sight) -> Result<bool> {
+        if self.seen == Some(sight) {
+            return Ok(false);
+        }
+        let last = self.seen.replace(sight).map(|last| last.moved);
+        let moved = sight.moved;
+        let has_new_pictures = self.take(by, &sight)?;
+        let by = &by.compositor;
+        if last.is_none_or(|last| last.view != moved.view) {
+            self.go_with(by, moved.view)?;
+        }
+        let has_turned = last.is_none_or(|last| last.glide != moved.glide);
+        if has_turned {
+            let [x, y, ..] = moved.glide.curves();
+            self.window.place(by, &x, &y)?;
+        }
+        if has_new_pictures || has_turned {
+            let others = [self.before.as_mut(), self.still.as_mut()];
+            for shown in [Some(&mut self.live)].into_iter().chain(others).flatten() {
+                shown.stretch(by, &moved.glide)?;
             }
-            let place = piece.place.translated(-self.region.min());
-            self.pictures[index].show(Piece { place, ..*piece });
+        }
+        self.fade(by, &sight)?;
+        Ok(true)
+    }
+
+    fn go_with(&self, by: &Compositor, view: Option<(Rect, Glide)>) -> Result<()> {
+        self.part.cut(view.map(|(part, _)| part))?;
+        let rest = || Curve::resting(0.0);
+        let [x, y] = view.map_or([rest(), rest()], |(_, glide)| {
+            let [x, y, ..] = glide.curves();
+            // If the view goes to the right, everything goes to the left.
+            [x.times(-1.0), y.times(-1.0)]
+        });
+        self.view.place(by, &x, &y)
+    }
+
+    /// Gets the right pictures. Says whether there is a new one.
+    fn take(&mut self, by: &mut Workshop, sight: &Sight) -> Result<bool> {
+        let is_live = self.live.is_of(sight.window, sight.size);
+        let wanted = sight.moved.still.map(|(still, _)| still);
+        let is_still = match (&self.still, wanted) {
+            (Some(still), Some(wanted)) => still.is_of(wanted, sight.still_size),
+            (None, None) => true,
+            _ => false,
+        };
+        if is_live && is_still {
+            return Ok(false);
+        }
+        if !is_live {
+            let live = Shown::new(by, sight.window, sight.size)?;
+            self.before = Some(std::mem::replace(&mut self.live, live));
+        }
+        if !is_still {
+            let still = wanted.map(|still| Shown::new(by, still, sight.still_size));
+            by.old
+                .extend(std::mem::replace(&mut self.still, still.transpose()?));
+        }
+        self.window.clear()?;
+        let all = [self.before.as_ref(), Some(&self.live), self.still.as_ref()];
+        for shown in all.into_iter().flatten() {
+            self.window.add(&shown.visual)?;
+        }
+        Ok(true)
+    }
+
+    fn fade(&self, by: &Compositor, sight: &Sight) -> Result<()> {
+        let opacity = f64::from(sight.opacity) / f64::from(OPAQUE);
+        let fade = sight.moved.still.map_or(Fade::GONE, |(_, fade)| fade);
+        let [front, behind] = fade.curves().map(|curve| curve.times(opacity));
+        for live in [Some(&self.live), self.before.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            live.visual.fade(by, &behind)?;
+        }
+        let still = self.still.as_ref();
+        still.map_or(Ok(()), |still| still.visual.fade(by, &front))
+    }
+}
+
+/// The parts of the screen that a curtain has covered so far, the last one with all others in it,
+/// and how many pictures of the screen there have been since then.
+#[derive(Debug, Default)]
+struct Cover(Vec<(Rect, u32)>);
+
+impl Cover {
+    /// Makes sure that this part is covered as well.
+    fn grow(&mut self, region: Rect) {
+        let whole = self.whole();
+        if whole.is_none_or(|whole| whole.around(region) != whole) {
+            let region = region.inset(-MARGIN).round();
+            let region = whole.map_or(region, |whole| whole.around(region));
+            self.0.push((region, 0));
         }
     }
 
-    pub fn set_opacity(&mut self, opacity: f64) {
-        let opacity = (opacity.clamp(0.0, 1.0) * f64::from(OPAQUE)).round() as u8;
-        if opacity != self.opacity {
-            // SAFETY: the window is ours.
-            unsafe { SetLayeredWindowAttributes(self.window, 0, opacity, LWA_ALPHA) };
-            self.opacity = opacity;
+    fn whole(&self) -> Option<Rect> {
+        self.0.last().map(|(region, _)| *region)
+    }
+
+    /// One more picture has been on the screen.
+    fn count(&mut self) {
+        self.0.iter_mut().for_each(|(_, age)| *age += 1);
+    }
+
+    /// What has been covered for at least so many pictures.
+    fn since(&self, least: u32) -> Option<Rect> {
+        let mut all = self.0.iter().rev().filter(|(_, age)| *age >= least);
+        all.next().map(|(region, _)| *region)
+    }
+}
+
+/// It is there all the time, and hidden as long as nothing moves: a window in front of all others
+/// costs a game its shortest way to the screen. It has nothing of its own, so where it has no
+/// pictures one sees the windows themselves.
+pub struct Curtain {
+    // The compositor goes last, once nobody needs it any more.
+    layers: BTreeMap<Handle, Layer>,
+    /// Counts from the corner of the main screen, as Windows does.
+    screens: Visual,
+    /// Nobody sees what is on this.
+    waiting: Visual,
+    /// Counts from the corner of the curtain.
+    root: Root,
+    workshop: Workshop,
+    /// Back to front.
+    order: Vec<Handle>,
+    corner: Vec2,
+    cover: Cover,
+    /// What of that the compositor knows.
+    cut: Option<Rect>,
+    vanishes_since: Option<f64>,
+}
+
+impl Curtain {
+    /// Belongs to the thread that asks for it.
+    pub fn new() -> Result<Self> {
+        let compositor = Compositor::new()?;
+        let kind = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP;
+        let window = panel::new_window(CURTAIN, kind, Vec2::ZERO);
+        ensure!(!window.is_null(), "Windows does not open a window for it");
+        // SAFETY: the window is ours.
+        unsafe { SetLayeredWindowAttributes(window, 0, OPAQUE, LWA_ALPHA) };
+        let make = || {
+            let (root, screens) = (compositor.root(window)?, compositor.visual()?);
+            let waiting = compositor.visual()?;
+            waiting.fade(&compositor, &Curve::resting(0.0))?;
+            root.visual.add(&waiting)?;
+            root.visual.add(&screens)?;
+            Ok((root, screens, waiting))
+        };
+        let (root, screens, waiting) = make().inspect_err(|_: &Error| destroy(window))?;
+        Ok(Self {
+            layers: BTreeMap::new(),
+            screens,
+            waiting,
+            root,
+            workshop: Workshop {
+                compositor,
+                curtain: window,
+                old: Vec::new(),
+            },
+            order: Vec::new(),
+            corner: Vec2::ZERO,
+            cover: Cover::default(),
+            cut: None,
+            vanishes_since: None,
+        })
+    }
+
+    /// Makes sure that nobody sees the windows themselves in this part of the screen, from the
+    /// next [`Self::show`] on. It comes right behind the window that somebody has in their hand:
+    /// a picture of that would always be a bit late.
+    pub fn cover(&mut self, region: Rect, held: Option<Handle>) {
+        if !self.is_open() {
+            let screens = all_screens();
+            self.corner = screens.min();
+            put_in_front(self.workshop.curtain, held, screens);
         }
+        self.cover.grow(region);
+    }
+
+    /// Goes in front of all windows in `moving`, even if they are always on top. Nobody has to wait
+    /// for their programs then. Menus and the like stay in front, if they are in front of those.
+    pub fn climb(&mut self, moving: &BTreeSet<Handle>) {
+        let Some(region) = self.cover.whole() else {
+            return;
+        };
+        let curtain = self.workshop.curtain;
+        // Those in front of the first one that is on its way, if that is in front of the curtain.
+        let those_above = || {
+            let mut all = shown_windows();
+            all.truncate(all.iter().position(|window| *window == curtain)?);
+            all.truncate(all.iter().position(|it| moving.contains(&(*it).into()))?);
+            Some(all)
+        };
+        let Some(above) = those_above() else { return };
+        put_behind(curtain, &above, all_screens());
+        // One has seen the windows themselves there until now. If Windows does not let the curtain
+        // in front of them, one sees them jump, and nobody tries forever.
+        if those_above().is_none() {
+            self.cover = Cover(vec![(region, 0)]);
+        }
+    }
+
+    /// Gets pictures of all windows in the covered part, and of those in `moving`. Says whether
+    /// there is a new one. It may take until the next picture of the screen until there is
+    /// something to be seen of that, and each of them may take a different time.
+    pub fn prepare(&mut self, moving: &BTreeSet<Handle>) -> Result<bool> {
+        let Some(region) = self.cover.whole() else {
+            return Ok(false);
+        };
+        let mut is_new = false;
+        for (piece, _) in behind(self.workshop.curtain).filter_map(piece) {
+            let is_needed = piece.place.overlaps(region) || moving.contains(&piece.window);
+            if !is_needed || self.layers.contains_key(&piece.window) {
+                continue;
+            }
+            // If it has gone this moment, nobody needs it.
+            if let Ok(layer) = Layer::new(&self.workshop, piece.window, piece.place.size()) {
+                self.waiting.add(&layer.part)?;
+                self.layers.insert(piece.window, layer);
+                is_new = true;
+            }
+        }
+        if is_new {
+            self.workshop.compositor.commit()?;
+        }
+        Ok(is_new)
+    }
+
+    /// Whether there is something that it covers.
+    pub fn is_open(&self) -> bool {
+        self.cover.whole().is_some()
+    }
+
+    /// One more picture has been on the screen.
+    pub fn count(&mut self) {
+        self.cover.count();
+        self.workshop.old.clear();
+        self.layers
+            .values_mut()
+            .for_each(|layer| layer.before = None);
+    }
+
+    /// Where nobody sees the windows themselves any more.
+    pub fn hides(&self) -> Option<Rect> {
+        self.cover.since(2)
+    }
+
+    /// Shows everything in the covered part, but the windows in `moving` as they say. All of it can
+    /// be seen from the same picture of the screen on. It may vanish since a time.
+    pub fn show(
+        &mut self,
+        moving: &BTreeMap<Handle, Moved>,
+        vanishes_since: Option<f64>,
+    ) -> Result<()> {
+        let Some(region) = self.cover.whole() else {
+            return Ok(());
+        };
+        let scene = scene(self.workshop.curtain, region, moving);
+        let mut is_new = self.show_all(scene)?;
+        if self.cut != Some(region) {
+            self.root
+                .visual
+                .cut(Some(region.translated(-self.corner)))?;
+            let [x, y] = [self.corner.x, self.corner.y].map(|at| Curve::resting(-at));
+            self.screens.place(&self.workshop.compositor, &x, &y)?;
+            (self.cut, is_new) = (Some(region), true);
+        }
+        if self.vanishes_since != vanishes_since {
+            let vanishing = |since| Curve::straight(since, &[(0.0, 1.0), (FADE, 0.0)]);
+            let opacity = vanishes_since.map_or(Curve::resting(1.0), vanishing);
+            self.root.visual.fade(&self.workshop.compositor, &opacity)?;
+            if vanishes_since.is_none() {
+                // One could see through it until now.
+                self.cover = Cover(vec![(region, 0)]);
+            }
+            (self.vanishes_since, is_new) = (vanishes_since, true);
+        }
+        if is_new {
+            self.workshop.compositor.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Says whether there is anything new.
+    fn show_all(&mut self, scene: Vec<Sight>) -> Result<bool> {
+        let (mut order, mut is_new) = (Vec::new(), false);
+        let by = &mut self.workshop;
+        for sight in scene {
+            let window = sight.window;
+            let layer = self.layers.remove(&window);
+            let shown = layer
+                .map_or_else(|| Layer::new(by, window, sight.size), Ok)
+                .and_then(|mut layer| Ok((layer.show(by, sight)?, layer)));
+            match shown {
+                Ok((has_changed, layer)) => {
+                    self.layers.insert(window, layer);
+                    order.push(window);
+                    is_new |= has_changed;
+                }
+                // It may have gone this moment.
+                Err(err) => debug!("there is no picture of window {window:?}: {err:#}"),
+            }
+        }
+        if order != self.order {
+            self.waiting.clear()?;
+            self.screens.clear()?;
+            let layers = order.iter().filter_map(|window| self.layers.get(window));
+            for layer in layers {
+                self.screens.add(&layer.part)?;
+            }
+            self.layers.retain(|window, _| order.contains(window));
+            (self.order, is_new) = (order, true);
+        }
+        Ok(is_new)
+    }
+
+    /// Nothing moves any more.
+    pub fn close(&mut self) -> Result<()> {
+        // SAFETY: the window is ours.
+        unsafe { ShowWindow(self.workshop.curtain, SW_HIDE) };
+        self.waiting.clear()?;
+        self.screens.clear()?;
+        self.layers.clear();
+        self.order.clear();
+        (self.cover, self.cut, self.vanishes_since) = (Cover::default(), None, None);
+        self.root
+            .visual
+            .fade(&self.workshop.compositor, &Curve::resting(1.0))?;
+        self.workshop.compositor.commit()
     }
 }
 
 impl Drop for Curtain {
     fn drop(&mut self) {
-        self.pictures.clear();
-        // SAFETY: the window belongs to this thread, and nobody uses it any more.
-        unsafe { DestroyWindow(self.window) };
+        self.layers.clear();
+        self.workshop.old.clear();
+        destroy(self.workshop.curtain);
     }
 }
 
-/// In seconds, for something that Windows counts in its own way.
-fn seconds(ticks: f64) -> f64 {
-    let mut second = 1;
-    // SAFETY: Windows writes to a number that is ours, and always knows it.
-    unsafe { QueryPerformanceFrequency(&raw mut second) };
-    ticks / second as f64
+fn destroy(window: HWND) {
+    // SAFETY: the window belongs to this thread, and nobody uses it any more.
+    unsafe { DestroyWindow(window) };
 }
 
-/// Since the computer has started, in seconds.
-pub fn clock() -> f64 {
-    let mut now = 0;
-    // SAFETY: Windows writes to a number that is ours, and always knows it.
-    unsafe { QueryPerformanceCounter(&raw mut now) };
-    seconds(now as f64)
-}
-
-/// Waits until Windows has put a picture of the screen together. After that there is the most
-/// time to change something for the next one.
-pub fn wait_for_picture() {
-    let start = Instant::now();
-    // SAFETY: this only waits.
-    unsafe { DwmFlush() };
-    thread::sleep(LEAST_PAUSE.saturating_sub(start.elapsed()));
-}
-
-/// When the screen shows its next picture. These times have the same distance from each other
-/// even if this thread gets to work a bit earlier or later, so everything moves evenly.
-pub fn next_picture() -> f64 {
-    // SAFETY: the size tells Windows which structure this is.
-    let ticks = unsafe {
-        let mut timing: DWM_TIMING_INFO = zeroed();
-        timing.cbSize = size_of::<DWM_TIMING_INFO>() as u32;
-        match DwmGetCompositionTimingInfo(null_mut(), &raw mut timing) {
-            0 => timing.qpcVBlank,
-            _ => 0,
-        }
-    };
-    let (next, now) = (seconds(ticks as f64), clock());
-    match (next - now).abs() < LONGEST_WAIT {
-        true => next,
-        false => now,
-    }
+/// The smallest rectangle with all screens in it.
+fn all_screens() -> Rect {
+    let sides = [
+        SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN,
+        SM_CXVIRTUALSCREEN,
+        SM_CYVIRTUALSCREEN,
+    ];
+    // SAFETY: this only asks for numbers.
+    let [x, y, w, h] = sides.map(|side| f64::from(unsafe { GetSystemMetrics(side) }));
+    Rect::new(x, y, w, h)
 }
 
 pub unsafe extern "system" fn procedure(
@@ -370,113 +624,28 @@ pub unsafe extern "system" fn procedure(
 
 #[cfg(test)]
 mod tests {
-    use windows_sys::Win32::Graphics::Gdi::{
-        BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-        DeleteDC, DeleteObject, GdiFlush, GetDC, HDC, ReleaseDC, SRCCOPY, SelectObject,
-    };
-
     use super::*;
 
     #[test]
-    fn pictures_stay_as_long_as_nothing_comes_in_between() {
-        let [a, b, c, d] = [1, 2, 3, 4].map(Handle);
-        assert_eq!(count_of_same(&[a, b, c], &[a, b, c]), 3);
-        assert_eq!(count_of_same(&[a, b], &[a, b, c]), 2);
-        assert_eq!(count_of_same(&[a, b, c], &[a, d, b, c]), 1);
-        assert_eq!(count_of_same(&[a, b, c], &[a, c, b]), 1);
-        assert_eq!(count_of_same(&[], &[a]), 0);
-    }
-
-    #[test]
-    fn the_times_of_pictures_never_go_back_and_are_close() {
-        let mut last = 0.0;
-        for _ in 0..200 {
-            let next = next_picture();
-            assert!((next - clock()).abs() < LONGEST_WAIT + 0.05);
-            assert!(next >= last - 0.02, "{next} after {last}");
-            last = next;
-        }
-    }
-
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn PrintWindow(window: HWND, dc: HDC, how: u32) -> i32;
-    }
-
-    /// Row by row from the top.
-    fn pixels(size: [i32; 2], draw: impl FnOnce(HDC)) -> Vec<[u8; 4]> {
-        let [w, h] = size;
-        // SAFETY: everything that this makes is ours, and goes away in the right order. Windows
-        // has as many pixels as it was asked for.
-        unsafe {
-            let mut info: BITMAPINFO = zeroed();
-            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-            (info.bmiHeader.biWidth, info.bmiHeader.biHeight) = (w, -h);
-            (info.bmiHeader.biPlanes, info.bmiHeader.biBitCount) = (1, 32);
-            let (dc, mut to) = (CreateCompatibleDC(null_mut()), null_mut());
-            let bitmap = CreateDIBSection(
-                dc,
-                &raw const info,
-                DIB_RGB_COLORS,
-                &raw mut to,
-                null_mut(),
-                0,
-            );
-            let before = SelectObject(dc, bitmap);
-            draw(dc);
-            GdiFlush();
-            let all = std::slice::from_raw_parts(to.cast::<[u8; 4]>(), (w * h) as usize).to_vec();
-            SelectObject(dc, before);
-            DeleteObject(bitmap);
-            DeleteDC(dc);
-            all
-        }
-    }
-
-    /// Nobody sees the curtain. Only says how much is different, and where.
-    #[test]
-    #[ignore = "looks at the desktop of whoever runs this"]
-    fn a_curtain_looks_like_what_is_behind_it() {
-        const EVERYTHING: u32 = 2;
-        super::super::use_real_pixels();
-        let (done, is_done) = std::sync::mpsc::channel();
-        let work = move || {
-            let region = frame_of(shown_windows()[shown_windows().len() - 1]).unwrap();
-            let scene = scene(region, &BTreeMap::new());
-            let mut curtain = Curtain::new(region).unwrap();
-            curtain.show(&scene);
-            (0..3).for_each(|_| wait_for_picture());
-            let size = [region.w as i32, region.h as i32];
-            // SAFETY: both windows are there, and the bitmaps are as large as the region.
-            let ours = pixels(size, |dc| unsafe {
-                PrintWindow(curtain.window, dc, EVERYTHING);
-            });
-            // SAFETY: as above.
-            let theirs = pixels(size, |dc| unsafe {
-                let screen = GetDC(null_mut());
-                BitBlt(dc, 0, 0, size[0], size[1], screen, 0, 0, SRCCOPY);
-                ReleaseDC(null_mut(), screen);
-            });
-            let _ = done.send((size, scene.len(), ours, theirs));
-        };
-        panel::start("test", &[CURTAIN], Some(procedure), work).unwrap();
-        let ([w, h], count, ours, theirs) = is_done.recv().unwrap();
-        println!("{count} windows on {w} by {h} px, share that is different in each part:");
-        let differs = |x: usize, y: usize| {
-            let at = y * w as usize + x;
-            (0..3).any(|part| ours[at][part].abs_diff(theirs[at][part]) > 24)
-        };
-        for row in 0..9 {
-            let share = |column: usize| {
-                let (left, top) = (column * w as usize / 16, row * h as usize / 9);
-                let all =
-                    (0..h as usize / 9).flat_map(|y| (0..w as usize / 16).map(move |x| (x, y)));
-                let count = all.filter(|(x, y)| differs(left + x, top + y)).count();
-                count * 100 / (w as usize / 16 * (h as usize / 9))
-            };
-            println!("{:?}", (0..16).map(share).collect::<Vec<_>>());
-        }
-        let black = ours.iter().filter(|pixel| pixel[..3] == [0; 3]).count();
-        println!("{} % of ours is black", black * 100 / ours.len());
+    fn it_only_hides_what_it_has_covered_for_a_while() {
+        let (small, large) = (
+            Rect::new(100.0, 100.0, 500.0, 400.0),
+            Rect::new(100.0, 100.0, 900.0, 400.0),
+        );
+        let is_in = |part: Rect, whole: Option<Rect>| whole.is_some_and(|it| it.around(part) == it);
+        let mut cover = Cover::default();
+        assert_eq!((cover.whole(), cover.since(0)), (None, None));
+        cover.grow(small);
+        assert!(is_in(small, cover.whole()) && cover.since(1).is_none());
+        (0..2).for_each(|_| cover.count());
+        assert!(is_in(small, cover.since(2)));
+        // The same again changes nothing, and a larger one only hides the old part at first.
+        cover.grow(small);
+        assert_eq!(cover.since(2), cover.whole());
+        cover.grow(large);
+        assert!(is_in(large, cover.whole()) && is_in(small, cover.since(2)));
+        assert!(!is_in(large, cover.since(2)));
+        (0..2).for_each(|_| cover.count());
+        assert!(is_in(large, cover.since(2)));
     }
 }

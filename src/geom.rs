@@ -184,6 +184,12 @@ impl Rect {
         p.x >= self.x && p.y >= self.y && p.x < self.x + self.w && p.y < self.y + self.h
     }
 
+    /// The smallest one with both of them in it.
+    pub fn around(self, other: Self) -> Self {
+        let min = self.min().min(other.min());
+        Self::from_min_size(min, self.max().max(other.max()) - min)
+    }
+
     pub fn overlaps(self, other: Self) -> bool {
         let (min, max) = (self.min(), self.max());
         min.x < other.max().x && max.x > other.x && min.y < other.max().y && max.y > other.y
@@ -230,6 +236,11 @@ impl Rect {
             self.w.round(),
             self.h.round(),
         )
+    }
+
+    /// The same, but with its corner there.
+    pub fn moved_to(self, corner: Vec2) -> Self {
+        Self::from_min_size(corner, self.size())
     }
 
     /// The part of the rectangle that is inside `bounds`.

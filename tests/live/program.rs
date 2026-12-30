@@ -14,8 +14,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetKeyboardState, VK_ESCAP
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ClipCursor, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE,
     GWLP_USERDATA, GetClientRect, GetMessageW, GetPropW, GetWindowLongPtrW, GetWindowLongW,
-    GetWindowRect, HTCAPTION, MINMAXINFO, MSG, PostMessageW, RegisterClassW, SC_MOVE, SC_SIZE,
-    SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    GetWindowRect, HTCAPTION, HWND_TOPMOST, MINMAXINFO, MSG, PostMessageW, RegisterClassW, SC_MOVE,
+    SC_SIZE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SetPropW, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowTextW,
     ShowWindow, TranslateMessage, WINDOWPOS, WM_APP, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
     WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONUP, WM_SYSCOMMAND, WM_WINDOWPOSCHANGING, WNDCLASSW,
@@ -69,6 +69,8 @@ const FREE: u32 = WM_APP + 13;
 /// one sees [`UNFINISHED`] there meanwhile.
 pub const DAWDLE: u32 = WM_APP + 14;
 pub const UNFINISHED: u32 = 0x00ff_00ff;
+/// Puts the window in front of all usual ones for good.
+pub const ON_TOP: u32 = WM_APP + 15;
 /// What a window has once Windows has taken it out of the hand, although nobody has let go.
 pub const LOST: PCWSTR = w!("AuraWinTestLost");
 const COLOR: PCWSTR = w!("AuraWinTestColor");
@@ -160,6 +162,12 @@ fn flood(count: usize) {
     }
 }
 
+fn put_on_top(hwnd: HWND) {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    // SAFETY: this is the thread that the window belongs to.
+    unsafe { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags) };
+}
+
 fn take_off_title_bar(hwnd: HWND) {
     let flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
     // SAFETY: this is the thread that the window belongs to.
@@ -194,6 +202,7 @@ unsafe extern "system" fn procedure(
         // SAFETY: this is the thread that the window belongs to.
         CLOSE => drop(unsafe { DestroyWindow(hwnd) }),
         BARE => take_off_title_bar(hwnd),
+        ON_TOP => put_on_top(hwnd),
         // SAFETY: this is the thread that the window belongs to.
         LEAST => drop(unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, wparam as isize) }),
         TAKE => take(hwnd, wparam),

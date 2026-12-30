@@ -46,6 +46,7 @@ impl Room {
 }
 
 const ONLY_GLIDES: [usize; 2] = [1, 0];
+const ONLY_JUMPS: [usize; 2] = [0, 1];
 
 #[test]
 fn tiles_glide_when_a_key_moves_or_resizes_them() {
@@ -64,16 +65,144 @@ fn tiles_glide_when_a_key_moves_or_resizes_them() {
     assert!(requests.is_empty(), "{requests:?}");
 }
 
+/// Windows itself shows how it opens, and that is in front of everything.
 #[test]
-fn a_new_window_glides_to_its_tile() {
+fn a_new_window_is_at_its_tile_at_once_and_the_others_glide() {
     let mut room = gliding("");
     let a = room.open("a");
     room.wait(ALL);
     room.asked(&[]);
     let b = room.desktop().open("b");
     room.wait(ALL);
-    assert_eq!(room.asked(&[a, b]), [ONLY_GLIDES; 2]);
+    assert_eq!(room.asked(&[a, b]), [ONLY_GLIDES, ONLY_JUMPS]);
     assert!([LEFT, RIGHT].contains(&room.frame(b)));
+    room.act_at_once("toggle-split");
+    room.wait(ALL);
+    assert_eq!(room.asked(&[a, b]), [ONLY_GLIDES; 2]);
+}
+
+#[test]
+fn a_window_that_comes_back_is_at_its_tile_at_once() {
+    let mut room = gliding("");
+    let [a, b] = room.side_by_side();
+    room.act_at_once("minimise");
+    room.wait(1.0);
+    assert_eq!(room.asked(&[a]), [ONLY_GLIDES]);
+    room.act_at_once("restore");
+    room.wait(1.0);
+    assert_eq!(room.asked(&[a, b]), [ONLY_GLIDES, ONLY_JUMPS]);
+    // Nobody misses it as long as it is only away for a moment, but it opens all the same.
+    room.desktop().window(b).look.is_shown = false;
+    room.wait(0.1);
+    room.desktop().window(b).look.is_shown = true;
+    let elsewhere = LEFT.translated(vec2(60.0, 40.0));
+    room.desktop().window(b).look.frame = elsewhere;
+    room.desktop().window(b).look.outer = elsewhere;
+    room.wait(1.0);
+    let [[glides, jumps]] = room.asked(&[b])[..] else {
+        panic!("there is one window");
+    };
+    assert!(glides == 0 && jumps > 0);
+    assert!([LEFT, RIGHT].contains(&room.frame(b)));
+}
+
+/// They are all there already, and nothing opens.
+#[test]
+fn windows_glide_when_aura_starts() {
+    let mut config = without_bar("");
+    config.layout.glide_time = 150;
+    let mut windows = Vec::new();
+    let mut room = Room::with_config(config, |desktop| {
+        windows = ["a", "b"].map(|name| desktop.open(name)).into();
+    });
+    room.wait(ALL);
+    assert_eq!(room.asked(&windows), [ONLY_GLIDES; 2]);
+}
+
+/// Some terminals can be told to be on top of everything. Nobody could see them glide there.
+#[test]
+fn a_window_that_is_always_on_top_glides_as_well() {
+    let mut room = gliding("");
+    let a = room.open("a");
+    room.wait(ALL);
+    room.asked(&[]);
+    let b = room.desktop().open("b");
+    room.desktop().window(b).look.is_on_top = true;
+    room.wait(ALL);
+    assert_eq!(room.asked(&[a, b]), [ONLY_GLIDES, ONLY_JUMPS]);
+    assert!(!room.desktop().window(b).look.is_on_top);
+    room.act_at_once("toggle-split");
+    room.wait(ALL);
+    assert_eq!(room.asked(&[a, b]), [ONLY_GLIDES; 2]);
+}
+
+/// It would be in front of its own picture otherwise.
+#[test]
+fn a_floating_window_is_only_put_on_top_once_it_has_arrived() {
+    let mut room = gliding("");
+    room.open("a");
+    let b = room.open("b");
+    room.wait(ALL);
+    let is_on_top = |room: &Room| room.desktop().window(b).look.is_on_top;
+    for action in [
+        "toggle-floating",
+        "move left",
+        "resize up",
+        "toggle-floating",
+    ] {
+        let before = is_on_top(&room);
+        room.act_at_once(action);
+        let is_floating = room.window(b).is_floating();
+        for _ in 0..3 {
+            room.wait(0.05);
+            assert_eq!(is_on_top(&room), before, "{action}");
+        }
+        room.wait(0.2);
+        assert_eq!(is_on_top(&room), is_floating, "{action}");
+    }
+    assert!(room.requests_in(5.0).is_empty());
+}
+
+/// The new one belongs in front of it, but is not on top yet.
+#[test]
+fn a_floating_window_stays_on_top_while_another_one_begins_to_float() {
+    let mut room = gliding("[[rule]]\napp-id = \"video\"\nfloating = true");
+    let video = room.open("video");
+    let b = room.open("b");
+    room.wait(ALL);
+    room.desktop().requests.clear();
+    room.act_at_once("toggle-floating");
+    for _ in 0..20 {
+        room.wait(0.05);
+        assert!(room.desktop().window(video).look.is_on_top);
+    }
+    assert!(room.window(b).is_floating() && room.frame(b).overlaps(room.frame(video)));
+    assert_eq!(room.desktop().windows[0].handle, b);
+    let name = format!("{video:?}");
+    let requests = room.desktop().requests.clone();
+    assert!(
+        !requests.iter().any(|it| it.contains(&name)),
+        "{requests:?}"
+    );
+}
+
+/// Its program may be busy, or not want to.
+#[test]
+fn nobody_waits_long_for_a_window_that_stays_on_top() {
+    let mut room = gliding("");
+    let a = room.open("a");
+    let b = room.desktop().open("b");
+    room.desktop().window(b).mood = Mood::Vain;
+    room.wait(ALL);
+    let both = [a, b].map(|window| room.frame(window));
+    assert!(both == [LEFT, RIGHT] || both == [RIGHT, LEFT], "{both:?}");
+    // It gets its will after some time.
+    room.wait(20.0);
+    let requests = room.requests_in(5.0);
+    assert!(requests.is_empty(), "{requests:?}");
+    room.act("toggle-split");
+    room.wait(ALL);
+    assert_eq!(room.frame(a).w, room.frame(b).w);
 }
 
 /// Its program does everything at once then, and nobody knows from where.
@@ -91,15 +220,16 @@ fn a_maximised_window_jumps_to_its_tile() {
     assert!([LEFT, RIGHT].contains(&room.frame(a)));
 }
 
+/// It is the view that moves, with everything in it.
 #[test]
-fn windows_of_another_workspace_are_there_at_once() {
+fn windows_of_another_workspace_do_not_glide_themselves() {
     let mut room = gliding("");
     let [left, right] = room.side_by_side();
     room.act_at_once("workspace 2");
-    room.wait(0.05);
+    room.wait(ALL);
     assert!(!room.is_on_screen(left) && !room.is_on_screen(right));
     room.act_at_once("workspace 1");
-    room.wait(0.05);
+    room.wait(ALL);
     assert_eq!([room.frame(left), room.frame(right)], [LEFT, RIGHT]);
     let requests = std::mem::take(&mut room.desktop().requests);
     assert!(

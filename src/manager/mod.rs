@@ -22,9 +22,11 @@ mod pointing;
 mod report;
 mod screens;
 mod sizes;
+mod slide;
 mod tabs;
 #[cfg(test)]
 mod tests;
+mod top;
 mod upheaval;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -43,6 +45,8 @@ use memory::Memory;
 use minimise::Minimised;
 use screens::{Change, Screens};
 use sizes::Sizing;
+use slide::Sliding;
+use top::Level;
 use upheaval::Retreat;
 
 pub use actions::Request;
@@ -50,6 +54,7 @@ pub use bars::{Bars, ScreenBar, WorkspaceMark};
 pub use grasp::Purpose;
 pub use judge::{Verdict, judge};
 pub use os::{Handle, Look, Monitor, Os, is_same};
+pub use slide::{Slide, Way};
 pub use tabs::{Tab, TabBar, TabLook};
 
 /// How long a window may be hidden before it counts as closed, in seconds. Some programs
@@ -74,6 +79,8 @@ struct App {
     names: Names,
     look: Look,
     since: f64,
+    /// When it has opened or come back, as far as anybody has seen that.
+    appeared: f64,
     /// Since when it has been hidden.
     missing: Option<f64>,
     /// If Windows has minimised it, and not its user.
@@ -81,6 +88,8 @@ struct App {
     /// Whether its user has asked for it to be minimised.
     is_dismissed: bool,
     errand: Errand,
+    /// Having it always be on top, or not.
+    level: Option<Level>,
     hand: Option<Hand>,
     large: Large,
     sizing: Sizing,
@@ -115,8 +124,12 @@ pub struct Manager<O> {
     is_unsettled: bool,
     /// The order in which windows are to be on top of each other, and getting there.
     stacking: (Vec<WindowId>, Errand),
+    /// A window that somebody uses and that fills this screen, although it is left alone.
+    game: Option<(Handle, Rect)>,
     /// The window with the border of the focused one.
     marked: Option<Handle>,
+    /// The window that somebody carries.
+    held: Option<Handle>,
     /// The time in the simulation, in seconds.
     clock: f64,
     /// Up to when time has passed there as well.
@@ -130,6 +143,7 @@ pub struct Manager<O> {
     chosen_keys: HashMap<Handle, bool>,
     /// What the command of the user says for the bars.
     status: String,
+    sliding: Sliding,
 }
 
 impl<O: Os> Manager<O> {
@@ -151,13 +165,16 @@ impl<O: Os> Manager<O> {
             is_new: true,
             is_unsettled: false,
             stacking: (Vec::new(), Errand::new(Goal::Parked)),
+            game: None,
             marked: None,
+            held: None,
             clock: 0.0,
             ticked_at: 0.0,
             calm_at: f64::NEG_INFINITY,
             pointed_to: None,
             chosen_keys: HashMap::new(),
             status: String::new(),
+            sliding: Sliding::default(),
             now: 0.0,
         }
     }
@@ -205,6 +222,7 @@ impl<O: Os> Manager<O> {
         self.adopt(&windows);
         self.follow_focus();
         self.agree_on_focus();
+        self.look_for_game();
         self.restack(&windows);
         self.settle();
         self.apply();
@@ -226,7 +244,14 @@ impl<O: Os> Manager<O> {
         // Nothing is moved while monitors come and go.
         let apps = self.apps.values().filter(|_| !self.is_unsettled);
         let is_away = |app: &&App| app.missing.is_some() || app.retreat.is_some();
-        let errands = (apps.clone().filter(|app| !is_away(app))).filter_map(|app| app.errand.due());
+        let errands = (apps.clone().filter(|app| !is_away(app)))
+            .flat_map(|app| {
+                [
+                    Some(&app.errand),
+                    app.level.as_ref().map(|level| &level.errand),
+                ]
+            })
+            .filter_map(|errand| errand?.due());
         let retreats = apps.filter_map(|app| Some(app.retreat?.due()));
         let missing = self.apps.values().filter_map(|app| app.missing);
         // Until then, nobody counts how long they have been missing.
@@ -237,6 +262,7 @@ impl<O: Os> Manager<O> {
             .chain(self.focus.due())
             .chain(self.screens.due())
             .chain(self.stacking.1.due())
+            .chain(self.level_due().filter(|_| !self.is_unsettled))
             .chain(self.is_in_hand().then_some(self.now + IN_HAND))
             .min_by(f64::total_cmp)
     }
@@ -316,6 +342,10 @@ impl<O: Os> Manager<O> {
                 self.drop(id, "closed");
                 continue;
             };
+            // Others are put in order with it, even while it is only about to come back.
+            if let Some(app) = self.apps.get_mut(&id) {
+                app.look.is_on_top = look.is_on_top;
+            }
             if look.is_minimised {
                 if !self.bring_back(id) {
                     self.remember_minimised(handle);
@@ -477,10 +507,15 @@ impl<O: Os> Manager<O> {
             names,
             look,
             since: self.now,
+            appeared: match self.is_new {
+                true => f64::NEG_INFINITY,
+                false => self.now,
+            },
             missing: None,
             retreat: None,
             is_dismissed: false,
             errand: Errand::new(Goal::Parked),
+            level: None,
             hand: None,
             large: Large::No,
             sizing: Sizing::default(),

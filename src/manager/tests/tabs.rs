@@ -117,7 +117,10 @@ fn tabs_are_only_where_their_windows_can_be_seen() {
         ("toggle-fullscreen pseudo", 1),
     ] {
         room.act(action);
-        assert_eq!(room.bars().len(), count, "after {action}");
+        let screen = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        let bars = room.desktop().bars.of_windows.clone();
+        let there = bars.iter().filter(|bar| bar.place.overlaps(screen));
+        assert_eq!(there.count(), count, "after {action}");
     }
 }
 

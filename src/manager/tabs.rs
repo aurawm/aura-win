@@ -2,7 +2,7 @@
 //! of these windows can be seen.
 
 use super::os::Handle;
-use super::{Manager, Os};
+use super::{App, Manager, Os};
 use crate::geom::Rect;
 use crate::shell::{LANDING_SPOT, WindowId};
 
@@ -50,9 +50,22 @@ impl<O: Os> Manager<O> {
         bars.collect()
     }
 
+    /// Windows that nobody sees have one as well, so that it is there when they come into sight or
+    /// leave.
+    fn place_of_bar(&self, id: WindowId, app: &App) -> Option<Rect> {
+        if self.is_seen(id) {
+            return Some(self.shell.tab_bar(id)?.round());
+        }
+        let bar = self.shell.tab_bar_beside_screen(id)?.round();
+        let offset = bar.min() - self.shell.contents(id)?.round().min();
+        let edge = app.look.frame.min() - app.look.outer.min();
+        let corner = self.parking_spot(id) + edge + offset;
+        Some(Rect::from_min_size(corner, bar.size()))
+    }
+
     fn tab_bar(&self, id: WindowId) -> Option<TabBar> {
-        let place = self.shell.tab_bar(id)?.round();
         let app = self.apps.get(&id)?;
+        let place = self.place_of_bar(id, app)?;
         if app.missing.is_some() || app.retreat.is_some() {
             return None;
         }

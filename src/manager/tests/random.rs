@@ -84,6 +84,7 @@ impl Room {
                 let name = if dice.roll(4) == 0 { "guide" } else { "app" };
                 let handle = desktop.open(name);
                 desktop.window(handle).look.can_resize = dice.roll(4) > 0;
+                desktop.window(handle).look.is_on_top = dice.roll(4) == 0;
                 desktop.window(handle).look.owner = dice.pick(&all).filter(|_| dice.roll(4) == 0);
                 desktop.window(handle).set_frame(place);
             }
@@ -91,7 +92,7 @@ impl Room {
         };
         let look = desktop.window(handle).look.clone();
         let is_usable = look.is_shown && !look.is_minimised && !look.is_cloaked;
-        match dice.roll(20) {
+        match dice.roll(21) {
             0 | 1 => desktop.close(handle),
             2 => desktop.change(handle, |look| look.is_shown = !look.is_shown),
             3 => desktop.change(handle, |look| look.is_minimised = !look.is_minimised),
@@ -111,6 +112,7 @@ impl Room {
                 desktop.window(handle).set_frame(place);
             }
             11 if is_usable => desktop.window(handle).set_frame(place),
+            20 => desktop.window(handle).look.is_on_top = !look.is_on_top,
             // Somebody drags it on, or pulls one of its edges.
             15 if look.is_in_hand => desktop
                 .window(handle)
@@ -197,6 +199,14 @@ impl Room {
             assert_eq!(id.is_some(), is_usable, "{window:?}");
             let Some(id) = id else { continue };
             let shell = &self.manager.shell;
+            let is_tile = !shell.window(*id).unwrap().is_floating() && !shell.is_fullscreen(*id);
+            assert!(!(is_tile && look.is_on_top), "{window:?}");
+            let floats = shell.window(*id).unwrap().is_floating() && !shell.is_fullscreen(*id);
+            let is_hidden =
+                !shell.window(*id).unwrap().is_visible() || shell.is_behind_fullscreen(*id);
+            assert!(!floats || is_hidden || look.is_on_top, "{window:?}");
+            let is_large = shell.is_behind_fullscreen(*id);
+            assert!(!(floats && is_large && look.is_on_top), "{window:?}");
             if !shell.window(*id).unwrap().is_visible() {
                 assert!(!self.is_on_screen(window.handle), "{window:?}");
             } else if !look.is_maximised {
@@ -242,7 +252,7 @@ impl Room {
         let shell = &self.manager.shell;
         let is_there = |id: &WindowId| {
             let window = shell.window(*id).unwrap();
-            window.is_visible() && window.tabs().len() > 1 && !shell.covers_screen(*id)
+            window.tabs().len() > 1 && !shell.covers_screen(*id) && !window.is_covered()
         };
         let with_tabs: Vec<_> = self.manager.apps.keys().copied().filter(is_there).collect();
         let bars = self.desktop().bars.of_windows.clone();
@@ -253,6 +263,9 @@ impl Room {
             let mut shown = bar.tabs.iter().filter(|tab| tab.look != TabLook::Hidden);
             assert_eq!(shown.next().map(|tab| tab.window), Some(bar.window));
             assert_eq!(shown.next(), None);
+            let mut screens = shell.screens().iter();
+            let is_there = screens.any(|screen| screen.area.overlaps(bar.place));
+            assert_eq!(is_there, self.manager.is_seen(id), "{bar:?}");
             let tiles = (self.manager.apps.keys()).filter(|other| {
                 let is_tile = !shell.is_raised(**other) && !shell.is_raised(id);
                 is_tile && self.manager.is_seen(**other)

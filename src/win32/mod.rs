@@ -8,8 +8,12 @@ mod autostart;
 mod away;
 mod bars;
 mod buttons;
+mod canvas;
+mod clock;
+mod compositor;
 mod curtain;
 mod desktop;
+mod fade;
 mod feed;
 mod glider;
 mod guide;
@@ -30,6 +34,7 @@ mod status;
 mod still;
 mod tabs;
 mod trips;
+mod views;
 
 pub use autostart::{Autostart, Status, command as autostart_command};
 pub use desktop::Win32;
@@ -91,6 +96,12 @@ fn to_rect(rect: RECT) -> Rect {
 /// Windows has blue first.
 fn color_ref(Color([r, g, b]): Color) -> u32 {
     u32::from_be_bytes([0, b, g, r])
+}
+
+/// Rounds all edges, so that what is next to each other stays so.
+fn in_pixels(place: Rect) -> Rect {
+    let (min, max) = (place.min().round(), place.max().round());
+    Rect::from_min_size(min, max - min)
 }
 
 /// Left, top, width and height in whole pixels.

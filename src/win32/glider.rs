@@ -1,16 +1,19 @@
 //! Has windows glide, on a thread of its own.
 //!
 //! The windows themselves go to their place at once, behind a curtain with live pictures of them.
-//! Only the pictures glide. So a program draws its window once at its new size, however long one
-//! sees it on its way, and even one that is slow or hangs does not make anything stutter. Where
-//! a program draws, there is a still in front of its live picture meanwhile. Each picture ends
-//! where its window really is, which is not always where it was asked to go.
+//! Only the pictures glide, and the compositor of Windows moves them, in every single picture of
+//! the screen. This thread only says once where they go, and then sees to it that every window
+//! hears of its place while nobody sees that. So a program draws its window once at its new size,
+//! however long one sees it on its way, and nothing stutters, however busy the programs or this
+//! thread are. Where a program draws, there is a still in front of its live picture meanwhile. Each
+//! picture ends where its window really is, which is not always where it was asked to go.
 
 use std::collections::BTreeMap;
 use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use anyhow::Result;
 use tracing::{debug, error};
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
@@ -21,77 +24,22 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::BOOL;
 
-use super::curtain::{self, CURTAIN, Curtain, Moved, clock, is_topmost, outer_of};
-use super::desktop::{is_in_hand, place};
+use super::bars::tabs_of;
+use super::clock::{clock, wait_for_beat, wait_until_seen};
+use super::curtain::{self, CURTAIN, Curtain, FADE, Moved, outer_of};
+use super::desktop::{is_in_hand, move_to, place};
 use super::panel;
 use super::still::{STILL, Still};
-use super::trips::{Order, Trip, Trips, around, is_inside};
-use crate::geom::Rect;
-use crate::manager::Handle;
+use super::trips::{Order, Trip, Trips};
+use crate::geom::{Rect, Vec2};
+use crate::manager::{Handle, Slide, Way};
 
 /// There is a window that is to glide.
 const GO: u32 = WM_APP + 1;
-/// How long the curtain takes to vanish, in seconds. What pictures do not show comes back during
-/// that: shadows, and what is blurred behind a window.
-const FADE: f64 = 0.08;
-/// So much wider than needed is a curtain on each side, in px. Bars above windows only say later
-/// that they come along, and then it is large enough for them.
-const MARGIN: f64 = 40.0;
 
 fn obey(orders: impl IntoIterator<Item = Order>) {
     for (window, to) in orders {
         place(window.hwnd(), to);
-    }
-}
-
-/// Curtains in front of each other. If one is too small, there is a larger one in front of it,
-/// and it goes once that hides it.
-#[derive(Default)]
-struct Curtains {
-    /// With how many pictures of the screen there have been since then.
-    all: Vec<(Curtain, u32)>,
-}
-
-impl Curtains {
-    /// One more picture has been on the screen.
-    fn count(&mut self) {
-        let Some((_, age)) = self.all.last_mut() else {
-            return;
-        };
-        *age += 1;
-        if *age >= 2 {
-            self.all.drain(..self.all.len() - 1);
-        }
-    }
-
-    /// Makes sure that there is one for this part of the screen. Says whether that has worked.
-    fn cover(&mut self, region: Rect) -> bool {
-        let front = self.all.last().map(|(curtain, _)| curtain.region());
-        if front.is_some_and(|front| is_inside(region, front)) {
-            return true;
-        }
-        let region = front.map_or(region, |front| around(front, region));
-        let region = region.inset(-MARGIN);
-        let curtain = Curtain::new(region).map(|curtain| (curtain, 0));
-        let is_there = curtain.is_some();
-        self.all.extend(curtain);
-        is_there
-    }
-
-    /// What one that has been there for at least so many pictures hides. After one, pictures can
-    /// be somewhere else than their windows. After two, nobody sees the windows themselves any
-    /// more.
-    fn hides_since(&self, least: u32) -> Option<Rect> {
-        let mut all = self.all.iter().rev().filter(|(_, age)| *age >= least);
-        all.next().map(|(curtain, _)| curtain.region())
-    }
-
-    fn show(&mut self, places: &BTreeMap<Handle, Moved>, opacity: f64) {
-        for (curtain, age) in &mut self.all {
-            curtain.show(&curtain::scene(curtain.region(), places));
-            // A new one has to have all its pictures before anybody sees it.
-            curtain.set_opacity(if *age == 0 { 0.0 } else { opacity });
-        }
     }
 }
 
@@ -161,21 +109,35 @@ impl Shared {
     }
 
     fn work(&self) {
-        // SAFETY: this is about the thread itself. The message is ours, and Windows fills it in
-        // before anybody uses it.
+        // SAFETY: this is about the thread itself.
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+        // It takes a while to make one, so there is one before anybody needs it.
+        let (mut curtain, mut stills) = (new_curtain(), Stills::default());
+        // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
         unsafe {
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-            let (mut message, mut stills): (MSG, _) = (zeroed(), Stills::default());
+            let mut message: MSG = zeroed();
             while !self.lock().is_over && GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
                 match message.message {
                     GO => {
-                        self.play(&mut stills);
+                        curtain = self.perform(curtain.or_else(new_curtain), &mut stills);
                         stills.tidy_up();
                     }
                     _ => _ = DispatchMessageW(&raw const message),
                 }
             }
         }
+    }
+
+    /// Has everything get to its place, whatever happens. Gives the curtain back if it still works.
+    fn perform(&self, curtain: Option<Curtain>, stills: &mut Stills) -> Option<Curtain> {
+        let played = curtain.map(|mut curtain| self.play(&mut curtain, stills).map(|()| curtain));
+        match played {
+            Some(Ok(curtain)) => return Some(curtain),
+            Some(Err(err)) => error!("the curtain does not work any more: {err:#}"),
+            None => {}
+        }
+        obey(self.lock().jump());
+        None
     }
 
     fn ask(&self, safe: Option<Rect>) {
@@ -193,54 +155,62 @@ impl Shared {
         }
     }
 
-    /// Where the pictures are to be at `now`.
-    fn go_on(&self, now: f64, curtains: &Curtains, stills: &Stills) -> BTreeMap<Handle, Moved> {
+    /// How the pictures go on from `now` on.
+    fn go_on(&self, now: f64, stills: &Stills) -> BTreeMap<Handle, Moved> {
         let mut trips = self.lock();
         stills.ready().for_each(|still| trips.freeze(still));
-        trips.go_on(now, curtains.hides_since(1), real_place_of)
+        trips.go_on(now, real_place_of)
     }
 
     /// Goes on until everything is where it belongs and the curtain is gone.
-    fn play(&self, stills: &mut Stills) {
-        let mut curtains = Curtains::default();
-        let (mut count, mut longest, mut quiet_since) = (0, 0.0_f64, None);
+    fn play(&self, curtain: &mut Curtain, stills: &mut Stills) -> Result<()> {
+        let (start, mut ready, mut quiet_since) = (clock(), None, None);
         loop {
             answer_messages();
-            self.make(stills);
-            let now = curtain::next_picture();
-            let (region, last) = {
+            let (region, windows, held) = {
                 let trips = self.lock();
-                (trips.region(), trips.last)
+                (trips.region(), trips.windows(), trips.held)
             };
-            if region.is_some_and(|region| !curtains.cover(region)) {
-                error!("Windows does not open a window for pictures of others");
-                let mut trips = self.lock();
-                return obey(trips.jump());
+            region
+                .into_iter()
+                .for_each(|region| curtain.cover(region, held));
+            curtain.climb(&windows);
+            if curtain.prepare(&windows)? {
+                wait_for_beat();
             }
-            let places = self.go_on(now, &curtains, stills);
+            let now = clock();
+            let places = self.go_on(now, stills);
             quiet_since = (places.is_empty()).then(|| quiet_since.unwrap_or(now));
-            let opacity = quiet_since.map_or(1.0, |since| 1.0 - (now - since) / FADE);
-            if opacity <= 0.0 {
+            if quiet_since.is_some_and(|since| now >= since + FADE) || !curtain.is_open() {
                 break;
             }
-            curtains.show(&places, opacity);
-            // Only now, because Windows is busy with that, and so the programs have the rest of
-            // the time until the next picture.
-            self.ask(curtains.hides_since(2));
-            curtain::wait_for_picture();
-            curtains.count();
+            curtain.show(&places, quiet_since)?;
+            ready = ready.or_else(|| Some(clock()));
+            self.make(stills);
+            self.ask(curtain.hides());
+            wait_until_seen();
+            curtain.count();
             stills.count();
             let trips = self.lock();
             stills.release(|still| trips.needs(still));
-            drop(trips);
-            longest = longest.max(if count > 0 { now - last } else { 0.0 });
-            count += 1;
         }
+        curtain.close()?;
+        let after = |time: f64| (time - start) * 1000.0;
         debug!(
-            "showed {count} pictures, the longest one for {:.0} ms",
-            longest * 1000.0
+            "it moved after {:.1} ms, and was over after {:.0} ms",
+            after(ready.unwrap_or(start)),
+            after(clock())
         );
+        Ok(())
     }
+}
+
+/// Without one, windows jump.
+fn new_curtain() -> Option<Curtain> {
+    let curtain = Curtain::new();
+    curtain
+        .inspect_err(|err| error!("windows jump to their place: {err:#}"))
+        .ok()
 }
 
 /// Windows wants to be sure that a thread with windows is still there.
@@ -260,7 +230,7 @@ fn real_place_of(window: Handle) -> Option<Rect> {
 }
 
 /// Whether the user of this computer wants to see anything move at all.
-fn are_animations_on() -> bool {
+pub fn are_animations_on() -> bool {
     let mut is_on: BOOL = 1;
     // SAFETY: for this question Windows writes such a number, and this one is ours.
     unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut is_on).cast(), 0) };
@@ -291,14 +261,55 @@ impl Glider {
     pub fn send(&self, window: Handle, to: Rect, time: f64) {
         let to = to.round();
         let mut trips = self.shared.lock();
-        let (last, now) = (trips.all.remove(&window), clock().max(trips.last));
-        let can_glide = are_animations_on() && !is_topmost(window.hwnd());
-        let from = outer_of(window.hwnd()).filter(|_| can_glide);
-        let trip = from.and_then(|from| Trip::new(from, to, now, time, last));
-        match trip.filter(|_| self.post(GO)) {
-            Some(trip) => _ = trips.all.insert(window, trip),
-            None => place(window.hwnd(), to),
+        let now = clock().max(trips.last);
+        let from = self.start_of(window);
+        if !from.is_some_and(|from| trips.send(window, from, to, now, time)) {
+            trips.all.remove(&window);
+            place(window.hwnd(), to);
         }
+    }
+
+    /// Where a window is, if it can be seen on its way from there.
+    fn start_of(&self, window: Handle) -> Option<Rect> {
+        let from = outer_of(window.hwnd()).filter(|_| are_animations_on());
+        from.filter(|_| self.post(GO))
+    }
+
+    /// Somebody carries this window, so one sees the window itself.
+    pub fn hold(&self, window: Option<Handle>) {
+        self.shared.lock().held = window;
+    }
+
+    /// Has a window come along with a view.
+    pub fn slide(&self, window: Handle, way: Way, slide: &Slide) {
+        let to = way.to.round();
+        // First of all, because the thread looks for it as soon as it has heard of it.
+        let mut trips = self.shared.lock();
+        let Some(from) = self.start_of(window) else {
+            drop(trips);
+            return self.instead(window, || place(window.hwnd(), to));
+        };
+        let now = clock().max(trips.last);
+        trips.slide(window, from, Way { to, ..way }, slide, now);
+        if let Some((bar, at)) = tabs_of(window).filter(|_| trips.is_without_bar(window)) {
+            let place = at.translated(to.min() - from.min());
+            trips.attach(bar, window, place);
+        }
+    }
+
+    /// Whether the view of a screen is still on its way.
+    pub fn is_sliding(&self, screen: Rect) -> bool {
+        self.shared.lock().is_sliding(screen, clock())
+    }
+
+    /// Has everything that slides on a screen be there at once.
+    pub fn end_slide(&self, screen: Rect) {
+        obey(self.shared.lock().end_slide(screen));
+    }
+
+    /// Whether one sees the picture of a window on its way.
+    pub fn is_on_its_way(&self, window: Handle) -> bool {
+        self.shared.lock().all.contains_key(&window)
     }
 
     /// Whether a window has been asked to go where it belongs. That takes until nobody sees it.
@@ -318,6 +329,20 @@ impl Glider {
             None => {
                 drop(trips);
                 self.instead(window, || place(window.hwnd(), to));
+            }
+        }
+    }
+
+    /// Has a window be somewhere at once, as large as it is.
+    pub fn move_to(&self, window: Handle, corner: Vec2) {
+        let trips = self.shared.lock();
+        let is_on_its_way = |trip: &&Trip| trip.goal().min() == corner.round();
+        match trips.all.get(&window).filter(is_on_its_way) {
+            Some(trip) if !trip.has_been_asked() => {}
+            Some(_) => move_to(window.hwnd(), corner),
+            None => {
+                drop(trips);
+                self.instead(window, || move_to(window.hwnd(), corner));
             }
         }
     }

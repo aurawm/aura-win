@@ -9,11 +9,13 @@
 mod autostart;
 mod bars;
 mod busy;
+mod floating;
 mod glide;
 mod guide;
 mod minimise;
 mod mouse;
 mod program;
+mod slide;
 mod stage;
 mod status;
 mod tabs;
@@ -232,7 +234,9 @@ fn nothing_piles_up() {
     wait(1.5);
     let before = stage.usage();
     (60..260).for_each(round);
-    wait(1.5);
+    // What belongs to a window that has closed only goes once nothing moves any more.
+    until("nothing is left", || stage.has_no_more_than(&before));
+    wait(0.5);
     let after = stage.usage();
     println!("before 200 windows: {before:?}\nafterwards:         {after:?}");
     assert!(after.user_objects <= before.user_objects + 2);

@@ -857,7 +857,13 @@ impl Shell {
 
     /// Where the tabs above a window belong that can be seen, if there are any.
     pub fn tab_bar(&self, id: WindowId) -> Option<Rect> {
-        let window = self.windows.get(&id).filter(|window| window.visible)?;
+        let is_visible = self.windows.get(&id)?.visible;
+        self.tab_bar_beside_screen(id).filter(|_| is_visible)
+    }
+
+    /// The same for a window in another cell, wherever that lies.
+    pub fn tab_bar_beside_screen(&self, id: WindowId) -> Option<Rect> {
+        let window = self.windows.get(&id).filter(|window| !window.covered)?;
         let height = self.tab_height(id);
         let is_there = height > 0.0 && !self.covers_screen(id);
         let inside = window.slot.inset(self.border);
@@ -1046,7 +1052,7 @@ impl Shell {
 
     /// Whether another window of the same cell is fullscreen and in front of this one. Among
     /// tabs it goes from one to the other, so none of them is behind it.
-    fn is_behind_fullscreen(&self, id: WindowId) -> bool {
+    pub fn is_behind_fullscreen(&self, id: WindowId) -> bool {
         let window = &self.windows[&id];
         let place = |id| self.stack.iter().position(|other| *other == id);
         let cell = &self.cells[window.cell];

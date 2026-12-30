@@ -28,6 +28,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SIZE,
 };
 
+use super::desktop::{class_of, shown_windows};
 use super::feed::Click;
 use super::glider::Escort;
 use super::run::Message;
@@ -93,6 +94,13 @@ pub fn window_below(bar: HWND) -> Option<Handle> {
     // SAFETY: Windows checks the handle, and this is only a number.
     let window = unsafe { GetWindowLongPtrW(bar, GWLP_USERDATA) };
     (window != 0).then_some(Handle(window))
+}
+
+/// The bar with the tabs of a window, and where it is.
+pub fn tabs_of(window: Handle) -> Option<(Handle, Rect)> {
+    let is_it = |bar: &HWND| class_of(*bar) == TABS && window_below(*bar) == Some(window);
+    let bar = shown_windows().into_iter().find(is_it)?;
+    Some((bar.into(), place_of(bar)))
 }
 
 /// What one of the windows shows.

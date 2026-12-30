@@ -16,6 +16,7 @@ mod pointing;
 mod random;
 mod returning;
 mod sizes;
+mod sliding;
 mod tabs;
 mod taking;
 

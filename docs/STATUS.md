@@ -1,6 +1,6 @@
 # Project Status
 
-Last reviewed: 2026-12-29
+Last reviewed: 2026-12-30
 
 ## Current State
 
@@ -23,12 +23,16 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   one processor core.
 - Windows that glide: photos of the curtain show them on their way, and their programs have heard of
   it once, also when one hangs for 150 ms. Nobody sees a program that takes 60 ms to draw what is
-  new. With two tiles, there was a new picture every 17 ms without exception, and with ten that
-  change their size at once, one was sometimes left out at the beginning. That was before there were
-  stills. With them, and next to a game that used up to 99 % of the graphics card, pictures came
-  about as often as without them. An answer to an action took 1 ms meanwhile. A bar with tabs stays
-  above its window. After 20 changes in a row everything was in place, and 600 windows that came and
-  went left nothing behind.
+  new. They go on evenly while aura-win itself is stopped. They set off 5 to 18 ms after an action,
+  and an answer to that took 1 to 2 ms. With four tiles the compositor made a picture every 16.7 ms
+  and left out none in 32 changes, also when programs were slow to draw. A bar with tabs stays
+  above its window. After 20 changes in a row everything was in place, and 600 windows that came
+  and went left nothing behind.
+- Going to another part of a workspace: photos show both parts slide past in all four directions,
+  always as far from each other, with nothing over the bars at the edges and never an empty picture.
+  Tabs come along. After going back and forth 40 times, as fast as possible and slower, everything
+  was in place and as large as before. A program that hangs for 250 ms does not hold it up. The same
+  goes for another workspace, which comes from the left or the right.
 - A window that hangs for 7 s: no action took longer than 100 ms to be answered.
 - With four threads as urgent as those of games on the only processor core that aura-win may use,
   the longest answer took 7 ms. With normal priority it was 1.3 s.
@@ -68,6 +72,12 @@ On a real desktop:
 - A click with alt takes hold of a window, and that window hears nothing of it. It hears of clicks
   without alt, also right after alt came up (`cargo test --lib -- --ignored only_a_click`, which
   moves the mouse of whoever runs it for a second).
+- With Alacritty, Explorer and a browser, filmed at 60 pictures per second: about 40 actions such as
+  changing the layout, tabs, floating, filling the screen, minimising, opening and closing, going to
+  other screens and workspaces. Every window was where aura-win said afterwards,
+  and no curtain was left. That was also so with windows of programs with more rights on top.
+- Windows that somebody takes with alt and a button, with a mouse that a script moved: they stay in
+  front of everything that glides, the others make room, and they land there.
 - `aura windows` recognises Alacritty, Apple Music, Discord, LM Studio, Thunderbird, Waterfox
   and WezTerm as tiles.
 
@@ -82,6 +92,8 @@ With a desktop that only exists in tests:
   locked meanwhile. A mouse that moves 1,000 times a second does not make it move more often than
   about 140 times.
 - A gliding window that turns, is slow, hangs, wants another size, or that somebody takes meanwhile.
+- Going to another part of a workspace and turning back at once, past others, with a window that
+  comes along, with tabs, and with one that fills the screen.
 - Tabs, also for a window that cannot get small, and a tile that becomes a tab by dragging it. Every
   slot with several windows has one bar, and no bar covers a tile.
 - The focus follows the mouse, and the cursor follows the focus, also together with all of the
@@ -101,14 +113,21 @@ With a desktop that only exists in tests:
   Windows. They may open on top of it.
 - A tab gets the new title of its window up to a second later, does not say that a window wants to
   be looked at, and cannot be dragged. Dragging the window itself takes it out of the slot.
-- Windows of another workspace are there at once, and nothing glides from one screen to another.
+- A tile that is lower than about 60 px next to a window that cannot get that low may be covered by
+  a few px of it, because the test for such windows does not ask for less than 32 px.
+- Nothing glides from one monitor to another. Whoever goes to a third workspace before the second
+  one has arrived may see the first one disappear at once, if there is no room for it to leave.
+- A window that opens or comes back does not glide itself, only the others do. Windows shows its own
+  animation then.
+- Tools that give windows a glass of another colour while they have no focus, such as DWMBlurGlass:
+  windows look a bit darker while a curtain covers them, since live pictures always show the glass
+  of a window with the focus.
 - Windows of an administrator are left alone, and lie above or below the tiles.
 - Programs cannot ask for all keys, so their user has to give them: with `take-keys` to one window,
   or with a rule to all windows of a program.
 - As long as a window that aura-win leaves alone has the focus, pointing at another one does
   nothing. It takes a click or a key. Menus that a program draws itself may close when the mouse
   leaves them for another window.
-- A window that gets the focus by pointing at it may be in front of a floating one for a moment.
 - Windows with neither a title bar nor edges are left alone, and no rule can change that.
 - Only the launchers and tools in `resources/config.toml` are known to be some. Windows does not say
   what a window is for, so any other launcher that looks like a usual window becomes a tile until
@@ -131,22 +150,16 @@ With a desktop that only exists in tests:
   when it was to get wider. That is fixed, but only tests have shown it.
 - What pointing does to menus, launchers and dialogs of real programs. Windows says nothing about
   the mouse on a desktop that nobody sees, so tests cannot show it.
-- Dragging or resizing a window with a real mouse, and what Windows does itself with one that is
-  dropped at an edge of the screen.
-- How well the windows of real programs keep up with the cursor when somebody takes them with a key
-  and a button.
-- How smoothly the windows of real programs glide, and at more than 60 pictures per second. The
-  folder view of Explorer was half drawn for up to 65 ms after its size had changed, but nobody has
-  measured a whole window of Explorer. A curtain that nobody could see looked the same as the
-  desktop behind it, with the wallpaper, a video and invisible windows of other programs.
+- Dragging or resizing a window at its title bar or edge with a real mouse, and what Windows does
+  itself with one that is dropped at an edge of the screen.
+- How windows glide on a screen with more than 60 pictures per second.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.
 - The bar at the top of a real screen: whether it stays in sight above the desktop with its icons,
   also after "show desktop" and when Explorer has restarted.
 - The wheel above the bar with a real mouse. Windows only sends it there if "Scroll inactive windows
   when hovering over them" is on in its settings, which is how it comes.
-- Tabs on a real desktop: what they look like there, clicks with a real mouse, and whether the bar
-  keeps up with a window that somebody drags.
+- Clicks on tabs with a real mouse, and whether the bar keeps up with a window that somebody drags.
 - Rules with `follow = true` and real programs. Whether a program that somebody has started gets the
   focus is up to Windows, and it gives none to a desktop that nobody sees.
 - `take-keys` with a real game or remote desktop. Tests only show that Windows gives the keys back.

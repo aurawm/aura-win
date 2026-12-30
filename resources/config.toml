@@ -62,8 +62,9 @@ tab-height = 26
 # the whole screen.
 fullscreen = "pseudo"
 # How long a window takes to glide to its new place and size, in ms: when tiles change places, make
-# room, turn from side by side to one above the other, or get larger with a key. 0 has windows jump,
-# and so does the setting "Animation effects" of Windows when it is off.
+# room, turn from side by side to one above the other, or get larger with a key. Going to another of
+# the nine screens of a workspace or to another workspace takes as long. 0 has windows jump, and so
+# does the setting "Animation effects" of Windows when it is off.
 glide-time = 200
 
 # ----------------------------------------------------------------- rules ---

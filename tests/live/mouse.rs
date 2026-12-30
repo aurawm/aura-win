@@ -3,10 +3,12 @@
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use aura_win::geom::{Rect, Vec2, vec2};
+use aura_win::manager::Os;
+use aura_win::win32::Win32;
 use windows_sys::Win32::UI::WindowsAndMessaging::{WMSZ_LEFT, WMSZ_RIGHT};
 
 use crate::program;
-use crate::stage::{self, Stage, is_close, wait};
+use crate::stage::{self, Stage, is_behind, is_close, wait};
 
 const TITLE_BAR: u32 = 0;
 const BOTH: [&str; 2] = ["app 0", "app 1"];
@@ -80,11 +82,20 @@ fn the_other_tile_makes_room_for_one_that_is_carried() {
     undisturbed(|stage| {
         let [left, right] = two(stage);
         let before = stage.frame(right);
+        // Whoever takes a window clicks it, which brings it to the front.
+        Win32::new().put_below(stage.window(right), stage.window(left));
+        until(stage, "it is in front", || {
+            is_behind(stage.window(left), stage.window(right))
+        });
         take(stage, left, TITLE_BAR);
         let way = vec2(before.x - stage.frame(left).x + 40.0, 120.0);
         let carried = stage.frame(left).translated(way);
         move_by(stage, left, way, way);
-        until(stage, "it has come along", || stage.frame(left) == carried);
+        // One sees the window itself in front of everything that glides.
+        until(stage, "something glides", || !stage.curtains().is_empty());
+        let curtain = stage.curtains()[0];
+        assert!(is_behind(stage.window(left), curtain));
+        assert!(is_behind(curtain, stage.window(right)));
         until(stage, "there is room", || {
             !is_close(stage.frame(right), before)
         });

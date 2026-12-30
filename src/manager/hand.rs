@@ -179,11 +179,13 @@ fn deed(before: Rect, after: Rect) -> Deed {
 impl<O: Os> Manager<O> {
     /// Takes in what a window that can be seen looks like now.
     pub(super) fn look_at_app(&mut self, id: WindowId, look: Look) {
-        let cursor = self.os.cursor();
+        let (cursor, now) = (self.os.cursor(), self.now);
         let Some(app) = self.apps.get_mut(&id) else {
             return;
         };
-        app.missing = None;
+        if app.missing.take().is_some() {
+            app.appeared = now;
+        }
         let before = std::mem::replace(&mut app.look, look);
         if before.is_maximised && !app.look.is_maximised {
             // Only now one can see how wide its edges are, so its place was a guess.
