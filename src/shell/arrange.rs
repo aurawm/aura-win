@@ -4,7 +4,7 @@ use super::{
     AIRBORNE, CellId, LANDING_SPOT, Outcome, POP_SCALE, Shell, Window, WindowId, grow_older,
 };
 use crate::config::FullscreenKind;
-use crate::geom::{Rect, Vec2};
+use crate::geom::Rect;
 use crate::physics::{Body, Event, Impact};
 
 impl Shell {
@@ -171,13 +171,6 @@ impl Shell {
             let is_out = !body.is_awake();
             self.known(id).leaving = !is_out;
         }
-    }
-
-    /// Where the contents of a window are at the moment, which is what its menus go by.
-    pub fn contents_now(&self, id: WindowId) -> Option<Vec2> {
-        let frame = self.contents(id)?.min() - self.windows.get(&id)?.slot.min();
-        let corner = self.world.body(id)?.upright_rect().min() + frame;
-        Some(self.camera_of(id).show(corner))
     }
 
     /// Windows that fly freely, and where they are.
