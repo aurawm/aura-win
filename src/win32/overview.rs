@@ -40,7 +40,7 @@ use super::hands::Hands;
 use super::keyboard::held_modifiers;
 use super::run::Message;
 use super::scenery::{Paint, Scenery, Stroke};
-use super::{bars, panel, to_pixels};
+use super::{bars, compositor, panel, to_pixels};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::keys::{Key, Modifiers};
@@ -324,6 +324,8 @@ impl View {
 struct Kit {
     accent: Color,
     area: Rect,
+    /// All its pictures are gone together with that.
+    compositor: u32,
     palette: Palette,
     floor: Canvas,
 }
@@ -334,13 +336,15 @@ impl Kit {
         Some(Self {
             accent,
             area,
+            compositor: compositor::current_process(),
             palette: Palette::new(accent, area.size())?,
             floor: Canvas::hidden(FLOOR, area)?,
         })
     }
 
     fn fits(&self, overview: &Overview) -> bool {
-        self.accent == overview.accent && self.area == overview.area
+        let is_there = self.compositor == compositor::current_process();
+        is_there && self.accent == overview.accent && self.area == overview.area
     }
 
     fn floor(&mut self, scenery: &Scenery) -> Piece {
@@ -614,6 +618,30 @@ mod tests {
         assert_eq!(touch_of(b'A'.into(), free), None);
         let held = Modifiers { ctrl: true, ..free };
         assert_eq!(touch_of(VK_LEFT, held), None);
+    }
+
+    #[test]
+    fn another_compositor_gets_other_pictures() {
+        let area = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let overview = Overview {
+            is_open: true,
+            area,
+            things: Vec::new(),
+            chosen: Vec::new(),
+            marked: None,
+            carried: None,
+            time: 0.0,
+            accent: BACKDROP,
+        };
+        let (answer, answers) = std::sync::mpsc::channel();
+        let work = move || {
+            let mut kit = Kit::new(&overview).unwrap();
+            let before = kit.fits(&overview);
+            kit.compositor += 1;
+            answer.send([before, kit.fits(&overview)]).unwrap();
+        };
+        panel::start("kit", &[SWATCH, FLOOR], Some(procedure), work).unwrap();
+        assert_eq!(answers.recv(), Ok([true, false]));
     }
 
     #[test]
