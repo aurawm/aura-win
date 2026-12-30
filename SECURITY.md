@@ -4,10 +4,8 @@
 
 Do not disclose suspected vulnerabilities in public issues or discussions.
 
-Report privately through the repository host's private vulnerability reporting
-feature, if enabled, or through this project's designated private contact:
-
-- Contact: <add a monitored private security contact>
+Report privately at GitHub, where only you and the maintainers can read it:
+<https://github.com/aurawm/aura-win/security/advisories/new>
 
 ## Scope and Response
 
