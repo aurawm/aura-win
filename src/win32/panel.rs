@@ -20,11 +20,11 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, IDC_ARROW, LoadCursorW, MSG, PM_NOREMOVE, PeekMessageW,
-    RegisterClassW, WINDOW_EX_STYLE, WM_CLOSE, WNDCLASSW, WNDPROC, WS_EX_NOACTIVATE,
+    RegisterClassW, WINDOW_EX_STYLE, WM_CLOSE, WM_ENDSESSION, WNDCLASSW, WNDPROC, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
-use super::run::quit;
+use super::run::{quit, quit_for_good};
 use super::{color_ref, to_pixels, wide};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
@@ -99,14 +99,16 @@ fn register_class(name: &[u16], procedure: WNDPROC) -> bool {
 }
 
 /// What a window does about everything that it does not know itself. Nobody closes a window of
-/// aura-win for its own sake: that is how Windows and others ask a program to end.
+/// aura-win for its own sake: that is how Windows and others ask a program to end. If its user signs
+/// out, a program with windows only hears of that here.
 pub fn answer(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if message == WM_CLOSE {
-        quit();
-        return 0;
+    match message {
+        WM_CLOSE => quit(),
+        WM_ENDSESSION if wparam != 0 => quit_for_good(),
+        // SAFETY: this passes on what Windows has said.
+        _ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
-    // SAFETY: this passes on what Windows has said.
-    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+    0
 }
 
 /// An empty window that nobody can see yet, on the screen at `point`. Null if there is none.

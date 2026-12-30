@@ -225,6 +225,11 @@ crashes as well within a minute, the watchdog brings all windows back and says s
 `win32::crash`. Closing one of the windows of aura-win, as `taskkill` does without `/f`, ends it in
 good order.
 
+**Signing out.** Windows only tells the windows of aura-win that its user signs out or shuts the
+computer down, and ends it once one of them has answered. So `panel::answer` waits until all windows
+are back. aura-win asks to be the first one to hear of it, because many programs write down where
+their windows are when they end.
+
 **Another compositor.** If `dwm.exe` crashes, Windows starts a new one, and all that the old one was
 to show for aura-win is gone. `win32::compositor` notices that before the next change, and `glider`
 makes a new curtain.
