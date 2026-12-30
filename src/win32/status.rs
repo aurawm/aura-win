@@ -194,8 +194,10 @@ impl<'a> Drawing<'a> {
                 });
                 numbered.into_iter().collect()
             }
-            // `groups` makes one block of each of its parts.
-            Item::Status(None) => Vec::new(),
+            Item::Status(None) => {
+                let rest = self.rest_of_status().into_iter();
+                rest.flat_map(|item| self.parts_of(dc, item)).collect()
+            }
         }
     }
 
@@ -208,20 +210,23 @@ impl<'a> Drawing<'a> {
     }
 
     /// The parts of what the command says that are not at a place of their own.
-    fn rest_of_status(&self) -> Vec<Block> {
+    fn rest_of_status(&self) -> Vec<Item> {
         let has_place = |number: &usize| {
             let mut items = self.look.items();
             items.any(|item| item == Item::Status(Some(*number)))
         };
         let numbers = 1..=self.bar.status.split('\t').count();
         let rest = numbers.filter(|number| !has_place(number));
-        rest.map(|number| Block(vec![Item::Status(Some(number))]))
-            .collect()
+        rest.map(|number| Item::Status(Some(number))).collect()
     }
 
     fn groups(&self, dc: HDC, blocks: &[Block]) -> Vec<Group> {
         let blocks = blocks.iter().flat_map(|block| match block.0[..] {
-            [Item::Status(None)] => self.rest_of_status(),
+            // Each of them has a block of its own.
+            [Item::Status(None)] => {
+                let rest = self.rest_of_status().into_iter();
+                rest.map(|item| Block(vec![item])).collect()
+            }
             _ => vec![block.clone()],
         });
         let groups = blocks.map(|block| {
@@ -245,7 +250,7 @@ impl<'a> Drawing<'a> {
     }
 
     /// Makes room if there is not enough: the title gives way first, then what the command says,
-    /// beginning with its first part.
+    /// beginning with its first part. The icons of the last windows only go if that is not enough.
     fn fit(&self, groups: &mut [Group]) {
         let all = |groups: &[Group], is_it: fn(&Thing) -> bool| -> f64 {
             let parts = groups.iter().flat_map(|group| &group.parts);
@@ -272,6 +277,14 @@ impl<'a> Drawing<'a> {
         }
         for group in groups.iter_mut() {
             group.parts.retain(|part| part.width > 0.0);
+        }
+        let mut missing = width_of(groups) - size;
+        for parts in groups.iter_mut().map(|group| &mut group.parts).rev() {
+            while missing > 0.0
+                && let Some(last) = parts.pop_if(|part| matches!(part.thing, Thing::Window(_)))
+            {
+                missing -= last.width;
+            }
         }
     }
 
@@ -662,6 +675,67 @@ mod tests {
         let expected = "workspace 1, workspace 3, workspace 10, status 2, window 1, window 2, \
             icon 2, title, status 1, status 3, clock";
         assert_eq!(all.join(", "), expected);
+    }
+
+    #[test]
+    fn a_block_can_have_what_the_command_says_next_to_something_else() {
+        let blocks = |text: &str| vec![text.parse().unwrap()];
+        let look = Bar {
+            left: blocks("status 2"),
+            middle: Vec::new(),
+            right: blocks("status + clock"),
+            ..Bar::default()
+        };
+        let bar = full(900.0);
+        let all = (450..900).filter_map(|x| thing_at(&bar, &look, x.into()));
+        let mut parts: Vec<_> = all
+            .map(|thing| match thing {
+                Thing::Status(part, _) => part,
+                Thing::Clock(_) => 0,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        parts.dedup();
+        assert_eq!(parts, [1, 3, 0]);
+    }
+
+    #[test]
+    fn many_windows_do_not_cover_the_clock() {
+        for (count, most) in [(3, 3), (200, 40)] {
+            let bar = ScreenBar {
+                windows: (1..=count).map(Handle).collect(),
+                ..full(900.0)
+            };
+            let look = like_boxes();
+            let ends = panel_areas(&bar, &look);
+            assert!(
+                ends.windows(2).all(|pair| pair[0].1 <= pair[1].0),
+                "{ends:?}"
+            );
+            assert!(ends.last().unwrap().1 <= 900.0, "{ends:?}");
+            let icons = |thing: &Thing| matches!(thing, Thing::Window(_));
+            let shown: Vec<_> = (0..900)
+                .filter_map(|x| thing_at(&bar, &look, x.into()))
+                .filter(icons)
+                .collect();
+            assert!(shown.first() == Some(&Thing::Window(Handle(1))));
+            let mut shown = shown;
+            shown.dedup();
+            assert!(shown.len() <= most && shown.len() >= 3, "{}", shown.len());
+        }
+    }
+
+    /// Where each block begins and ends.
+    fn panel_areas(bar: &ScreenBar, look: &Bar) -> Vec<(f64, f64)> {
+        let mut areas = Vec::new();
+        panel::picture(vec2(1.0, 1.0), |dc| {
+            let blocks = Drawing::new(bar, look, "12:34").arrange(dc);
+            areas = blocks
+                .iter()
+                .map(|block| (block.place.x, block.place.max().x))
+                .collect();
+        });
+        areas
     }
 
     #[test]
