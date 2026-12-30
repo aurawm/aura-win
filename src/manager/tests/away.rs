@@ -130,7 +130,7 @@ impl Room {
         (room, [a, hidden_a, b, c, floating, hidden_b])
     }
 
-    fn lock(&mut self) {
+    pub(super) fn lock(&mut self) {
         self.is_locked = true;
     }
 
@@ -138,6 +138,32 @@ impl Room {
         self.is_locked = false;
         let now = self.desktop().now;
         self.manager.wake(now);
+    }
+}
+
+/// Nobody would see where the keys go. That has to work as often as it happens.
+#[test]
+fn a_window_that_nobody_sees_any_more_loses_the_focus_every_time() {
+    for habit in HABITS {
+        let mut room = Room::with("", |desktop| {
+            desktop.monitors.push(monitor("B", 1920.0));
+        });
+        room.desktop().cursor = vec2(2000.0, 900.0);
+        room.act("workspace 2");
+        let window = room.open("a");
+        for name in ["A", "C", "A"] {
+            // Nobody hears of anything while the screen is locked.
+            room.lock();
+            room.act("workspace 2");
+            assert_eq!(room.desktop().foreground, Some(window));
+            let monitors = vec![monitor(name, 0.0)];
+            room.desktop().change_monitors(monitors, habit);
+            room.unlock();
+            room.wait(5.0);
+            assert!(!room.is_on_screen(window));
+            let foreground = room.desktop().foreground;
+            assert_eq!(foreground, Some(DESKTOP), "{habit:?}, {name}");
+        }
     }
 }
 

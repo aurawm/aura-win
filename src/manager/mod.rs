@@ -540,6 +540,8 @@ impl<O: Os> Manager<O> {
             return;
         }
         self.focus.wish(window, foreground, lost, self.now);
+        // Whatever comes after this is something else.
+        self.disagreed = None;
         self.os.give_focus(window);
     }
 
@@ -620,9 +622,9 @@ impl<O: Os> Manager<O> {
         } else if self.is_seen(id) {
             self.shell.focus(id);
         } else if self.disagreed != Some((handle, focused)) {
+            self.wish_for_focus(false);
             // Once has to do, or this would go on forever if Windows did not let it have it.
             self.disagreed = Some((handle, focused));
-            self.wish_for_focus(false);
         }
     }
 

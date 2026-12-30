@@ -6,6 +6,7 @@
 use std::mem::{size_of, zeroed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use tracing::error;
 use windows_sys::Win32::Foundation::HWND;
@@ -18,6 +19,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::screens;
 use crate::manager::Handle;
+
+/// How long to ask for the focus again and again if Windows does not listen, and how often. A menu
+/// that is open keeps it for longer than that.
+const PATIENCE: Duration = Duration::from_millis(40);
+const PAUSE: Duration = Duration::from_millis(2);
 
 pub struct Hands(Sender<Option<Handle>>);
 
@@ -60,13 +66,25 @@ fn activate(hwnd: HWND) {
             0 => GetLastActivePopup(hwnd),
             _ => hwnd,
         };
-        // Windows only listens to the program that had the last input. But that would also
-        // switch the screens on.
+        let start = Instant::now();
+        while !ask_for_focus(target) && start.elapsed() < PATIENCE {
+            thread::sleep(PAUSE);
+        }
+    }
+}
+
+/// Windows only listens to the program that had the last input, so there is some that does nothing.
+/// If the user moves the mouse right after that, it does not listen. Then the button of the window
+/// in the taskbar blinks until somebody asks again. Says whether that has worked.
+fn ask_for_focus(target: HWND) -> bool {
+    // SAFETY: the input is a complete movement of the mouse by nothing. Windows checks the handle.
+    unsafe {
+        // That would also switch the screens on.
         if !screens::are_dark() {
             let mut input: INPUT = zeroed();
             input.r#type = INPUT_MOUSE;
             SendInput(1, &raw const input, size_of::<INPUT>() as i32);
         }
-        SetForegroundWindow(target);
+        SetForegroundWindow(target) != 0
     }
 }
