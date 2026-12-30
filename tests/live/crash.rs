@@ -102,8 +102,7 @@ fn it_starts_again_after_a_crash_unless_that_does_not_help() {
         stage.background().is_some_and(|now| now != first) && ask("state").is_ok()
     });
     until("it is a tile again", is_tile);
-    let log = stage.folder().join("aura-win").join("aura-win.log");
-    let log = std::fs::read_to_string(log).unwrap();
+    let log = std::fs::read_to_string(stage.log()).unwrap();
     assert!(log.contains("after a crash"), "{log}");
 
     stage.crash();
@@ -211,4 +210,26 @@ fn nobody_brings_windows_back_while_there_is_an_aura_win() {
             assert!(!stage.is_on_screen("app 0"), "{command}");
         });
     }
+}
+
+#[test]
+fn the_log_says_why_it_does_not_start() {
+    let stage = Stage::with("", 0);
+    assert!(stage.has_ended(stage.command("run --no-keys --in-background")));
+    let log = std::fs::read_to_string(stage.log()).unwrap();
+    assert!(log.contains("running already"), "{log}");
+}
+
+/// Somebody may be reading the old one, for example.
+#[test]
+fn it_also_starts_if_a_large_log_has_to_stay() {
+    let stage = Stage::new("");
+    let log = stage.log();
+    // Nothing can take the place of a folder.
+    std::fs::create_dir_all(log.with_extension("old.log")).unwrap();
+    std::fs::write(&log, " ".repeat(2 << 20)).unwrap();
+    let start = stage.command(&format!("start --no-keys --config \"{}\"", stage.config()));
+    assert!(stage.has_ended(start));
+    assert!(ask("state").is_ok());
+    assert!(std::fs::read_to_string(log).unwrap().contains("starts"));
 }

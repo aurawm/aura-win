@@ -440,8 +440,7 @@ fn it_starts_and_stops_in_the_background() {
     until("it is a tile", || {
         is_close(stage.frame("app 0"), whole(&stage))
     });
-    let log = stage.folder().join("aura-win").join("aura-win.log");
-    let log = std::fs::read_to_string(log).unwrap();
+    let log = std::fs::read_to_string(stage.log()).unwrap();
     assert!(log.contains("line 2"), "{log}");
     stage.rewrite_config("[layout]\nmargin = 40");
     assert!(stage.has_ended(stage.command("do reload")));
