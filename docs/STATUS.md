@@ -31,7 +31,8 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   although Explorer does not run on these desktops.
 - Going to another part of a workspace: photos show both parts slide past in all four directions,
   always as far from each other, with nothing over the bars at the edges and never an empty picture.
-  Tabs come along. After going back and forth 40 times, as fast as possible and slower, everything
+  Tabs come along. A window that floats over the edge of the screen covers nothing in the next part,
+  neither then nor in the overview. After going back and forth 40 times, as fast as possible and slower, everything
   was in place and as large as before. A program that hangs for 250 ms does not hold it up. The same
   goes for another workspace, which comes from the left or the right.
 - A window that Windows has maximised begins where the bar at the top ends, also if its program

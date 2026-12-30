@@ -481,6 +481,9 @@ struct Views {
     count: u32,
     /// Where in the workspace the view was at first.
     start: Vec2,
+    /// Whether somebody says which part a window comes to. If it is on the screen, it may come from
+    /// another one.
+    knows_parts: bool,
 }
 
 impl Views {
@@ -496,6 +499,7 @@ impl Views {
             real,
             now: 0.0,
             count: 0,
+            knows_parts: true,
         };
         views.look(true);
         views
@@ -516,9 +520,12 @@ impl Views {
         let away = LEFT.translated(from - to);
         let ways = [(goes, PARKED, away), (comes, LEFT, LEFT)];
         for (window, to_place, seen) in ways {
+            // The part that each of them is in, as large as the screen.
+            let part = SCREEN.translated(seen.min() - LEFT.min());
             let way = Way {
                 to: to_place,
                 seen: [seen; 2],
+                within: (self.knows_parts || window != comes).then_some(part),
             };
             let real = self.real[&window];
             (self.trips).slide(window, real, way, &slide(from, to), self.now);
@@ -586,6 +593,34 @@ fn a_view_counts_from_where_it_has_begun() {
         [places, back].concat()
     });
     assert_eq!(near, far);
+}
+
+/// Such a window would cover what is in the next part, and its program has not drawn all of it.
+#[test]
+fn nothing_is_to_be_seen_of_a_window_outside_of_its_own_part() {
+    let mut views = Views::new();
+    let parts = |places: &BTreeMap<Handle, Moved>| [WINDOW, COMES].map(|it| places[&it].within);
+    let expected = [Some(SCREEN), Some(SCREEN.translated(FAR))];
+    for _ in 0..5 {
+        assert_eq!(parts(&views.step(true)), expected);
+    }
+    // It has not left yet, so it does not come from anywhere else.
+    views.knows_parts = false;
+    views.look(false);
+    assert_eq!(parts(&views.step(true)), expected);
+    // That goes for a new place in there as well.
+    let (real, half) = (views.real[&WINDOW], Rect::new(10.0, 40.0, 945.0, 990.0));
+    (views.trips).send(WINDOW, real, half, views.now, TIME);
+    assert_eq!(parts(&views.step(true)), expected);
+    // This one is on its way from one part to another.
+    let way = Way {
+        to: LEFT,
+        seen: [LEFT.translated(-FAR), LEFT],
+        within: None,
+    };
+    let slide = slide(views.start, views.start + FAR);
+    (views.trips).slide(WINDOW, LEFT, way, &slide, views.now);
+    assert_eq!(views.step(true)[&WINDOW].within, None);
 }
 
 /// Nobody is to see the windows themselves go, and the curtain only has to hide where they slide.

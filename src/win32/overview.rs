@@ -347,6 +347,7 @@ impl Kit {
         Piece {
             window: self.floor.window().into(),
             place: self.area,
+            seen: self.area,
             opacity: in_steps(opacity),
         }
     }
@@ -383,6 +384,7 @@ impl Palette {
         Piece {
             window: self.window(stroke.paint),
             place: stroke.place,
+            seen: stroke.seen,
             opacity: in_steps(stroke.opacity),
         }
     }

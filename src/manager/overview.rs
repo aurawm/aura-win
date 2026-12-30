@@ -16,7 +16,7 @@ use super::{Manager, Os};
 use crate::config::{ACCENT, Color};
 use crate::geom::{Rect, Vec2};
 use crate::layout::Side;
-use crate::shell::{CellId, GRID, WindowId};
+use crate::shell::{CellId, GRID, Window, WindowId};
 
 /// How far the mouse may move for a click to still be one, in px.
 const CLICK: f64 = 8.0;
@@ -44,6 +44,9 @@ pub struct Thing {
     pub place: Rect,
     /// Where it is without the overview, seen from the part of the workspace that is shown.
     pub near: Rect,
+    /// The screen while it shows the part that this is in, seen the same way. Nothing of it is to
+    /// be seen outside of that: its program has not drawn what is on no screen.
+    pub within: Rect,
     /// The screen that shows its workspace.
     pub screen: usize,
 }
@@ -348,6 +351,7 @@ impl<O: Os> Manager<O> {
                     what: What::Cell { screen, number },
                     place: camera.show_rect(near),
                     near,
+                    within: near,
                     screen,
                 }
             })
@@ -358,6 +362,8 @@ impl<O: Os> Manager<O> {
     /// A window, and the bar above it.
     fn pictures(&self, id: WindowId) -> impl Iterator<Item = Thing> + use<O> {
         let shown = self.handle_in_overview(id);
+        let cell = self.shell.window(id).map(Window::cell);
+        let within = cell.map_or(Rect::default(), |cell| self.shell.screen_of_cell(cell));
         let window = shown.and_then(|(handle, screen)| {
             let near = self.shell.contents(id)?;
             let place = self.place_in_overview(id)?;
@@ -365,17 +371,19 @@ impl<O: Os> Manager<O> {
                 what: What::Window(handle),
                 place,
                 near,
+                within,
                 screen,
             })
         });
         let tabs = shown.and_then(|(handle, screen)| {
             let is_carried = self.shell.is_dragging(id);
             let near = self.shell.tab_bar(id).filter(|_| !is_carried)?;
-            let camera = self.shell.lies_at(self.shell.window(id)?.cell().workspace);
+            let camera = self.shell.lies_at(cell?.workspace);
             Some(Thing {
                 what: What::Tabs(handle),
                 place: camera.show_rect(near),
                 near,
+                within,
                 screen,
             })
         });

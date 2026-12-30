@@ -141,6 +141,8 @@ pub struct Trip {
     glide: Glide,
     /// The screen of that view.
     screen: Option<Rect>,
+    /// The part of the workspace outside of which there is nothing to be seen of it.
+    within: Option<Rect>,
     /// Where the window itself belongs.
     to: Rect,
     /// Whether it goes where nobody sees it. Then it stays as large as it is.
@@ -183,7 +185,18 @@ impl Trip {
         let goal = to.translated(view.goal());
         let glide = self.glide.turn(goal, now, time);
         let glide = glide.unwrap_or_else(|| Glide::ended(goal, now, time));
-        Self::with(glide, [from, to], now, time, Some(self))
+        Self {
+            within: self.within_goal(view),
+            ..Self::with(glide, [from, to], now, time, Some(self))
+        }
+    }
+
+    /// What it is in, if that is where the view goes. Then it is still in there, although it may
+    /// have been about to leave.
+    fn within_goal(&self, view: &View) -> Option<Rect> {
+        let part = view.screen.translated(view.goal());
+        let is_it = |within: &Rect| self.screen == Some(view.screen) && is_same(*within, part);
+        self.within.filter(is_it)
     }
 
     /// For one that comes along with a view.
@@ -208,8 +221,10 @@ impl Trip {
         };
         let glide = glide.unwrap_or_else(|| Glide::ended(goal, now, time));
         let is_there = from == to && last.is_none_or(|last| !last.has_been_asked());
+        let within = way.within.map(|within| within.translated(view.goal()));
         Self {
             screen: Some(view.screen),
+            within: within.or_else(|| last.and_then(|last| last.within_goal(view))),
             leaves,
             asked_at: is_there.then_some(now),
             ..Self::with(glide, [from, to], now, time, last)
@@ -223,6 +238,7 @@ impl Trip {
         Self {
             glide,
             screen: last.and_then(|last| last.screen),
+            within: None,
             to,
             leaves: false,
             time,
@@ -274,6 +290,7 @@ impl Trip {
         Moved {
             glide: self.glide,
             view: view.map(|view| (view.part, view.glide())),
+            within: self.within,
             still: self.front.still(),
         }
     }

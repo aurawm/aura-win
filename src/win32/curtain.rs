@@ -50,6 +50,8 @@ pub struct Moved {
     /// The part of the screen outside of which there is nothing to be seen of it, and where the
     /// corner of that is in the workspace. Then the window glides in there, and not on the screen.
     pub view: Option<(Rect, Glide)>,
+    /// The same, but in the workspace, so it moves along with the view.
+    pub within: Option<Rect>,
     /// What is in front of the live picture.
     pub still: Option<(Handle, Fade)>,
 }
@@ -59,6 +61,7 @@ impl Moved {
         Self {
             glide: Glide::ended(place, 0.0, 0.0),
             view: None,
+            within: None,
             still: None,
         }
     }
@@ -145,6 +148,7 @@ fn piece(window: HWND) -> Option<(Piece, [Vec2; 2])> {
     let piece = Piece {
         window,
         place,
+        seen: place,
         opacity,
     };
     Some((
@@ -231,8 +235,8 @@ impl Shown {
 }
 
 /// The pictures of one window. Everything but those is there so that each of them only has to do
-/// one thing: the first one cuts off what is outside of a view, the second one goes with that view,
-/// and the third one with the window.
+/// one thing: the first one cuts off what is outside of a view, the second one goes with that view
+/// and cuts off what is outside of one part of the workspace, and the third one goes with the window.
 struct Layer {
     part: Visual,
     view: Visual,
@@ -276,6 +280,9 @@ impl Layer {
         let by = &by.compositor;
         if last.is_none_or(|last| last.view != moved.view) {
             self.go_with(by, moved.view)?;
+        }
+        if last.is_none_or(|last| last.within != moved.within) {
+            self.view.cut(moved.within)?;
         }
         let has_turned = last.is_none_or(|last| last.glide != moved.glide);
         if has_turned {

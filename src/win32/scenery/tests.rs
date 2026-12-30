@@ -39,6 +39,7 @@ fn overview(is_open: bool) -> Overview {
     let thing = |(what, near)| Thing {
         what,
         near,
+        within: Rect::from_min_size(Vec2::ZERO, CELL_SIZE),
         place: if is_open { far(near) } else { near },
         screen: 0,
     };
@@ -271,6 +272,77 @@ fn the_frame_is_around_what_is_marked() {
     assert!(is_at(around, window.inset(-FRAME)));
 }
 
+/// The second window floats over the right edge of the part that is shown. This is what one sees.
+const FLOAT: Rect = Rect::new(1720.0, 300.0, 400.0, 300.0);
+const REST: Rect = Rect::new(1720.0, 300.0, 200.0, 300.0);
+
+fn over_the_edge() -> Overview {
+    let mut overview = overview(true);
+    let window = &mut overview.things[CELLS + 1];
+    (window.near, window.place) = (FLOAT, far(FLOAT));
+    overview
+}
+
+/// Where a window is, and what one sees of it.
+fn both(scenery: &Scenery, window: Handle, cursor: Vec2) -> [Rect; 2] {
+    let strokes = scenery.strokes(cursor);
+    let own = strokes.iter().find(|it| it.paint == Paint::Window(window));
+    own.map(|it| [it.place, it.seen]).unwrap()
+}
+
+#[test]
+fn a_window_ends_where_its_part_of_the_workspace_does() {
+    let mut scenery = Scenery::new(over_the_edge(), 5.0);
+    assert_eq!(both(&scenery, B, CURSOR), [FLOAT, REST]);
+    scenery.change(over_the_edge(), 5.0, CURSOR);
+    // Also on the way there.
+    for step in 0..=20 {
+        scenery.go_on(5.0 + f64::from(step) / 60.0);
+        let [place, seen] = both(&scenery, B, CURSOR);
+        assert!((seen.w - place.w / 2.0).abs() < 1.5 && seen.h == place.h);
+        assert!(seen.min() == place.min());
+        let [place, seen] = both(&scenery, A, CURSOR);
+        assert_eq!(place, seen);
+    }
+    assert!(!scenery.is_moving() && is_at(both(&scenery, B, CURSOR)[1], far(REST)));
+    // The frame is around what one sees.
+    let mut marked = over_the_edge();
+    marked.marked = Some(What::Window(B));
+    scenery.change(marked, 9.0, CURSOR);
+    let around = sides(&scenery).into_iter().reduce(Rect::around).unwrap();
+    assert!(is_at(around, far(REST).inset(-FRAME)));
+}
+
+#[test]
+fn a_window_in_the_hand_is_all_there() {
+    let mut scenery = Scenery::new(over_the_edge(), 5.0);
+    scenery.change(over_the_edge(), 5.0, CURSOR);
+    wait(&mut scenery, 5.0);
+    let mut held = over_the_edge();
+    let (hold, size) = (vec2(30.0, 18.0), vec2(72.0, 52.0));
+    held.carried = Some((B, hold));
+    held.things[CELLS + 1].place = Rect::from_min_size(CURSOR - hold, size);
+    let mut widths = Vec::new();
+    let mut film = |scenery: &mut Scenery, from: f64| {
+        for step in 0..=20 {
+            scenery.go_on(from + f64::from(step) / 60.0);
+            let [place, seen] = both(scenery, B, CURSOR);
+            assert_eq!(seen.within(place), Some(seen));
+            widths.push(seen.w / place.w);
+        }
+    };
+    scenery.change(held, 9.0, CURSOR);
+    film(&mut scenery, 9.0);
+    let there = Rect::from_min_size(CURSOR - hold, size);
+    assert_eq!(both(&scenery, B, CURSOR), [there; 2]);
+    // Nothing of it appears or vanishes all at once.
+    scenery.change(over_the_edge(), 10.0, CURSOR);
+    film(&mut scenery, 10.0);
+    assert!(is_at(both(&scenery, B, CURSOR)[1], far(REST)));
+    let is_even = |two: &[f64]| (two[1] - two[0]).abs() < 0.2;
+    assert!(widths.windows(2).all(is_even), "{widths:?}");
+}
+
 #[test]
 fn every_screen_has_a_map_of_its_own() {
     let mut both = overview(true);
@@ -281,6 +353,7 @@ fn every_screen_has_a_map_of_its_own() {
             _ => What::Window(Handle(thing.near.x as isize + 100)),
         },
         near: thing.near.translated(aside),
+        within: thing.within.translated(aside),
         place: thing.place.translated(aside),
         screen: 1,
     });
@@ -296,6 +369,7 @@ fn every_screen_has_a_map_of_its_own() {
     let window = &mut both.things[CELLS];
     (window.screen, window.place) = (1, there);
     window.near = NEAR.translated(aside);
+    window.within = window.within.translated(aside);
     scenery.change(both, 9.0, CURSOR);
     scenery.go_on(9.0);
     assert!(is_at(place(&scenery, A), far(NEAR)), "it does not jump");

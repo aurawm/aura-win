@@ -257,6 +257,13 @@ impl Shell {
         usable.translated(self.offset(cell))
     }
 
+    /// The whole screen while it shows this cell, seen from the one that is shown. Nobody sees
+    /// what is in that cell but outside of this.
+    pub fn screen_of_cell(&self, cell: CellId) -> Rect {
+        let screen = self.area_around(cell.workspace);
+        screen.translated(self.offset(cell))
+    }
+
     /// The cell that can be seen at `point`, or the closest one.
     pub fn cell_at(&self, point: Vec2) -> Option<CellId> {
         self.locate(point).map(|(_, cell, _)| cell)

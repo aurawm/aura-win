@@ -12,7 +12,7 @@
 use super::errand::Goal;
 use super::{App, Manager, Os};
 use crate::geom::{Rect, Vec2};
-use crate::shell::{CellId, WindowId};
+use crate::shell::{CellId, Window, WindowId};
 
 /// The view of a screen on its way to another part of a workspace, or to another workspace.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,6 +36,10 @@ pub struct Way {
     /// Where it is at first and in the end, seen from where the view goes. If it only comes along
     /// with the view, that is the same.
     pub seen: [Rect; 2],
+    /// The screen while it shows the part that the window is in, seen the same way. Nothing of the
+    /// window is to be seen outside of that: its program has not drawn what is on no screen. There
+    /// is none if it goes from one part to another itself.
+    pub within: Option<Rect>,
 }
 
 /// What a screen shows, and where that is if everything that it goes to lies side by side.
@@ -171,24 +175,29 @@ impl<O: Os> Manager<O> {
             return false;
         };
         let is_here = slide.screen.overlaps(look.frame);
-        let before = look.outer.translated(slide.from - slide.to);
+        let back = slide.from - slide.to;
+        let before = look.outer.translated(back);
+        let cell = self.shell.window(id).map(Window::cell);
+        let was_here = cell == Some(last);
+        let within = match goal {
+            Goal::At(_) => (!is_here).then_some(slide.screen),
+            Goal::Parked => was_here.then(|| slide.screen.translated(back)),
+        };
         let seen = match goal {
             Goal::At(_) => [if is_here { before } else { to }, to],
             Goal::Parked if is_here => [before; 2],
             Goal::Parked => {
                 // It was about to come, and has not got there yet.
-                let window = self.shell.window(id).filter(|it| !it.is_covered());
-                let was_here = window.is_some_and(|window| window.cell() == last);
-                let place = self.shell.contents_in_cell(id).filter(|_| was_here);
-                let Some(place) = place else {
+                let is_covered = self.shell.window(id).is_none_or(Window::is_covered);
+                let place = self.shell.contents_in_cell(id);
+                let Some(place) = place.filter(|_| was_here && !is_covered) else {
                     return false;
                 };
-                [look.outer_for(place.round())
-                    .translated(slide.from - slide.to); 2]
+                [look.outer_for(place.round()).translated(back); 2]
             }
         };
-        self.os
-            .slide(self.apps[&id].handle, Way { to, seen }, slide);
+        let way = Way { to, seen, within };
+        self.os.slide(self.apps[&id].handle, way, slide);
         true
     }
 
@@ -220,6 +229,7 @@ impl<O: Os> Manager<O> {
         let way = Way {
             to: app.look.outer,
             seen: [at; 2],
+            within: Some(self.shell.screen_of_cell(window.cell())),
         };
         (is_there && is_other && is_passed).then_some((way, slide))
     }

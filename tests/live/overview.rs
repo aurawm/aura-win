@@ -343,3 +343,37 @@ fn the_bar_at_the_top_hears_of_the_mouse_all_the_same() {
     // None of that is about the overview.
     assert_eq!(stage.state()["is_overview"], true);
 }
+
+/// "b 1" floats over the left edge of the part on the right, and one sees that part.
+pub fn over_the_edge(config: &str) -> Stage {
+    let stage = stage(config);
+    stage.act("look right");
+    stage.act("focus right");
+    stage.act("toggle-floating");
+    (0..25).for_each(|_| _ = stage.act("move left"));
+    until("nothing glides", || stage.curtains().is_empty());
+    wait(0.3);
+    let frame = stage.frame("b 1");
+    assert!(frame.x < -200.0 && frame.center().x > 0.0, "{frame:?}");
+    stage
+}
+
+/// Its program has not drawn what is beyond the edge of the screen, and nobody has seen that before.
+#[test]
+fn a_window_over_the_edge_of_the_screen_covers_nothing_in_the_next_part() {
+    let stage = over_the_edge(QUICK);
+    let float = stage.frame("b 1");
+    stage.open_overview();
+    let (tile, own) = (stage.picture(MIDDLE, 0), stage.picture(RIGHT, 1));
+    let photo = stage.photo().unwrap();
+    // Everything that is to be seen of the tile next to it.
+    for x in 1..60 {
+        let at = vec2(tile.max().x - 2.0 * f64::from(x), own.center().y);
+        assert_eq!(photo.at(at), photo.at(tile.center()), "{at:?}");
+    }
+    // What is there of it is as large as it would be if nothing was cut off.
+    let zoom = tile.w / stage.frame("a 0").w;
+    let expected = float.max().x * zoom;
+    println!("{} px wide, and {expected} px without borders", own.w);
+    assert!((own.w - expected).abs() < 5.0);
+}

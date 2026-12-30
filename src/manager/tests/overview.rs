@@ -667,3 +667,33 @@ fn a_tile_that_gets_another_size_is_where_its_program_can_draw_it() {
     room.wait(0.3);
     assert!(room.is_on_screen(b) && !room.is_on_screen(a) && !room.is_on_screen(c));
 }
+
+/// With a window that floats over the right edge of the middle, and one on the right of that.
+fn over_the_edge() -> (Room, [Handle; 2]) {
+    let mut room = Room::new();
+    let a = room.open("a");
+    room.act("look right");
+    let b = room.open("b");
+    room.act("look left");
+    room.act("toggle-floating");
+    (0..12).for_each(|_| room.act("move right"));
+    room.wait(0.3);
+    assert!(room.frame(a).max().x > 2100.0 && room.frame(a).center().x < 1920.0);
+    room.act("overview");
+    (room, [a, b])
+}
+
+#[test]
+fn one_points_past_a_window_that_only_its_own_part_shows() {
+    let (mut room, [a, b]) = over_the_edge();
+    let own = room.shown_at(a);
+    let beyond = vec2(own.max().x - 10.0, own.center().y);
+    assert!(own.contains(beyond) && room.shown_at(b).contains(beyond));
+    room.touch(Touch::Move(beyond));
+    assert_eq!(room.overview().marked, Some(What::Window(b)));
+    let still_in = vec2(room.cell(4).max().x - 10.0, own.center().y);
+    room.touch(Touch::Move(still_in));
+    assert_eq!(room.overview().marked, Some(What::Window(a)));
+    room.click(beyond);
+    assert!(!room.is_open() && room.is_on_screen(b) && !room.is_on_screen(a));
+}

@@ -5,9 +5,9 @@
 use tracing::warn;
 use windows_sys::Win32::Foundation::{HWND, RECT, SIZE};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_VISIBLE,
-    DWMWA_CLOAK, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
-    DwmUpdateThumbnailProperties,
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
+    DWM_TNP_VISIBLE, DWMWA_CLOAK, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
+    DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, GWL_EXSTYLE, GetWindowLongW, HWND_BOTTOM, HWND_TOPMOST, LWA_ALPHA,
@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::desktop::{class_of, shown_windows};
 use super::{panel, to_pixels, wide};
-use crate::geom::Rect;
+use crate::geom::{Rect, Vec2, vec2};
 use crate::manager::Handle;
 
 /// Whatever covers a whole screen may be a game, and then the taskbar goes away. Windows has this
@@ -36,7 +36,22 @@ pub fn is_topmost(window: HWND) -> bool {
 pub struct Piece {
     pub window: Handle,
     pub place: Rect,
+    /// The part of that place where there is something to be seen of it.
+    pub seen: Rect,
     pub opacity: u8,
+}
+
+impl Piece {
+    fn is_cut(&self) -> bool {
+        self.seen != self.place
+    }
+
+    /// Which part of the window that is, if the window is so large.
+    fn part_of(&self, size: Vec2) -> Rect {
+        let corner = |at: Vec2| self.place.uv_of(at).scale(size).round();
+        let (min, max) = (corner(self.seen.min()), corner(self.seen.max()));
+        Rect::from_min_size(min, max - min)
+    }
 }
 
 /// A live picture, for as long as this is there.
@@ -44,8 +59,9 @@ pub struct Picture {
     window: Handle,
     /// Nothing if Windows does not make one.
     id: Option<isize>,
-    /// What Windows has been told last, seen from the corner of the curtain.
-    shown: Option<Piece>,
+    /// What Windows has been told last, seen from the corner of the curtain, and which part of the
+    /// window that is if it is not all of it.
+    shown: Option<(Piece, Option<Rect>)>,
 }
 
 impl Picture {
@@ -63,27 +79,51 @@ impl Picture {
 
     /// Whether Windows has made one, and the window is still there.
     pub fn is_alive(&self) -> bool {
+        self.size().is_some()
+    }
+
+    /// How large the window is.
+    fn size(&self) -> Option<Vec2> {
         let mut size = SIZE::default();
         // SAFETY: Windows checks the number, and writes to a size that is ours.
-        self.id
-            .is_some_and(|id| unsafe { DwmQueryThumbnailSourceSize(id, &raw mut size) == 0 })
+        let is_there = |id| unsafe { DwmQueryThumbnailSourceSize(id, &raw mut size) == 0 };
+        (self.id.is_some_and(is_there)).then(|| vec2(size.cx.into(), size.cy.into()))
+    }
+
+    /// Whether it can show that. Once Windows has been told to show a part of a window, it goes on
+    /// with that part, whatever size the window gets.
+    fn fits(&self, piece: &Piece) -> bool {
+        let is_cut = self.shown.is_some_and(|(_, part)| part.is_some());
+        self.window == piece.window && is_cut == piece.is_cut()
     }
 
     /// Says whether that is anything new.
     pub fn show(&mut self, piece: Piece) -> bool {
-        let Some(id) = self.id.filter(|_| self.shown != Some(piece)) else {
+        let part = match piece.is_cut() {
+            true => self.size().map(|size| piece.part_of(size)),
+            false => None,
+        };
+        let next = Some((piece, part));
+        let Some(id) = self.id.filter(|_| self.shown != next) else {
             return false;
         };
+        let source = if part.is_some() {
+            DWM_TNP_RECTSOURCE
+        } else {
+            0
+        };
+        let is_there = piece.seen.area() > 0.0;
         let how = DWM_THUMBNAIL_PROPERTIES {
-            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE,
-            rcDestination: edges(piece.place),
+            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | source,
+            rcDestination: edges(piece.seen),
+            rcSource: edges(part.unwrap_or_default()),
             opacity: piece.opacity,
-            fVisible: 1,
+            fVisible: is_there.into(),
             ..Default::default()
         };
         // SAFETY: the picture is there as long as this, and Windows only reads.
         unsafe { DwmUpdateThumbnailProperties(id, &raw const how) };
-        self.shown = Some(piece);
+        self.shown = next;
         true
     }
 }
@@ -105,11 +145,11 @@ fn edges(place: Rect) -> RECT {
     }
 }
 
-/// How many of the windows in the old order can stay as they are if this is the new one. Windows
-/// puts every new picture in front of all others, so those after them have to be new.
-fn count_of_same(old: &[Handle], new: &[Handle]) -> usize {
+/// How many of the old ones can stay as they are if these are the new ones. Windows puts every new
+/// picture in front of all others, so those after them have to be new.
+fn count_of_same<A, B>(old: &[A], new: &[B], fits: impl Fn(&A, &B) -> bool) -> usize {
     let both = old.iter().zip(new);
-    both.take_while(|(old, new)| old == new).count()
+    both.take_while(|(old, new)| fits(old, new)).count()
 }
 
 /// Shows a window at this place, in front of all usual ones but the one in the hand, and behind all
@@ -195,16 +235,20 @@ impl Canvas {
     pub fn show(&mut self, scene: &[Piece]) {
         let is_wanted = |picture: &Picture| scene.iter().any(|p| p.window == picture.window);
         self.pictures.retain(is_wanted);
-        let old: Vec<_> = self.pictures.iter().map(|picture| picture.window).collect();
-        let new: Vec<_> = scene.iter().map(|piece| piece.window).collect();
+        let count = count_of_same(&self.pictures, scene, Picture::fits);
         // These only go once the new ones are there.
-        let _obsolete = self.pictures.split_off(count_of_same(&old, &new));
+        let _obsolete = self.pictures.split_off(count);
         for (index, piece) in scene.iter().enumerate() {
             if index == self.pictures.len() {
                 self.pictures.push(Picture::new(self.window, piece.window));
             }
-            let place = piece.place.translated(-self.region.min());
-            self.pictures[index].show(Piece { place, ..*piece });
+            let here = |rect: Rect| rect.translated(-self.region.min());
+            let (place, seen) = (here(piece.place), here(piece.seen));
+            self.pictures[index].show(Piece {
+                place,
+                seen,
+                ..*piece
+            });
         }
     }
 
@@ -286,10 +330,51 @@ mod tests {
     #[test]
     fn pictures_stay_as_long_as_nothing_comes_in_between() {
         let [a, b, c, d] = [1, 2, 3, 4].map(Handle);
-        assert_eq!(count_of_same(&[a, b, c], &[a, b, c]), 3);
-        assert_eq!(count_of_same(&[a, b], &[a, b, c]), 2);
-        assert_eq!(count_of_same(&[a, b, c], &[a, d, b, c]), 1);
-        assert_eq!(count_of_same(&[a, b, c], &[a, c, b]), 1);
-        assert_eq!(count_of_same(&[], &[a]), 0);
+        let count = |old: &[Handle], new: &[Handle]| count_of_same(old, new, |a, b| a == b);
+        assert_eq!(count(&[a, b, c], &[a, b, c]), 3);
+        assert_eq!(count(&[a, b], &[a, b, c]), 2);
+        assert_eq!(count(&[a, b, c], &[a, d, b, c]), 1);
+        assert_eq!(count(&[a, b, c], &[a, c, b]), 1);
+        assert_eq!(count(&[], &[a]), 0);
+    }
+
+    #[test]
+    fn a_picture_shows_the_part_of_the_window_that_is_seen() {
+        let whole = Rect::new(100.0, 50.0, 400.0, 200.0);
+        let piece = |seen| Piece {
+            window: Handle(1),
+            place: whole,
+            seen,
+            opacity: OPAQUE,
+        };
+        // A third as large as the window.
+        let size = vec2(1200.0, 600.0);
+        assert!(!piece(whole).is_cut());
+        let right = piece(Rect::new(200.0, 50.0, 300.0, 200.0));
+        assert!(right.is_cut());
+        assert_eq!(right.part_of(size), Rect::new(300.0, 0.0, 900.0, 600.0));
+        let corner = piece(Rect::new(100.0, 50.0, 100.0, 50.0));
+        assert_eq!(corner.part_of(size), Rect::new(0.0, 0.0, 300.0, 150.0));
+    }
+
+    /// From then on Windows would show the same part of a window of any size.
+    #[test]
+    fn a_whole_window_gets_another_picture_than_a_part_of_it() {
+        let whole = Rect::new(0.0, 0.0, 40.0, 20.0);
+        let piece = |seen| Piece {
+            window: Handle(1),
+            place: whole,
+            seen,
+            opacity: OPAQUE,
+        };
+        let part = Rect::new(0.0, 0.0, 10.0, 20.0);
+        let picture = |shown| Picture {
+            window: Handle(1),
+            id: None,
+            shown,
+        };
+        assert!(picture(None).fits(&piece(whole)) && !picture(None).fits(&piece(part)));
+        let cut = picture(Some((piece(part), Some(part))));
+        assert!(cut.fits(&piece(part)) && !cut.fits(&piece(whole)));
     }
 }

@@ -118,6 +118,12 @@ to their place or below the screens at once, as when they glide. Pictures end at
 usable part of the screen, so they do not cover bars or another monitor. Bars with tabs wait next to
 their windows, wherever those are, so they are there when these come.
 
+A window that floats may hang over the edge of the screen. Its program has not drawn what is out
+there, so that is black, and it would lie over what is in the next part of the workspace. So
+pictures also end where the screen does while it shows the part that their window is in
+(`Shell::screen_of_cell`). That moves along with the view, and it is the same in the overview. One
+that goes from one part to another itself is whole on the way, as is one in the hand.
+
 **Stills.** Explorer and many others that draw with the processor begin with an empty window when
 its size changes, and then draw piece by piece. A live picture shows all of that. So a window that
 gets another size first gets a still (`win32::still`) in front of its live picture. That is a live

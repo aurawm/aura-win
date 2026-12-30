@@ -606,6 +606,7 @@ impl Shell {
             window.visible
                 && window.closing.is_none()
                 && window.slot.contains(point)
+                && self.screen_of_cell(window.cell).contains(point)
                 && self.workspaces[window.cell.workspace].screen == screen
         })
     }

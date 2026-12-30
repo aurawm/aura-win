@@ -101,11 +101,13 @@ fn everything_slides_past_when_somebody_goes_to_another_part() {
     for (window, before) in [a, b].into_iter().zip(before) {
         let way = way_of(&slides, window);
         assert_eq!(way.seen, [before.translated(-far); 2]);
+        assert_eq!(way.within, Some(SCREEN.translated(-far)));
         assert!(!room.is_on_screen(window) && room.outer(window) == way.to);
     }
     // What comes is where it belongs all the time. It is the view that moves.
     let way = way_of(&slides, c);
     assert_eq!((way.seen, way.to), ([room.outer(c); 2], room.outer(c)));
+    assert_eq!(way.within, Some(SCREEN));
 
     // The same way back.
     let back = room.slides_after("look left");
@@ -175,6 +177,9 @@ fn a_window_that_somebody_takes_to_another_workspace_comes_along() {
     // At first the view is where it was, and so is the window.
     assert_eq!(way.seen[0].translated(slide.to - slide.from), before);
     assert_eq!((way.seen[1], way.to), (room.outer(a), room.outer(a)));
+    // It is in neither of the two on the way.
+    assert_eq!(way.within, None);
+    assert_eq!(way_of(&slides, b).within, Some(SCREEN));
 }
 
 /// What has left is still to be seen on the way back.
@@ -262,6 +267,7 @@ fn what_lies_in_between_passes_by() {
         // At half of the way they would be on the screen.
         assert_eq!(way.seen[0], way.seen[1]);
         assert!(USABLE.contains(way.seen[0].translated(far * 0.5).center()));
+        assert_eq!(way.within, Some(SCREEN.translated(far * -0.5)));
     }
     assert!(way_of(&slides, d).seen[0].x < -2.0 * 1920.0);
 }

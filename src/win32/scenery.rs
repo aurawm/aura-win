@@ -40,6 +40,8 @@ pub struct Stroke {
     pub paint: Paint,
     /// In whole pixels.
     pub place: Rect,
+    /// The part of that place where there is something to be seen of it.
+    pub seen: Rect,
     /// From 0 to 1.
     pub opacity: f64,
 }
@@ -85,6 +87,8 @@ enum Base {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Actor {
     glide: Glide,
+    /// The part of it that is to be seen. In the hand that is all of it.
+    seen: Glide,
     base: Base,
 }
 
@@ -158,39 +162,48 @@ impl Scenery {
             let hold = overview
                 .carried
                 .filter(|(it, _)| thing.what == What::Window(*it));
-            let (base, to) = match hold {
+            let (base, goals) = match hold {
                 Some((_, hold)) => {
                     let place = Rect::from_min_size(Vec2::ZERO - hold, thing.place.size());
-                    (Base::Cursor, place)
+                    (Base::Cursor, [place; 2])
                 }
                 None => (Base::Map(thing.screen), on_map(thing, map)),
             };
             let time = overview.time;
             let last = self.actors.get(&thing.what);
-            let glide = last.map(|last| {
-                if last.base == base {
-                    return turned(last.glide, to, now, time);
-                }
-                let place = self.place(last, now, cursor);
-                let from = match base {
-                    Base::Map(_) => map.find(place, now),
-                    Base::Cursor => place.translated(Vec2::ZERO - cursor),
+            let places = last.map(|last| self.places(last, now, cursor));
+            let glide = |index: usize| {
+                let to = goals[index];
+                let ended = || Glide::ended(to, now, time);
+                let (Some(last), Some(places)) = (last, places) else {
+                    return ended();
                 };
-                Glide::new(from, to, now, time).unwrap_or_else(|| Glide::ended(to, now, time))
-            });
-            let glide = glide.unwrap_or_else(|| Glide::ended(to, now, time));
-            Some((thing.what, Actor { glide, base }))
+                if last.base == base {
+                    return turned([last.glide, last.seen][index], to, now, time);
+                }
+                let from = match base {
+                    Base::Map(_) => map.find(places[index], now),
+                    Base::Cursor => places[index].translated(Vec2::ZERO - cursor),
+                };
+                Glide::new(from, to, now, time).unwrap_or_else(ended)
+            };
+            let (glide, seen) = (glide(0), glide(1));
+            Some((thing.what, Actor { glide, seen, base }))
         });
         next.collect()
     }
 
-    /// Where on the screens something is.
-    fn place(&self, actor: &Actor, now: f64, cursor: Vec2) -> Rect {
-        let place = actor.glide.place(now);
-        match actor.base {
-            Base::Map(screen) => (self.maps.get(screen)).map_or(place, |map| map.show(place, now)),
-            Base::Cursor => place.translated(cursor),
-        }
+    /// Where on the screens something is, and the part of that where one sees it.
+    fn places(&self, actor: &Actor, now: f64, cursor: Vec2) -> [Rect; 2] {
+        [actor.glide, actor.seen].map(|glide| {
+            let place = glide.place(now);
+            match actor.base {
+                Base::Map(screen) => {
+                    (self.maps.get(screen)).map_or(place, |map| map.show(place, now))
+                }
+                Base::Cursor => place.translated(cursor),
+            }
+        })
     }
 
     /// One more picture is about to be shown.
@@ -215,8 +228,9 @@ impl Scenery {
     /// Whether it does not look the same all the time.
     pub fn is_moving(&self) -> bool {
         let is_there = self.presence == f64::from(u8::from(self.overview.is_open));
+        let actors = self.actors.values();
         let mut glides = (self.maps.iter().map(|map| &map.glide))
-            .chain(self.actors.values().map(|actor| &actor.glide));
+            .chain(actors.flat_map(|actor| [&actor.glide, &actor.seen]));
         !is_there || !glides.all(|glide| glide.is_over(self.last))
     }
 
@@ -237,9 +251,9 @@ impl Scenery {
             };
             let actor = self.actors.get(&thing.what)?;
             let is_held = actor.base == Base::Cursor;
-            let place = self.place(actor, self.last, cursor);
+            let places = self.places(actor, self.last, cursor);
             let opacity = if is_held { CARRIED } else { 1.0 };
-            Some((is_held, stroke(paint, place, opacity)))
+            Some((is_held, cut(paint, places, opacity)))
         });
         let (held, lying): (Vec<_>, Vec<_>) = things.partition(|(is_held, _)| *is_held);
         let own = |(_, stroke)| stroke;
@@ -252,7 +266,7 @@ impl Scenery {
         let mut things = self.overview.things.iter();
         let marked = things.find(|it| Some(it.what) == self.overview.marked);
         let place = marked.map(|it| match self.actors.get(&it.what) {
-            Some(actor) => self.place(actor, self.last, cursor),
+            Some(actor) => self.places(actor, self.last, cursor)[1],
             None => it.place,
         });
         let opacity = if place.is_some() { self.presence } else { 0.0 };
@@ -289,8 +303,11 @@ fn areas(overview: &Overview) -> Vec<(Rect, Rect)> {
     all.into_values().collect()
 }
 
-fn on_map(thing: &Thing, map: &Map) -> Rect {
-    thing.near.translated(Vec2::ZERO - map.near.min())
+/// Where something is on the map, and the part of that where one is to see it.
+fn on_map(thing: &Thing, map: &Map) -> [Rect; 2] {
+    let nowhere = Rect::from_min_size(thing.near.min(), Vec2::ZERO);
+    let seen = thing.near.within(thing.within).unwrap_or(nowhere);
+    [thing.near, seen].map(|place| place.translated(Vec2::ZERO - map.near.min()))
 }
 
 /// Goes on to `to`, if that is somewhere else.
@@ -304,10 +321,18 @@ fn turned(glide: Glide, to: Rect, now: f64, time: f64) -> Glide {
 }
 
 fn stroke(paint: Paint, place: Rect, opacity: f64) -> Stroke {
-    let place = in_pixels(place);
+    cut(paint, [place; 2], opacity)
+}
+
+/// Something of which one only sees the second of these.
+fn cut(paint: Paint, places: [Rect; 2], opacity: f64) -> Stroke {
+    let [place, seen] = places.map(in_pixels);
+    let nowhere = Rect::from_min_size(place.min(), Vec2::ZERO);
     Stroke {
         paint,
         place,
+        // On the way it may be a bit off.
+        seen: seen.within(place).unwrap_or(nowhere),
         opacity,
     }
 }

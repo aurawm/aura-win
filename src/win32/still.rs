@@ -104,6 +104,7 @@ impl Still {
         let has_changed = picture.show(Piece {
             window: self.of,
             place,
+            seen: place,
             opacity: OPAQUE,
         });
         if has_changed {

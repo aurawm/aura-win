@@ -3,11 +3,12 @@
 
 use std::time::Instant;
 
-use aura_win::geom::{Rect, Vec2};
+use aura_win::geom::{Rect, Vec2, vec2};
 use aura_win::manager::Os;
 use windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE;
 
 use crate::glide::SLOW;
+use crate::overview::over_the_edge;
 use crate::program;
 use crate::stage::{Photo, Stage, is_close, until, wait};
 
@@ -241,4 +242,41 @@ fn tabs_slide_with_their_window() {
         until("nothing moves", || stage.curtains().is_empty());
     }
     assert_eq!(place(&stage), before);
+}
+
+/// How far to the right one sees the first window in this row that has this colour.
+fn end_of_first(photo: &Photo, y: f64, color: u32) -> Option<f64> {
+    let is_it = |x: &u32| {
+        let seen = photo.at(vec2(f64::from(*x), y)).to_be_bytes();
+        // A colour that is written as Windows does begins with its red part, as does this one.
+        let parts = seen[1..].iter().zip(color.to_le_bytes());
+        parts.into_iter().all(|(a, b)| a.abs_diff(b) <= 4)
+    };
+    let start = (0..1920).find(is_it)?;
+    let end = (start..1920).find(|x| !is_it(x))?;
+    Some(f64::from(end))
+}
+
+/// Its program has not drawn what is beyond the edge of the screen.
+#[test]
+fn a_window_over_the_edge_of_the_screen_covers_nothing_that_comes() {
+    let stage = over_the_edge("[layout]\nglide-time = 700");
+    let float = stage.frame("b 1");
+    // Further down Windows itself may say which keyboard there is, at the right edge.
+    let rows = [float.y - 20.0, float.y + 60.0];
+    let start = Instant::now();
+    stage.act("look left");
+    let mut count = 0;
+    while start.elapsed().as_secs_f64() < 0.6 {
+        let curtain = stage.curtains().first().copied();
+        let photo = curtain.and_then(|curtain| Photo::of(&stage, curtain));
+        // Above that window one sees where the tile that comes really ends.
+        let ends = photo.map(|photo| rows.map(|y| end_of_first(&photo, y, program::color(0))));
+        if let Some([Some(above), Some(beside)]) = ends {
+            assert!((above - beside).abs() < 3.0, "{above} {beside}");
+            count += 1;
+        }
+        wait(0.005);
+    }
+    assert!(count >= 5, "{count}");
 }
