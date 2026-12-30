@@ -1,7 +1,11 @@
 //! The bar at the top of the screen.
 
+use std::ptr::null_mut;
+
 use aura_win::geom::Rect;
 use aura_win::manager::Os;
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SetWindowPos};
 
 use crate::stage::{BAR, Stage, click, colors, is_behind, is_close, until, wait};
 
@@ -54,6 +58,22 @@ fn a_bar_shows_the_workspaces_and_a_click_goes_to_one() {
     assert_eq!(shown(), 1);
     assert_eq!(stage.screen_bars(), [bar]);
     assert_eq!(stage.state()["windows"].as_array().unwrap().len(), 2);
+}
+
+/// Windows moves all windows around when the monitors change.
+#[test]
+fn a_bar_that_somebody_moves_comes_back() {
+    let stage = Stage::with("", 1);
+    until("there is a bar", || stage.screen_bars().len() == 1);
+    until("it is a tile", || stage.is_settled(&["app 0"]));
+    let bar = stage.screen_bars()[0];
+    let place = || stage.os.look(bar).unwrap().outer;
+    let before = place();
+    let [x, y, w, h] = [300, 400, 500, 30];
+    // SAFETY: Windows checks the handle.
+    unsafe { SetWindowPos(bar.0 as HWND, null_mut(), x, y, w, h, SWP_NOACTIVATE) };
+    until("it is back", || place() == before);
+    assert!(is_behind(stage.window("app 0"), bar));
 }
 
 #[test]

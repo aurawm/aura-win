@@ -406,9 +406,14 @@ impl Strip {
     }
 
     fn is_there(&self, picture: &Picture) -> bool {
-        let front = picture.front().map(Handle::hwnd);
-        self.picture.as_ref().map(Picture::place) == Some(picture.place())
-            && front.is_none_or(|front| is_right_behind(self.window, front))
+        let was_put_there = self.picture.as_ref().map(Picture::place) == Some(picture.place());
+        was_put_there
+            && match picture.front() {
+                // It goes along with its window, which may still be on its way.
+                Some(front) => is_right_behind(self.window, front.hwnd()),
+                // Windows moves it when a monitor changes.
+                None => place_of(self.window) == picture.place(),
+            }
     }
 
     /// Says whether that has worked.
