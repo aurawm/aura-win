@@ -193,6 +193,8 @@ With a desktop that only exists in tests:
   gives neither to a desktop that nobody sees.
 - `lock` and `screens-off`. No test does either, because that would happen to whoever runs it. What
   is not known: whether all screens go off, and whether they stay off while windows come and go.
+- A button of the mouse that comes up while the screen is locked or Windows asks whether a program
+  may change something. aura-win forgets that somebody has held it, but tests cannot show either.
 - Signing in after `autostart on`. The list in the registry was only tested with a copy.
 - Running for a whole day.
 - What happens when `dwm.exe` crashes and Windows starts another one. A test only shows that

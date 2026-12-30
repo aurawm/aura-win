@@ -18,6 +18,9 @@ use std::thread;
 use anyhow::{Context, Result, bail};
 use tracing::error;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::System::StationsAndDesktops::{
+    CloseDesktop, DESKTOP_READOBJECTS, OpenInputDesktop,
+};
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
 };
@@ -212,6 +215,12 @@ impl Catch {
     fn is_busy(&self) -> bool {
         !self.kept.is_empty()
     }
+
+    /// Nobody will say when the buttons come up that are down now.
+    fn give_up(&mut self) -> Option<News> {
+        self.kept.clear();
+        self.holding.take().map(|_| News::Released)
+    }
 }
 
 // --- the hook --------------------------------------------------------------
@@ -370,6 +379,15 @@ impl Desk {
 
     /// Has a hook, always a new one, for as long as somebody may need it.
     fn look(&mut self) {
+        if !hears_the_mouse()
+            && let Some(news) = CATCH.with_borrow_mut(Catch::give_up)
+        {
+            // It does not matter where the mouse is for that.
+            LINE.with_borrow(|line| {
+                line.iter()
+                    .for_each(|line| line.tell(news, POINT::default()))
+            });
+        }
         let is_held = MODIFIER.with_borrow(|modifier| *modifier == Some(held_modifiers()));
         match is_held || CATCH.with_borrow(Catch::is_busy) {
             true => self.put_hook_in_place(),
@@ -392,6 +410,16 @@ impl Desk {
             unsafe { KillTimer(null_mut(), self.timer) };
             self.timer = 0;
         }
+    }
+}
+
+/// Whether any program does. While the screen is locked, or Windows asks whether a program may
+/// change something, the mouse belongs to a desktop that nobody else can open.
+fn hears_the_mouse() -> bool {
+    // SAFETY: this only takes numbers, and the desktop is closed again.
+    unsafe {
+        let desktop = OpenInputDesktop(0, 0, DESKTOP_READOBJECTS);
+        !desktop.is_null() && CloseDesktop(desktop) != 0
     }
 }
 
@@ -454,6 +482,18 @@ mod tests {
             assert_eq!(heard, [moved, moved, over, (None, false)]);
             assert!(!catch.is_busy());
         }
+    }
+
+    /// It may come up while the screen is locked, and nobody hears of that.
+    #[test]
+    fn a_button_that_never_comes_up_takes_no_other_clicks_away() {
+        let mut catch = Catch::default();
+        events(&mut catch, true, &[Down(Left), Down(Right), Moved]);
+        assert_eq!(catch.give_up(), Some(News::Released));
+        assert_eq!(catch.give_up(), None);
+        assert!(!catch.is_busy());
+        let all = [Moved, Down(Right), Up(Right), Up(Left)];
+        assert_eq!(events(&mut catch, false, &all), [(None, false); 4]);
     }
 
     #[test]
