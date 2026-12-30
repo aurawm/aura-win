@@ -50,6 +50,9 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 - After a crash in the background it starts again, and its windows are tiles again. If that one
   crashes right away as well, all windows go back and a message says so. Whoever ends the process
   does not get it back. If somebody closes its windows, it ends as with `aura stop`.
+- When Windows says that the user signs out, all windows are back before aura-win answers. It does
+  not hold on to the folder that somebody has started it in, and starts without a new log if it
+  cannot have one. `aura rescue` leaves windows alone that a running aura-win has.
 - Opening and closing 200 windows leaves no additional windows, handles or memory behind.
 - With 30 windows and nothing to do, it used no measurable processor time in 10 s. Nor did a bar
   with tabs in 8 s.
@@ -139,6 +142,7 @@ With a desktop that only exists in tests:
   window that somebody has minimised is not in it.
 - Nothing glides from one monitor to another. Whoever goes to a third workspace before the second
   one has arrived may see the first one disappear at once, if there is no room for it to leave.
+- A window that somebody takes while others glide is behind their pictures until those are there.
 - A window that opens or comes back does not glide itself, only the others do. Windows shows its own
   animation then.
 - Tools that give windows a glass of another colour while they have no focus, such as DWMBlurGlass:

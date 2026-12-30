@@ -76,7 +76,7 @@ headings that have no entries for a release.
   enough, they float until there is.
 - Windows stay on their workspace when a monitor is switched off or unplugged, the screen is locked
   or the computer sleeps, even if Windows minimises or moves them.
-- Windows go back to where they were when aura-win stops.
+- Windows go back to where they were when aura-win stops, also if that is because you sign out.
 - If aura-win crashes in the background it starts again by itself, and a message says so if that
   does not help. Windows go back to where they were then, and after a crash in a console.
 - Keys and new windows do not have to wait while other programs keep the processor busy, for example
