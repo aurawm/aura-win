@@ -492,8 +492,8 @@ impl<Id: Copy + PartialEq> Tree<Id> {
             Node::Slot(ids) => return plain.size().min(COMFORT).max(self.need(ids)),
             Node::Split(split) => split,
         };
+        // The gap may be smaller at `plain`, but not wherever it will be in the end.
         let [a, b] = self.least_of(split, plain, gap);
-        let gap = split.gap(plain, gap);
         match split.axis {
             Axis::X => vec2(a.x + gap + b.x, a.y.max(b.y)),
             Axis::Y => vec2(a.x.max(b.x), a.y + gap + b.y),
@@ -1544,11 +1544,16 @@ mod tests {
     #[test]
     fn whatever_windows_need_they_have_it_or_do_not_fit() {
         let mut seed = 7;
-        for _ in 0..300 {
+        for _ in 0..2000 {
             let mut tree = grown(1);
             for id in 1..2 + (random(&mut seed) * 6.0) as u32 {
                 let point = AREA.min() + AREA.size().scale(vec2(random(&mut seed), 0.5));
                 tree.insert(id, &tree.place_at(point, AREA, GAP, None));
+                // Somebody leaves next to nothing to one of them.
+                if let Some(edge) = tree.edge(id, Side::Left, AREA, GAP) {
+                    let by = (random(&mut seed) - 0.5) * 4.0 * AREA.w;
+                    tree.move_edge(&edge, by.round(), AREA, GAP);
+                }
                 if random(&mut seed) < 0.4 {
                     let need = vec2(random(&mut seed) * 1200.0, random(&mut seed) * 600.0);
                     tree.set_need(id, need.round());
