@@ -27,9 +27,9 @@
 | `win32` | The only place with system calls. |
 | `main` | The command line. |
 
-`physics` is the same as in aura, and `geom` has two more functions. `layout` and `shell` also
-know windows that cannot be as small as their tile. `shell` differs in how it gets its settings
-as well, and in `float_at` for windows that move by themselves.
+`physics` does exactly the same as in aura, only divided into more files, and `geom` has two more
+functions. `layout` and `shell` also know windows that cannot be as small as their tile. `shell`
+differs in how it gets its settings as well, and in `float_at` for windows that move by themselves.
 
 ## Boundaries
 

@@ -8,9 +8,9 @@
 //! spot it was torn out of stays reserved, so changing your mind there never scrambles
 //! the layout.
 
-use super::{Camera, CellId, Shell, Tabs, Trail, WindowId};
+use super::{Camera, CellId, Shell, Trail, Window, WindowId};
 use crate::geom::{Rect, Vec2, vec2};
-use crate::layout::Place;
+use crate::layout::{Place, Tabs};
 use crate::physics::Impact;
 
 /// How long the cursor has to stay over a spot, in seconds, before windows make
@@ -104,23 +104,13 @@ impl Shell {
         let (Some(window), Some(body)) = (self.windows.get(&id), self.world.body(id)) else {
             return;
         };
-        let hold = &self.world.params().hold;
         let uv = body.upright_rect().uv_of(cursor);
         let floating = window.is_floating();
         // Only a tile has to make way for the view of where it will land.
-        let mut zoom = 1.0;
-        let mut slot = None;
-        if !floating {
-            slot = Some(window.slot.translated(to_hand));
-            zoom = hold.zoom;
-            let screen = self.workspaces[window.cell.workspace].screen;
-            if let Some(screen) = self.screens.get(screen) {
-                let limit = screen.area.size() * hold.max_screen_fraction;
-                zoom = zoom
-                    .min(limit.x / window.slot.w.max(1.0))
-                    .min(limit.y / window.slot.h.max(1.0));
-            }
-        }
+        let (slot, zoom) = match floating {
+            true => (None, 1.0),
+            false => (Some(window.slot.translated(to_hand)), self.zoom_of(window)),
+        };
         self.world.grab(id, uv, cursor, slot, zoom);
         let mut trail = Trail::default();
         trail.push(now, cursor);
@@ -137,6 +127,19 @@ impl Shell {
             candidate: None,
             rest: None,
         });
+    }
+
+    /// How large a tile is in the hand, compared to its slot.
+    fn zoom_of(&self, window: &Window) -> f64 {
+        let hold = &self.world.params().hold;
+        let screen = self.workspaces[window.cell.workspace].screen;
+        let Some(screen) = self.screens.get(screen) else {
+            return hold.zoom;
+        };
+        let limit = screen.area.size() * hold.max_screen_fraction;
+        (hold.zoom)
+            .min(limit.x / window.slot.w.max(1.0))
+            .min(limit.y / window.slot.h.max(1.0))
     }
 
     pub fn drag_to(&mut self, cursor: Vec2, now: f64) {

@@ -25,11 +25,6 @@ To be decided:
 - Windows of an administrator, which are left alone. Either those programs run without these
   rights, or aura-win gets them, which [VISION.md](VISION.md) rules out so far.
 
-At any time:
-
-- Smaller files: `shell/mod.rs`, `physics/body.rs` and `layout.rs` have more than 800 lines
-  without their tests. Done when none has, in commits that change no behavior.
-
 ## Later
 
 - The feel of aura: windows that can be carried, tilt and be thrown, drawn from pictures of them
