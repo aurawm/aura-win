@@ -127,7 +127,10 @@ pub fn ask(request: &str) -> Result<String> {
 
 /// Lets programs ask from now on. Fails if another aura-win does that already.
 pub fn listen(sender: Sender<Message>) -> Result<()> {
-    let path = path();
+    listen_at(path(), sender)
+}
+
+fn listen_at(path: String, sender: Sender<Message>) -> Result<()> {
     let first = match create(&path, FILE_FLAG_FIRST_PIPE_INSTANCE) {
         Ok(pipe) => pipe,
         Err(err) if err.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => {
@@ -136,15 +139,14 @@ pub fn listen(sender: Sender<Message>) -> Result<()> {
         Err(err) => return Err(err).context("cannot listen to other programs"),
     };
     let accept = move || {
-        let mut next = Some(first);
+        let mut pipe = first;
         loop {
-            match next.take().map_or_else(|| create(&path, 0), Ok) {
-                Ok(pipe) => welcome(pipe, &sender),
-                Err(err) => {
-                    // Too many at once, so somebody has to finish first.
-                    warn!("cannot listen to another program: {err}");
-                    thread::sleep(PATIENCE);
-                }
+            let has_come = wait_for_somebody(&pipe);
+            // The next one is there before this one goes. Otherwise the name would belong to nobody
+            // for a moment, and whoever took it could say who may send commands to aura-win.
+            let last = std::mem::replace(&mut pipe, another(&path));
+            if has_come {
+                welcome(last, &sender);
             }
         }
     };
@@ -214,16 +216,31 @@ fn create(path: &str, flags: u32) -> std::io::Result<File> {
     }
 }
 
-/// Waits for somebody, and lets them ask on a thread of their own. They may take their time.
-fn welcome(pipe: File, sender: &Sender<Message>) {
+/// If too many ask at once, somebody has to finish first.
+fn another(path: &str) -> File {
+    let mut has_failed = false;
+    loop {
+        match create(path, 0) {
+            Ok(pipe) => return pipe,
+            Err(err) if !has_failed => warn!("cannot listen to another program: {err}"),
+            Err(_) => {}
+        }
+        has_failed = true;
+        thread::sleep(PAUSE);
+    }
+}
+
+/// Says whether they are still there.
+fn wait_for_somebody(pipe: &File) -> bool {
     // SAFETY: the pipe is open, and without a structure Windows waits right here.
-    let is_there = unsafe {
+    unsafe {
         ConnectNamedPipe(pipe.as_raw_handle().cast(), null_mut()) != 0
             || GetLastError() == ERROR_PIPE_CONNECTED
-    };
-    if !is_there {
-        return;
     }
+}
+
+/// Lets somebody ask on a thread of their own. They may take their time.
+fn welcome(pipe: File, sender: &Sender<Message>) {
     let sender = sender.clone();
     let serve = move || {
         // Whoever has asked may be gone by now.
@@ -306,5 +323,28 @@ mod tests {
         // Whoever has made it can ask, and more of them can listen.
         assert!(connect(&path).is_ok());
         assert!(create(&path, 0).is_ok());
+    }
+    /// Whoever had it for a moment could say who may use it, and send aura-win commands.
+    #[test]
+    fn the_name_belongs_to_aura_win_all_the_time() {
+        let path = format!(r"\\.\pipe\aura-win-test-name-{}", std::process::id());
+        let (sender, _messages) = channel();
+        listen_at(path.clone(), sender).unwrap();
+        let is_over = std::sync::atomic::AtomicBool::new(false);
+        let was_free = thread::scope(|scope| {
+            // They go away before anybody has welcomed them.
+            scope.spawn(|| {
+                for _ in 0..3000 {
+                    drop(connect(&path));
+                }
+                is_over.store(true, std::sync::atomic::Ordering::Release);
+            });
+            let mut was_free = false;
+            while !was_free && !is_over.load(std::sync::atomic::Ordering::Acquire) {
+                was_free = create(&path, FILE_FLAG_FIRST_PIPE_INSTANCE).is_ok();
+            }
+            was_free
+        });
+        assert!(!was_free);
     }
 }
