@@ -127,6 +127,10 @@ On a real desktop:
   going to another workspace and back and after giving the focus to another window. One that another
   program maximises without giving it the focus goes back to its tile. Once aura-win had stopped,
   all three filled the whole screen when they were maximised.
+- A window that a script maximises and restores again and again (on a desktop that nobody sees): it
+  ends at the bar after 2 to 21 ms each time. Before it took up to 0.9 s.
+- Without Explorer nothing is left on the screen of minimised windows, and their titles are back at
+  the bottom of it once aura-win has stopped.
 - Windows that somebody takes with alt and a button, with a mouse that a script moved: they stay in
   front of everything that glides, the others make room, and they land there.
 - `aura windows` recognises Alacritty, Apple Music, Discord, LM Studio, Thunderbird, Waterfox
@@ -168,9 +172,9 @@ With a desktop that only exists in tests:
 - Programs that keep the title bar of Windows but have its glass reach into their window may lose
   that glass, also after aura-win has ended, until they are opened again. A rule with
   `title-bar = true` leaves them alone.
-- Whoever maximises and restores a window three times within 10 s may end up with one that reaches
-  over the bottom of the screen or over a bar there, until it is restored and some seconds have
-  passed. aura-win takes it for a window that fights back.
+- A program that restores a window and maximises it again within some milliseconds, six times in a
+  row, may end up with one that reaches over the bottom of the screen for some seconds. aura-win
+  never sees it restored, and takes it for a window that fights back.
 - A bar of another program that has reserved room while Explorer did not run, before aura-win
   started, loses it. Windows then lie below that bar.
 - Without Explorer the wallpaper is the same on all monitors, does not change by itself, and does not

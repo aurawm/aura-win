@@ -82,7 +82,9 @@ or come back: Windows shows that in front of everything, so one would see it twi
 about this does not work, they jump. A window that has not heard of its place after 1 s hears of it
 anyway, and one that never rests does not keep the curtain for longer than that. The thread of the
 glider cannot promise that, because the compositor may keep it waiting for a minute while a lot of
-windows open. So the manager sees to it whenever it asks whether a window has heard.
+windows open. So the manager sees to it whenever it asks whether a window has heard. Whether one can
+see a picture yet is something that only `DwmFlush` says, and it takes seconds now and then. So it
+has a thread of its own (`win32::clock`), and the glider goes on after 100 ms without an answer.
 
 One can see through a curtain where it has no picture, and the windows themselves are at their new
 place already. Usually the picture of the desktop is behind all others. If there is no such window,
@@ -237,6 +239,19 @@ it is opened like a new one, and gets the focus if it has not taken longer than 
 floats and where comes from the note that `manager::memory` has made when it went, because nothing
 about the window says what its user has made of it. Windows on another virtual desktop have such a
 note as well.
+
+Without a taskbar Windows leaves the title of a minimised window at the bottom of the screen, in
+front of the wallpaper. aura-win could say that it is the taskbar, but then Explorer could not. So
+`win32::stubs` moves these titles to where Windows has them otherwise, and has Windows put them back
+into their rows when aura-win ends, because nothing else might bring those windows back.
+
+**Maximising.** Windows does not say that somebody maximises a window, only that something has moved,
+and it says so for every move of the cursor as well. `win32::listener` sorts that out by itself, and
+only rings for windows that are large or were so a moment ago. So the bar is covered for some
+milliseconds, and not until the next regular look. Aura-win never maximises anything, so
+`manager::hand` takes it for the will of somebody, wherever the window was about to go. A usual
+window that does not do as it is told is left alone for good, but not a maximised one
+(`Errand::forgive`): others move that as well.
 
 **Coming back.** Before aura-win first moves a window it attaches a note to it that says where
 it was. When aura-win ends for any reason, whoever is left reads the notes: aura-win itself, the

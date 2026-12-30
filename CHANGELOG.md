@@ -61,7 +61,8 @@ headings that have no entries for a release.
 - Without Explorer aura-win shows the wallpaper itself, as it is set in Windows, and an empty
   workspace can have the focus there. It makes way as soon as Explorer is back. `wallpaper = false`
   turns that off.
-- Without Explorer all windows can use the room that its taskbar and other bars have left behind.
+- Without Explorer all windows can use the room that its taskbar and other bars have left behind, and
+  minimised windows leave no title behind at the bottom of the screen.
 - An icon on the taskbar, with a menu for the overview, the page about the keys, the configuration,
   the log, starting at sign-in, and quitting. "Open configuration" writes down the defaults first
   if there is no file yet.
