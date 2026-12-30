@@ -49,6 +49,13 @@ fn all_infos() -> Vec<(HMONITOR, MONITORINFOEXW)> {
     found
 }
 
+/// Where they are.
+pub fn areas() -> Vec<Rect> {
+    let all = all_infos().into_iter();
+    all.map(|(_, info)| to_rect(info.monitorInfo.rcMonitor))
+        .collect()
+}
+
 impl Monitors {
     pub fn all(&self) -> Vec<Monitor> {
         let mut infos = all_infos();

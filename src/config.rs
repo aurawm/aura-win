@@ -37,6 +37,8 @@ pub struct Config {
     pub border_focused: Option<Color>,
     /// Whether windows keep the title bar that Windows draws for them.
     pub title_bars: bool,
+    /// Whether to show the wallpaper of Windows while Explorer does not.
+    pub wallpaper: bool,
     pub layout: Layout,
     #[serde(deserialize_with = "rules::deserialize")]
     pub rule: Vec<Rule>,
@@ -54,6 +56,7 @@ impl Default for Config {
             drag_with_modifier: true,
             border_focused: Some(ACCENT),
             title_bars: false,
+            wallpaper: true,
             layout: Layout::default(),
             rule: rules::built_in(),
             binds: Binds::default(),

@@ -1,6 +1,6 @@
 # Project Status
 
-Last reviewed: 2026-12-30
+Last reviewed: 2026-12-31
 
 ## Current State
 
@@ -21,6 +21,12 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   answered. A new window was in its place after 27 ms, instead of 11 ms with its title bar (the
   median of 30 windows). Two windows of Alacritty and one of a console, tried once by hand on such a
   desktop, had neither a title bar nor a strip, whatever happened to them, and got it back.
+- The wallpaper without Explorer: it is as large as all screens and behind all windows and bars,
+  also after a window has gone behind everything. It makes way as soon as there is another shell,
+  comes back without it, and goes with aura-win, also after a crash. Pictures of gliding windows
+  have it behind them. What one saw was the same as the picture in the settings, pixel by pixel
+  (compared once, for a picture that is higher than the screen). Drawing it took 0.14 s. With a
+  picture that took 5 s to read (tried once) it made way for another shell at once all the same.
 - Windows that were minimised come back to where they are sent, and maximised ones maximised. With
   a key they come back one after the other, the last one first.
 - Windows that cannot get small: they get more room from the others, or float until there is
@@ -153,6 +159,8 @@ With a desktop that only exists in tests:
 - Programs that keep the title bar of Windows but have its glass reach into their window may lose
   that glass, also after aura-win has ended, until they are opened again. A rule with
   `title-bar = true` leaves them alone.
+- Without Explorer the wallpaper is the same on all monitors, does not change by itself, and does not
+  move. A window that goes behind everything is out of sight for up to a second.
 - A floating window that somebody puts there covers the bar at the top of the screen. The bar does
   not show which part of a workspace one sees, and has no place for what other programs have to say.
 - Windows that aura-win leaves alone do not know of the bar, because it is not registered with
@@ -201,8 +209,12 @@ With a desktop that only exists in tests:
 - Dragging or resizing a window at its title bar or edge with a real mouse, and what Windows does
   itself with one that is dropped at an edge of the screen.
 - How windows glide on a screen with more than 60 pictures per second.
-- How windows of glass glide on a real screen without Explorer. aura-win finds the colour that is
-  behind them there, but tests cannot show whether one sees a difference.
+- The wallpaper on a real screen: that an empty workspace gets the focus, that a click on it goes to
+  that screen, and what one sees while Explorer ends or starts. Tests have a window that says it is
+  the shell instead of the real Explorer. Where Explorer cuts off a picture that does not fit is not
+  known either; aura-win cuts off as much on both sides.
+- How windows of glass glide on a real screen with `wallpaper = false` and without Explorer. aura-win
+  finds the colour that is behind them there, but tests cannot show whether one sees a difference.
 - The overview with several monitors, and with a real mouse. Tests send it clicks as Windows does.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.

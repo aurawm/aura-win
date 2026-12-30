@@ -31,6 +31,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::BOOL;
 
+use super::background::{self, BACKGROUND};
 use super::bars::{self, BarWindows};
 use super::glider::Glider;
 use super::hands::Hands;
@@ -47,8 +48,9 @@ use crate::rules::Names;
 const LONGEST: usize = 512;
 /// How many programs to remember the names of.
 const MOST_NAMES: usize = 512;
-/// The windows behind all others: the desktop, and what is behind its icons.
-const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
+/// The windows behind all others: the desktop, what is behind its icons, and what takes the place of
+/// both without Explorer.
+const DESKTOP_CLASSES: [&str; 3] = ["Progman", "WorkerW", BACKGROUND];
 /// The taskbar, and those of the other screens.
 const BAR_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 /// What the program with the focus says while one of its menus is open.
@@ -200,6 +202,16 @@ pub fn is_desktop(hwnd: HWND) -> bool {
     is_shell || DESKTOP_CLASSES.contains(&class_of(hwnd).as_str())
 }
 
+/// What has the focus if no other window is to have it. Null if there is no such thing.
+pub fn desktop() -> HWND {
+    // SAFETY: this only asks for a handle.
+    let shell = unsafe { GetShellWindow() };
+    match shell.is_null() {
+        true => background::window(),
+        false => shell,
+    }
+}
+
 /// Asks the compositor, which knows without asking the program.
 pub fn attribute<T: Copy>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, otherwise: T) -> T {
     let mut value = otherwise;
@@ -333,7 +345,7 @@ fn program_of(process: u32) -> String {
 impl Os for Win32 {
     fn windows(&self) -> Vec<Handle> {
         let all = shown_windows().into_iter();
-        // Those of aura-win itself are messages and bars.
+        // Those of aura-win itself are messages, bars and what is behind all others.
         let others = all.filter(|hwnd| !is_own(*hwnd));
         others.map(Handle::from).collect()
     }
@@ -398,7 +410,7 @@ impl Os for Win32 {
             let hwnd = GetAncestor(WindowFromPoint(at), GA_ROOT);
             (hwnd, IsWindowEnabled(hwnd) != 0)
         };
-        if is_own(hwnd) {
+        if is_own(hwnd) && !is_desktop(hwnd) {
             let has_tabs = class_of(hwnd) == bars::TABS;
             return has_tabs.then(|| bars::window_below(hwnd)).flatten();
         }

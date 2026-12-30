@@ -28,6 +28,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SIZE,
 };
 
+use super::background;
 use super::desktop::{class_of, shown_windows};
 use super::feed::Click;
 use super::glider::Escort;
@@ -304,7 +305,11 @@ impl Strip {
         let after = picture.front().map_or(HWND_BOTTOM, Handle::hwnd);
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         // SAFETY: the bar belongs to this thread, and Windows checks the other handle.
-        unsafe { SetWindowPos(self.window, after, x, y, w, h, flags) != 0 }
+        let is_there = unsafe { SetWindowPos(self.window, after, x, y, w, h, flags) != 0 };
+        if after == HWND_BOTTOM {
+            background::keep_in_place();
+        }
+        is_there
     }
 }
 

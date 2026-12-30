@@ -11,6 +11,7 @@
                                     win32::desktop ─▶ hands, bars, glider, overview (threads)
  feed: a thread that listens to the command for the bar, and rings like the listener
  tray: a thread with the icon on the taskbar and its menu, which sends messages like the keyboard
+ background: a thread with the window behind all others, as long as Explorer has none there
  watchdog: a second process that waits for the first one to end, and starts it again after a crash
 ```
 
@@ -84,8 +85,8 @@ glider cannot promise that, because the compositor may keep it waiting for a min
 windows open. So the manager sees to it whenever it asks whether a window has heard.
 
 One can see through a curtain where it has no picture, and the windows themselves are at their new
-place already. Usually the picture of the desktop is behind all others. Without Explorer there is no
-such window, so a plain colour takes its place (`win32::swatch`). Windows does not say which one the
+place already. Usually the picture of the desktop is behind all others. If there is no such window,
+a plain colour takes its place (`win32::swatch`). Windows does not say which one the
 screen has then, so aura-win looks at a pixel that no window covers.
 
 **What is on top.** Windows that float are always on top, so Windows itself keeps tiles behind them,
@@ -300,6 +301,19 @@ Tabs divide the line into parts. `win32::status` knows which one a click is for.
 line about it, from a thread that does nothing else, because the command may not listen. aura-win
 itself does nothing with the text, so a title from the web that ends up in there cannot run
 anything.
+
+**Without Explorer.** The window behind all others belongs to Explorer. Without it nobody draws the
+wallpaper, and there is nothing that could have the focus on an empty workspace. So
+`win32::background` has a window there, on a thread of its own, as long as Windows knows of no shell.
+Every look compares that. `is_desktop` counts it as the desktop, so the manager and the pictures of
+gliding windows need to know nothing else. aura-win does not tell Windows that this window is the
+shell, because Explorer would not take its place again then. The price is that Windows does not keep
+it behind all others: it never lets itself be put in front, and goes to the back again when a look
+finds something behind it. `win32::wallpaper` reads which picture the user has chosen and how it
+gets to the size of a screen, and `win32::image` draws it with GDI+. The picture may be on another
+computer that does not answer, so another thread does that, and the window can always make way.
+`PaintDesktop` and `IDesktopWallpaper` know the wallpaper as well, but neither works without
+Explorer.
 
 **The icon.** Whoever says something about an icon waits for the taskbar, and a menu keeps its
 thread until it is closed. So `win32::tray` has a thread of its own. Explorer forgets all icons when

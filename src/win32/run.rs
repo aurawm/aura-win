@@ -15,6 +15,7 @@ use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
 use windows_sys::core::BOOL;
 
 use super::away::{Away, Presence};
+use super::background::Background;
 use super::buttons::Buttons;
 use super::crash::{self, Watchdog};
 use super::feed::{Click, Feed};
@@ -245,6 +246,7 @@ struct State {
     modifier: Option<Modifiers>,
     /// Only there once somebody has asked for it.
     guide: Option<Guide>,
+    background: Background,
     /// Only there if the user has a command for the bars.
     feed: Option<Feed>,
     _tray: Option<Tray>,
@@ -293,6 +295,7 @@ impl State {
             gives_all_keys: false,
             modifier: None,
             guide: None,
+            background: Background::default(),
             feed: None,
             _tray: tray.ok(),
         })
@@ -358,6 +361,7 @@ impl State {
             }
         }
         self.share_keys();
+        self.background.see_to(self.manager.config().wallpaper);
         self.watchdog.look(start);
         self.looked_at = self.now();
         let took = self.looked_at - start;

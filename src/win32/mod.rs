@@ -6,6 +6,7 @@
 
 mod autostart;
 mod away;
+mod background;
 mod bars;
 mod buttons;
 mod canvas;
@@ -21,6 +22,7 @@ mod guide;
 mod hands;
 mod home;
 mod hook;
+mod image;
 mod keyboard;
 mod listener;
 mod monitors;
@@ -42,6 +44,7 @@ mod title_bar;
 mod tray;
 mod trips;
 mod views;
+mod wallpaper;
 
 pub use autostart::{Autostart, Status, command as autostart_command};
 pub use crash::watch_over;

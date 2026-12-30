@@ -1,4 +1,5 @@
-//! What the windows of aura-win itself have in common. None of them ever has the focus.
+//! What the windows of aura-win itself have in common. None of them ever has the focus, except the
+//! one behind all others.
 
 use std::mem::zeroed;
 use std::ptr::{null, null_mut};

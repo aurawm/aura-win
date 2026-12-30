@@ -7,6 +7,7 @@
 #![cfg(windows)]
 
 mod autostart;
+mod background;
 mod bars;
 mod busy;
 mod crash;
@@ -415,7 +416,8 @@ fn a_new_configuration_counts_and_a_broken_one_does_not() {
     });
     stage.rewrite_config("[layout]\nmargin = \"wide\"");
     let mistake = aura_win::win32::ask("do reload").unwrap_err().to_string();
-    assert!(mistake.contains("line 2"), "{mistake}");
+    // The stage writes one line before that.
+    assert!(mistake.contains("line 3"), "{mistake}");
     stage.rewrite_config("[layout]\nmargin = 40");
     stage.act("reload");
     let smaller = usable.inset(40.0);
@@ -447,7 +449,8 @@ fn it_starts_and_stops_in_the_background() {
         is_close(stage.frame("app 0"), whole(&stage))
     });
     let log = std::fs::read_to_string(stage.log()).unwrap();
-    assert!(log.contains("line 2"), "{log}");
+    // The stage writes one line before that.
+    assert!(log.contains("line 3"), "{log}");
     stage.rewrite_config("[layout]\nmargin = 40");
     assert!(stage.has_ended(stage.command("do reload")));
     let usable = stage.usable();

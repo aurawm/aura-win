@@ -13,10 +13,9 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_MOUSE, IsWindowEnabled, SendInput,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetLastActivePopup, GetShellWindow, SetForegroundWindow,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetLastActivePopup, SetForegroundWindow};
 
+use super::desktop::desktop;
 use super::screens;
 use crate::manager::Handle;
 
@@ -50,8 +49,7 @@ fn work(requests: &Receiver<Option<Handle>>) {
     while let Ok(first) = requests.recv() {
         // Only the last one still matters.
         let window = requests.try_iter().last().unwrap_or(first);
-        // SAFETY: this only asks for a handle.
-        let hwnd = window.map_or_else(|| unsafe { GetShellWindow() }, Handle::hwnd);
+        let hwnd = window.map_or_else(desktop, Handle::hwnd);
         if !hwnd.is_null() {
             activate(hwnd);
         }

@@ -56,6 +56,12 @@ border-focused = "#7dcfff"
 # program.
 title-bars = false
 
+# Whether aura-win shows the wallpaper behind all windows while Explorer does not run. Usually
+# Explorer does that, and without it the screen has only one colour. It is the picture from the
+# settings of Windows, and goes as soon as Explorer is back. Set this to false if another program
+# shows something there.
+wallpaper = true
+
 [layout]
 # Space between tiles, and between tiles and the screen edges, in px.
 gap = 10

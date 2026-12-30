@@ -96,6 +96,15 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
+/// Leaves the wallpaper out unless a test is about it. It is that of whoever runs the tests, and
+/// photos go by colours.
+fn with_plain_ground(config: &str) -> String {
+    match config.contains("wallpaper") {
+        true => config.into(),
+        false => format!("wallpaper = false\n{config}"),
+    }
+}
+
 impl Stage {
     /// Has this thread look at a new desktop. Everything on it ends together with this.
     pub fn new(config: &str) -> Self {
@@ -126,7 +135,7 @@ impl Stage {
         win32::use_real_pixels();
         let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
         let path = folder.join(format!("{name}.toml"));
-        std::fs::write(&path, config).unwrap();
+        std::fs::write(&path, with_plain_ground(config)).unwrap();
         Self {
             name,
             desktop,
@@ -306,7 +315,7 @@ impl Stage {
     }
 
     pub fn rewrite_config(&self, config: &str) {
-        std::fs::write(&self.config, config).unwrap();
+        std::fs::write(&self.config, with_plain_ground(config)).unwrap();
     }
 
     /// Has aura-win do nothing at all while something else happens.
@@ -373,6 +382,11 @@ impl Stage {
     /// The bars at the top of screens.
     pub fn screen_bars(&self) -> Vec<Handle> {
         self.shown("aura-win bar")
+    }
+
+    /// What is behind all windows if Explorer does not run.
+    pub fn backgrounds(&self) -> Vec<Handle> {
+        self.shown("aura-win background")
     }
 
     /// What hides the windows while one sees them glide.

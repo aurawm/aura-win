@@ -104,6 +104,12 @@ aura-win has an icon on the taskbar. A click opens a menu with the overview, the
 keys, the configuration, the log, starting at sign-in, and quitting. Windows may first put the icon
 behind the arrow next to the others. You can drag it out from there.
 
+aura-win also runs without Explorer. Then it shows the wallpaper from the settings of Windows itself,
+and `wallpaper = false` turns that off. Everything else that belongs to Explorer is gone: the
+taskbar with all icons, the start menu, and the icons on the desktop. Other programs draw wallpapers
+that move into the window of Explorer, so those do not show either. Explorer also starts whatever is
+to start at sign-in. If it does not run then, `aura autostart on` does nothing.
+
 Several windows can share a slot. Then they have tabs above them, and a click on a tab shows its
 window. To make a tile a tab, use the key or hold it on the middle of another tile for a moment. To
 make a tab a tile again, move it with a key or drag its window away.

@@ -669,7 +669,7 @@ fn destroy(window: HWND) {
 }
 
 /// The smallest rectangle with all screens in it.
-fn all_screens() -> Rect {
+pub fn all_screens() -> Rect {
     let sides = [
         SM_XVIRTUALSCREEN,
         SM_YVIRTUALSCREEN,

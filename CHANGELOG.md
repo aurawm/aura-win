@@ -52,6 +52,9 @@ headings that have no entries for a release.
 - The bar can show the last line that a command of yours has written, next to the time.
   `status-command` in the configuration says which command. It ends together with aura-win, and
   hears of clicks and of the wheel on its text.
+- Without Explorer aura-win shows the wallpaper itself, as it is set in Windows, and an empty
+  workspace can have the focus there. It makes way as soon as Explorer is back. `wallpaper = false`
+  turns that off.
 - An icon on the taskbar, with a menu for the overview, the page about the keys, the configuration,
   the log, starting at sign-in, and quitting. "Open configuration" writes down the defaults first
   if there is no file yet.
