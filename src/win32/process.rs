@@ -130,6 +130,11 @@ pub fn start(options: &Options) -> Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     pass_on(options, command.args(["run", "--in-background"]));
     let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+    // Nobody could rename or delete the folder that somebody has started it in. And the programs
+    // that it runs begin where it is itself.
+    if let Some(home) = std::env::home_dir().filter(|home| home.is_dir()) {
+        command.current_dir(home);
+    }
     let child = quiet(&mut command).creation_flags(flags).spawn();
     let mut child = child.context("cannot start aura-win")?;
     let start = Instant::now();

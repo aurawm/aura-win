@@ -158,16 +158,19 @@ impl Stage {
     }
 
     fn spawn(&self, command: &str, env: &[(&str, &str)], log: Option<&File>) -> HANDLE {
-        self.spawn_with(CREATE_NO_WINDOW, command, env, log)
+        self.spawn_with(CREATE_NO_WINDOW, None, command, env, log)
     }
 
+    /// Nothing for the folder that this runs in itself.
     fn spawn_with(
         &self,
         console: PROCESS_CREATION_FLAGS,
+        folder: Option<&Path>,
         command: &str,
         env: &[(&str, &str)],
         log: Option<&File>,
     ) -> HANDLE {
+        let folder = folder.map(|folder| wide(&folder.display().to_string()));
         let is_new = |name: &str| {
             env.iter()
                 .any(|(other, _)| other.eq_ignore_ascii_case(name))
@@ -201,7 +204,7 @@ impl Stage {
                 i32::from(log.is_some()),
                 flags,
                 block.as_ptr().cast(),
-                std::ptr::null(),
+                folder.as_ref().map_or(std::ptr::null(), Vec::as_ptr).cast(),
                 &raw const startup,
                 &raw mut info,
             );
@@ -233,7 +236,7 @@ impl Stage {
         let explorer = format!("\"{}\" --exact another_program --ignored", own.display());
         let folder = self.folder().display().to_string();
         let env = [(program::COMMAND, command), ("LOCALAPPDATA", &folder)];
-        self.spawn_with(DETACHED_PROCESS, &explorer, &env, None);
+        self.spawn_with(DETACHED_PROCESS, None, &explorer, &env, None);
     }
 
     pub fn has_console_window(&self) -> bool {
@@ -259,6 +262,14 @@ impl Stage {
         let command = format!("\"{}\" {args}", env!("CARGO_BIN_EXE_aura"));
         let folder = self.folder().display().to_string();
         self.spawn(&command, &[("LOCALAPPDATA", &folder)], output)
+    }
+
+    /// The same in another folder.
+    pub fn command_in(&self, folder: &Path, args: &str) -> HANDLE {
+        let command = format!("\"{}\" {args}", env!("CARGO_BIN_EXE_aura"));
+        let own = self.folder().display().to_string();
+        let env = [("LOCALAPPDATA", own.as_str())];
+        self.spawn_with(CREATE_NO_WINDOW, Some(folder), &command, &env, None)
     }
 
     /// What aura-win writes down if it runs in the background.
