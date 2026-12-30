@@ -1,0 +1,4 @@
+# Windows does not come with the runtime library of Visual Studio. With this it is part of aura.exe,
+# which so runs on every computer.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
