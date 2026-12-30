@@ -9,7 +9,17 @@ use crate::layout::Side;
 use crate::manager::{Purpose, Touch};
 
 /// How many lives to go through. Each has some 500 things happen.
-const SEEDS: u64 = 12;
+const SEEDS: std::ops::Range<u64> = 1..13;
+
+/// Whoever looks for something rare can ask for others, for example with AURA_WIN_SEEDS=100..5000.
+pub fn seeds(usual: std::ops::Range<u64>) -> std::ops::Range<u64> {
+    let Ok(wanted) = std::env::var("AURA_WIN_SEEDS") else {
+        return usual;
+    };
+    let ends = wanted.split_once("..").expect("it has two ends");
+    let [first, end] = [ends.0, ends.1].map(|end| end.parse().expect("it is a number"));
+    first..end
+}
 
 /// Some windows take the user along when they open.
 const RULE: &str = "[[rule]]\napp-id = \"guide\"\nworkspace = 3\nfollow = true";
@@ -377,14 +387,14 @@ fn live_through(seed: u64, has_events: bool) {
 
 #[test]
 fn everything_is_in_place_whatever_has_happened() {
-    for seed in 1..=SEEDS {
+    for seed in seeds(SEEDS) {
         live_through(seed * 0x9E37_79B9, true);
     }
 }
 
 #[test]
 fn everything_is_in_place_even_if_events_get_lost() {
-    for seed in 1..=SEEDS {
+    for seed in seeds(SEEDS) {
         live_through(seed * 0x51_7CC1, false);
     }
 }

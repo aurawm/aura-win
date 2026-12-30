@@ -2,11 +2,11 @@
 //! it was, no tile may cover another one afterwards.
 
 use super::mouse::HOLD;
-use super::random::Dice;
+use super::random::{Dice, seeds};
 use super::*;
 
 /// How many lives to go through. Each has some 300 things happen.
-const SEEDS: u64 = 10;
+const SEEDS: std::ops::Range<u64> = 1..11;
 const MOST_WINDOWS: usize = 7;
 const ACTIONS: &[&str] = &[
     "focus left",
@@ -132,7 +132,7 @@ impl Room {
 #[test]
 fn no_tile_covers_another_one() {
     let mut out_of_room = 0;
-    for seed in 1..=SEEDS {
+    for seed in seeds(SEEDS) {
         let mut dice = Dice(seed * 0x2545_F491);
         let mut room = Room::new();
         for _ in 0..15 {
