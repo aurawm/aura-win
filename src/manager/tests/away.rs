@@ -151,18 +151,21 @@ fn a_window_that_nobody_sees_any_more_loses_the_focus_every_time() {
         room.desktop().cursor = vec2(2000.0, 900.0);
         room.act("workspace 2");
         let window = room.open("a");
-        for name in ["A", "C", "A"] {
+        let both = room.desktop().monitors.clone();
+        for count in 0..3 {
             // Nobody hears of anything while the screen is locked.
             room.lock();
             room.act("workspace 2");
             assert_eq!(room.desktop().foreground, Some(window));
-            let monitors = vec![monitor(name, 0.0)];
-            room.desktop().change_monitors(monitors, habit);
+            room.desktop().change_monitors(both[..1].to_vec(), habit);
             room.unlock();
             room.wait(5.0);
             assert!(!room.is_on_screen(window));
             let foreground = room.desktop().foreground;
-            assert_eq!(foreground, Some(DESKTOP), "{habit:?}, {name}");
+            assert_eq!(foreground, Some(DESKTOP), "{habit:?}, {count}");
+            room.desktop().change_monitors(both.clone(), habit);
+            room.wait(5.0);
+            assert!(room.is_on_screen(window));
         }
     }
 }

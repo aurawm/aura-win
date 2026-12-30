@@ -15,7 +15,10 @@ impl Shell {
     /// that are shown somewhere else by now.
     pub fn add_screen(&mut self, name: String, area: Rect) {
         let taken = |ws: usize| self.screens.iter().any(|s| s.workspace == ws);
-        let Some(mut workspace) = (0..WORKSPACES).find(|ws| !taken(*ws)) else {
+        // There was one before the last one went, and nobody has chosen another one since.
+        let last = (self.screens.is_empty()).then_some(self.last_shown);
+        let first_free = || (0..WORKSPACES).find(|ws| !taken(*ws));
+        let Some(mut workspace) = last.or_else(first_free) else {
             return;
         };
         let mut arriving = Vec::new();
@@ -77,7 +80,7 @@ impl Shell {
             return;
         };
         let gone = self.screens.remove(removed);
-        self.dark = gone.area;
+        (self.dark, self.last_shown) = (gone.area, gone.workspace);
         self.active_screen = match self.active_screen.cmp(&removed) {
             Ordering::Less => self.active_screen,
             Ordering::Equal => 0,
@@ -85,6 +88,10 @@ impl Shell {
         };
         for index in 0..=SCRATCHPAD {
             let workspace = &mut self.workspaces[index];
+            // It may have shown another one when it went away before, but that is over.
+            if let Some(home) = workspace.home.as_mut().filter(|it| it.screen == gone.name) {
+                home.shown = gone.workspace == index;
+            }
             if workspace.screen == removed {
                 workspace.screen = 0;
                 workspace.home.get_or_insert_with(|| Home {

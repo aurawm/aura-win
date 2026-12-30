@@ -378,6 +378,8 @@ pub struct Shell {
     pointer: Option<Vec2>,
     /// What the last screen covered, for as long as there is none.
     dark: Rect,
+    /// What the last screen that went away was showing.
+    last_shown: usize,
     world: World<WindowId>,
     drag: Option<Drag>,
     resize: Option<Resize>,
@@ -407,6 +409,7 @@ impl Shell {
             last_workspace: None,
             pointer: None,
             dark: Rect::new(0.0, 0.0, 1280.0, 720.0),
+            last_shown: 0,
             world: World::new(settings.physics.clone()),
             drag: None,
             resize: None,
