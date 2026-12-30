@@ -9,9 +9,9 @@ Report privately at GitHub, where only you and the maintainers can read it:
 
 ## Scope and Response
 
-- Affected versions: <define supported versions>
-- Expected acknowledgement: <set a realistic target>
-- Disclosure process: <describe coordination and release policy>
+- Affected versions: only the latest release gets fixes. Until there is one, that is `main`.
+- Expected acknowledgement: there is no promise of how long an answer takes.
+- Disclosure process: a report stays private until there is a fix. Then both are published
+  together, as a security advisory on GitHub.
 
-Replace every placeholder before inviting security reports. This file describes
-a reporting process; it does not replace the project's technical security model.
+This file describes a reporting process; it does not replace the project's technical security model.

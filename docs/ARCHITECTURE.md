@@ -164,9 +164,9 @@ looks for that key alone. The hook is new each time, and once a second meanwhile
 quietly removes those that take too long. It keeps a click if the window has the note of aura-win,
 which takes no answer from anybody else. `manager::grasp` then has the window follow the cursor, at
 most about 140 times a second, and the shell does the rest as with any window in the hand. If the
-screen is locked meanwhile, or Windows asks whether a program may change something, nobody hears that
-the button comes up. So once a second aura-win asks whether it would hear of that, and lets go by
-itself if not.
+screen is locked meanwhile, or Windows asks whether a program may change something, nobody hears
+that the button comes up. So once a second aura-win asks whether it would hear of that, and lets go
+by itself if not.
 
 **Pointing.** `win32::mouse` asks Windows for a copy of what the mouse sends (raw input). That takes
 no hook that could hold up the cursor. As with events, a message only says that somebody should
