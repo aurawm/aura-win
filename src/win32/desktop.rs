@@ -37,10 +37,10 @@ use super::hands::Hands;
 use super::monitors::Monitors;
 use super::overview::{self, OverviewWindow};
 use super::run::Message;
-use super::{color_ref, home, narrow, process, screens, to_pixels, to_rect};
+use super::{color_ref, home, narrow, process, screens, title_bar, to_pixels, to_rect};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Bars, Handle, Look, Monitor, Os, Overview, Slide, Way};
+use crate::manager::{Bars, Handle, Look, Monitor, Os, Overview, Slide, TitleBar, Way};
 use crate::rules::Names;
 
 /// Longer titles are cut off. Nobody writes a rule for them.
@@ -64,6 +64,8 @@ pub struct Win32 {
     bars: Option<BarWindows>,
     /// The same.
     overview: Option<OverviewWindow>,
+    /// Who hears that the title bar of a window is gone or back, for which Windows has no event.
+    news: Option<Sender<Message>>,
 }
 
 impl Win32 {
@@ -75,6 +77,7 @@ impl Win32 {
             programs: RefCell::new(HashMap::new()),
             bars: None,
             overview: None,
+            news: None,
         }
     }
 
@@ -84,12 +87,13 @@ impl Win32 {
         let bars = BarWindows::new(clicks.clone(), own.glider.escort())
             .inspect_err(|err| error!("nobody can show bars: {err:#}"))
             .ok();
-        let overview = OverviewWindow::new(clicks, own.hands.clone())
+        let overview = OverviewWindow::new(clicks.clone(), own.hands.clone())
             .inspect_err(|err| error!("nobody can show the overview: {err:#}"))
             .ok();
         Self {
             bars,
             overview,
+            news: Some(clicks),
             ..own
         }
     }
@@ -264,6 +268,13 @@ fn look_at(hwnd: HWND) -> Option<Look> {
     let frame = to_rect(attribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, outer));
     let outer = to_rect(outer);
     let is_app = extended & WS_EX_APPWINDOW != 0;
+    let taken_off = title_bar::taken_off(hwnd, style);
+    let title_bar = match taken_off {
+        Some(_) => TitleBar::TakenOff,
+        None if title_bar::is_drawn(hwnd, style, outer.y) => TitleBar::Shown,
+        None => TitleBar::None,
+    };
+    let style = style | taken_off.unwrap_or_default();
     Some(Look {
         is_shown,
         is_cloaked: attribute(hwnd, DWMWA_CLOAKED, 0_u32) != 0,
@@ -277,6 +288,7 @@ fn look_at(hwnd: HWND) -> Option<Look> {
         has_caption: style & WS_CAPTION == WS_CAPTION,
         can_resize: style & WS_THICKFRAME != 0,
         has_buttons: style & (WS_MINIMIZEBOX | WS_MAXIMIZEBOX) != 0,
+        title_bar,
         owner: (!owner.is_null()).then(|| owner.into()),
         outer,
         frame: if frame.area() > 0.0 { frame } else { outer },
@@ -452,6 +464,18 @@ impl Os for Win32 {
 
     fn set_on_top(&mut self, window: Handle, is_on_top: bool) {
         put_on_top(window.hwnd(), is_on_top);
+    }
+
+    fn set_title_bar(&mut self, window: Handle, is_shown: bool) {
+        let news = self.news.clone();
+        let tell = move || {
+            // If nobody listens any more, aura-win is about to end.
+            let _ = news.map(|news| news.send(Message::Look));
+        };
+        match is_shown {
+            true => title_bar::put_back(window, tell),
+            false => title_bar::take_off(window, tell),
+        }
     }
 
     fn is_on_its_way(&self, window: Handle) -> bool {

@@ -22,7 +22,7 @@ use windows_sys::core::{BOOL, PCWSTR, w};
 
 use super::desktop::{place, put_on_top};
 use super::monitors::Monitors;
-use super::{to_pixels, to_rect};
+use super::{title_bar, to_pixels, to_rect};
 use crate::geom::{Rect, vec2};
 use crate::manager::{Handle, Look, Monitor};
 
@@ -238,8 +238,18 @@ fn forget_maximised(hwnd: HWND, home: Home) {
     }
 }
 
-/// Asks a window to go back to where it was.
+/// Asks a window to go back to where it was, and puts back its title bar. For that somebody has to
+/// wait for its program, and may not have the time. So it is asked at once, and once more if it has
+/// other edges after that.
 fn send_home(hwnd: HWND, home: Home) {
+    ask_to_go(hwnd, home);
+    if !title_bar::is_as_before(hwnd) {
+        let window = Handle::from(hwnd);
+        title_bar::put_back(window, move || ask_to_go(window.hwnd(), home));
+    }
+}
+
+fn ask_to_go(hwnd: HWND, home: Home) {
     // SAFETY: Windows checks the handle.
     let (is_minimised, is_maximised, before) = unsafe {
         let before = GetPropW(hwnd, LEVEL) as usize;
@@ -273,7 +283,7 @@ fn is_home(hwnd: HWND, home: Home) -> bool {
         GetWindowRect(hwnd, &raw mut outer);
         (outer, IsIconic(hwnd) != 0, IsZoomed(hwnd) != 0)
     };
-    if is_maximised && is_moved_maximised(hwnd) {
+    if is_maximised && is_moved_maximised(hwnd) || !title_bar::is_as_before(hwnd) {
         return false;
     }
     let is_close = |place: Rect| (place.min() - home.outer.min()).length() < 3.0;
@@ -295,6 +305,7 @@ pub fn restore_all(patience: Duration, goes_on: impl Fn() -> bool) -> usize {
         return 0;
     }
     info!("{} windows go back to where they were", left.len());
+    title_bar::stop();
     for (hwnd, home) in &mut left {
         home.outer = within_reach(home.outer, &monitors);
         set_border((*hwnd).into(), None);

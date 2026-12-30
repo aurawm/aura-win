@@ -13,6 +13,13 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 
 - Tiles, workspaces, dialogs, and windows that are hidden, minimised, maximised or without a
   title bar.
+- Title bars: what a program draws fills all of its tile, without a strip at any side. After
+  `aura stop` and after a crash every window is exactly as before, with its style, its place, the
+  size of its inside and its corners, also one that was minimised or hangs meanwhile. Programs that
+  draw their own title bar, fill the screen or make a new frame get along with it. A window that
+  hangs for 2.5 s keeps its title bar until then, and no action took longer than 2 ms to be
+  answered. A new window was in its place after 27 ms, instead of 11 ms with its title bar (the
+  median of 30 windows).
 - Windows that were minimised come back to where they are sent, and maximised ones maximised. With
   a key they come back one after the other, the last one first.
 - Windows that cannot get small: they get more room from the others, or float until there is
@@ -80,6 +87,8 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 
 On a real desktop:
 
+- A window without its title bar has the usual thin border, also in another colour, and looks as
+  before once it has its title bar again. A script made the same calls there as aura-win does.
 - With six windows on one screen, the focus was where aura-win said after every change, by command
   and by key. Going to an empty workspace took less than 10 ms.
 - After 12 s without a change no window had moved, and it had used 0.5 % of one processor core.
@@ -134,6 +143,15 @@ With a desktop that only exists in tests:
 
 ## Partial or Missing
 
+- Title bars that programs draw themselves stay, and so do those of windows with a fixed size. A
+  window that is maximised when somebody changes `title-bars` follows once it is restored.
+- A program that fills the screen while aura-win ends, and only makes its old frame again afterwards,
+  may come back without a title bar until it is opened again.
+- A window that hangs for more than a minute after aura-win has ended goes back to its place, but
+  without its title bar. `aura rescue` puts that back.
+- Programs that keep the title bar of Windows but have its glass reach into their window may lose
+  that glass, also after aura-win has ended, until they are opened again. A rule with
+  `title-bar = true` leaves them alone.
 - A floating window that somebody puts there covers the bar at the top of the screen. The bar does
   not show which part of a workspace one sees, and has no place for what other programs have to say.
 - Windows that aura-win leaves alone do not know of the bar, because it is not registered with
@@ -174,6 +192,7 @@ With a desktop that only exists in tests:
 
 ## Unverified
 
+- Taking the title bars off real programs. When this was tried, all that were open drew their own.
 - Resizing next to a window that cannot get small, on a real desktop. A tile got narrower there
   when it was to get wider. That is fixed, but only tests have shown it.
 - What pointing does to menus, launchers and dialogs of real programs. Windows says nothing about

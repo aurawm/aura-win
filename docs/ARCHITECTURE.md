@@ -56,8 +56,8 @@ how much of that was work.
 
 **A request.** All changes to windows are asynchronous, so nothing waits for a program that
 hangs. The next looks check whether a change has come true and ask again, less and less often.
-A window that keeps moving itself is left in peace for some seconds. Only giving the focus has
-no such call, so that happens on the thread `hands`.
+A window that keeps moving itself is left in peace for some seconds. Only giving the focus and
+taking off title bars have no such call, so those happen on other threads.
 
 **Gliding.** Only pictures glide. The manager asks for that with `Os::glide`, and `win32::glider`
 puts a curtain (`win32::curtain`) in front of that part of the screen: a window with live pictures
@@ -94,6 +94,18 @@ tiles. It also takes it away from windows that float while the overview is open,
 window, and on a screen that is filled by a window that aura-win leaves alone, such as a game. Only
 among those that float or fill the screen it has to put windows in order (`Os::put_below`). A second
 note on each window says whether it was always on top before, and it is so again when it goes home.
+
+**Title bars.** `manager::title_bar` has windows lose the title bar that Windows draws
+(`Os::set_title_bar`), and only then sends them to their place, because that depends on their edges.
+The edges have to go as well: with them alone, Windows leaves a strip where the title bar was. What
+is left has no frame at all, so `win32::title_bar` has the compositor draw the usual border and
+shadow. Many programs draw their own title bar and still say that they have one of Windows. One can
+only tell by where the inside of their window begins. Windows asks a program before it changes the
+style of a window, and waits for it. So each change has a thread of its own, which rings the bell
+when it is done. A third note on the window says what was taken off. `Look` goes by that, so the
+window is still a usual one to the rules. If its program has made another kind of window of it, for
+example to fill the screen, or has given it a title bar again, the note does not count. A window that
+fills the screen without that is only known by its place.
 
 **The compositor.** aura-win does not move these pictures step by step. It says once which curve
 each of them follows (`curve`, `win32::compositor`), and the compositor of Windows plays that in
@@ -227,7 +239,8 @@ note as well.
 
 **Coming back.** Before aura-win first moves a window it attaches a note to it that says where
 it was. When aura-win ends for any reason, whoever is left reads the notes: aura-win itself, the
-watchdog, or `aura rescue`.
+watchdog, or `aura rescue`. A window is only home once it has its title bar again. Somebody has to
+wait for its program to put that back, so the window is asked to go home before that as well.
 
 **A crash.** aura-win does not go on without one of its threads, because somebody would only notice
 that keys or windows do nothing any more. So a mistake in any of them ends the whole process, after

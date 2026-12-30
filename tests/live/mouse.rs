@@ -21,7 +21,8 @@ const MOST_TRIES: usize = 6;
 /// taken it to the top of the screen. That says nothing about aura-win, and the test starts over.
 fn undisturbed(test: impl Fn(&Stage)) {
     for tries_left in (0..MOST_TRIES).rev() {
-        let stage = Stage::with("", 2);
+        // Without a title bar and edges there is nothing to take hold of as Windows does it.
+        let stage = Stage::with("title-bars = true", 2);
         let result = catch_unwind(AssertUnwindSafe(|| test(&stage)));
         let Err(reason) = result else { return };
         if tries_left == 0 || !is_disturbed(&stage) {

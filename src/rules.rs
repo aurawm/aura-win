@@ -26,6 +26,8 @@ pub struct Rule {
     pub fullscreen: Option<bool>,
     /// Whether it gets all keys while it has the focus, also those that something is bound to.
     pub all_keys: Option<bool>,
+    /// Whether it keeps the title bar that Windows draws for it.
+    pub title_bar: Option<bool>,
     /// In px.
     pub size: Option<[NonZeroU16; 2]>,
     /// How much of the space that a floating window leaves is to the left of it
@@ -74,6 +76,7 @@ impl Rule {
             floating: rule.floating.or(all.floating),
             fullscreen: rule.fullscreen.or(all.fullscreen),
             all_keys: rule.all_keys.or(all.all_keys),
+            title_bar: rule.title_bar.or(all.title_bar),
             size: rule.size.or(all.size),
             position: rule.position.or(all.position),
         })
@@ -214,6 +217,7 @@ mod tests {
             workspace = 2
             follow = true
             all-keys = true
+            title-bar = true
             [[rule]]
             app-id = "firefox"
             title = "picture-in-picture"
@@ -228,6 +232,7 @@ mod tests {
             title = "*private*"
             workspace = 9
             follow = false
+            title-bar = false
             "##,
         )
         .unwrap();
@@ -246,10 +251,12 @@ mod tests {
         assert_eq!(dialog.ignore, Some(true));
         let private = combined("firefox", "A private page");
         assert_eq!((private.workspace, private.follow), (Some(8), Some(false)));
+        assert_eq!(private.title_bar, Some(false));
         let small = combined("firefox", "Picture-in-Picture");
         assert_eq!((small.workspace, small.floating), (Some(1), Some(true)));
         assert_eq!(small.size.unwrap().map(NonZeroU16::get), [480, 270]);
         assert_eq!(small.position, Some([1.0, 0.5]));
+        assert_eq!(small.title_bar, Some(true));
         let all_keys = [combined("firefox", "News").all_keys, small.all_keys];
         assert_eq!(all_keys, [Some(true), Some(false)]);
     }

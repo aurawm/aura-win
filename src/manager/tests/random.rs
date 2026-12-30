@@ -104,7 +104,7 @@ impl Room {
         };
         let look = desktop.window(handle).look.clone();
         let is_usable = look.is_shown && !look.is_minimised && !look.is_cloaked;
-        match dice.roll(21) {
+        match dice.roll(23) {
             0 | 1 => desktop.close(handle),
             2 => desktop.change(handle, |look| look.is_shown = !look.is_shown),
             3 => desktop.change(handle, |look| look.is_minimised = !look.is_minimised),
@@ -125,6 +125,14 @@ impl Room {
             }
             11 if is_usable => desktop.window(handle).set_frame(place),
             20 => desktop.window(handle).look.is_on_top = !look.is_on_top,
+            // Its program makes a new frame for it.
+            21 if !look.is_maximised => desktop.window(handle).set_title_bar(true),
+            22 => {
+                drop(desktop);
+                let has_title_bars = dice.roll(3) == 0;
+                let config = format!("title-bars = {has_title_bars}\n{RULE}");
+                self.manager.reconfigure(Config::parse(&config).unwrap());
+            }
             // Somebody drags it on, or pulls one of its edges.
             15 if look.is_in_hand => desktop
                 .window(handle)
@@ -231,6 +239,11 @@ impl Room {
             assert_eq!(id.is_some(), is_usable, "{window:?}");
             let Some(id) = id else { continue };
             let shell = &self.manager.shell;
+            if !look.is_maximised {
+                let keeps_it = self.manager.config.title_bars || !look.can_resize;
+                let has_it = look.title_bar == TitleBar::Shown;
+                assert_eq!(has_it, keeps_it, "{window:?}");
+            }
             let is_tile = !shell.window(*id).unwrap().is_floating() && !shell.is_fullscreen(*id);
             assert!(!(is_tile && look.is_on_top), "{window:?}");
             let floats = shell.window(*id).unwrap().is_floating() && !shell.is_fullscreen(*id);

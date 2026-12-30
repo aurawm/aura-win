@@ -35,6 +35,8 @@ pub struct Config {
     pub drag_with_modifier: bool,
     #[serde(deserialize_with = "color_or_nothing")]
     pub border_focused: Option<Color>,
+    /// Whether windows keep the title bar that Windows draws for them.
+    pub title_bars: bool,
     pub layout: Layout,
     #[serde(deserialize_with = "rules::deserialize")]
     pub rule: Vec<Rule>,
@@ -51,6 +53,7 @@ impl Default for Config {
             cursor_follows_focus: true,
             drag_with_modifier: true,
             border_focused: Some(ACCENT),
+            title_bars: false,
             layout: Layout::default(),
             rule: rules::built_in(),
             binds: Binds::default(),

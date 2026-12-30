@@ -99,7 +99,10 @@ impl<O: Os> Manager<O> {
         if !self.apps[&id].is_at_hand() {
             return;
         }
-        if let Some(goal) = self.goal(id) {
+        // Where the window has to be for that depends on its edges, so those come first.
+        self.apply_title_bar(id);
+        let goal = self.goal(id).filter(|_| !self.apps[&id].is_refitted());
+        if let Some(goal) = goal {
             self.apply_goal(id, goal);
         }
         // Only now it is clear whether it goes anywhere.

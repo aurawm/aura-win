@@ -21,10 +21,12 @@ mod slide;
 mod stage;
 mod status;
 mod tabs;
+mod title_bar;
 mod tray;
 
 use std::fs::File;
 use std::io::Read;
+use std::ops::RangeInclusive;
 use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
@@ -225,7 +227,13 @@ fn it_costs_next_to_nothing_while_nothing_happens() {
 
 #[test]
 fn windows_can_be_hidden_minimised_and_maximised() {
-    let stage = Stage::with("", 2);
+    come_and_go("title-bars = true", 1.0..=8.0);
+    // Without edges it is exactly as large as what one sees.
+    come_and_go("", 0.0..=0.0);
+}
+
+fn come_and_go(config: &str, hidden: RangeInclusive<f64>) {
+    let stage = Stage::with(config, 2);
     let both = ["app 0", "app 1"];
     until("they are tiles", || stage.is_settled(&both));
     let half = stage.frame("app 1");
@@ -254,10 +262,7 @@ fn windows_can_be_hidden_minimised_and_maximised() {
         max.x - usable.max().x,
         max.y - usable.max().y,
     ];
-    assert!(
-        edges.iter().all(|edge| (1.0..=8.0).contains(edge)),
-        "{edges:?}"
-    );
+    assert!(edges.iter().all(|edge| hidden.contains(edge)), "{edges:?}");
     assert_eq!(min.y, usable.y);
     stage.act("workspace 2");
     until("it is out of sight", || !stage.is_on_screen("app 1"));
@@ -378,7 +383,8 @@ fn a_dialog_floats_and_goes_with_its_window() {
 
 #[test]
 fn a_window_without_a_title_bar_is_a_tile_as_well() {
-    let mut stage = Stage::new("");
+    // Nobody but the programs themselves takes them off here.
+    let mut stage = Stage::new("title-bars = true");
     stage.open("app", 2);
     stage.tell("app 0", program::BARE, 0);
     until("it has no title bar", || !stage.look("app 0").has_caption);

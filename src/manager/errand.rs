@@ -116,6 +116,15 @@ impl Errand {
         }
     }
 
+    /// The same for what is never up to the window. Says whether to ask it now.
+    pub fn pursue(&mut self, is_there: bool, at: Rect, now: f64, is_hung: bool) -> bool {
+        let step = match self.step(is_there, at, now, is_hung) {
+            Step::Strayed => self.insist(at, now),
+            step => step,
+        };
+        step == Step::Send
+    }
+
     /// Whether the window has been asked for the first time just now.
     pub fn is_first_try(&self) -> bool {
         matches!(self.state, State::Sent { tries: 1, .. })

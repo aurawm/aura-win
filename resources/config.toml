@@ -48,6 +48,14 @@ drag-with-modifier = true
 # does not show it.
 border-focused = "#7dcfff"
 
+# Whether windows keep the title bar that Windows draws for them. Without it one only sees what the
+# program itself shows. There are no edges to take hold of either, so use "mod" and the mouse as
+# above. Title bars that programs draw themselves, as browsers do, are a part of what they show and
+# stay. Windows of a fixed size keep theirs, because what is in them would not fill them any more.
+# All windows get their title bar back when aura-win ends. A rule can say something else for a
+# program.
+title-bars = false
+
 [layout]
 # Space between tiles, and between tiles and the screen edges, in px.
 gap = 10
@@ -84,6 +92,7 @@ glide-time = 200
 # follow = false           # true takes you to that workspace as well, see below
 # fullscreen = false
 # all-keys = false         # true is for games and remote desktops: "take-keys" from the start
+# title-bar = false        # true keeps the one that Windows draws, also if title-bars is false
 # floating = true          # false makes a tile of it, even if there is not enough room for
 #                          # the least size of the window. The rest is for true only:
 # size = [480, 270]        # in px

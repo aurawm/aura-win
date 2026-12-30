@@ -20,6 +20,7 @@ mod sizes;
 mod sliding;
 mod tabs;
 mod taking;
+mod title_bar;
 
 use std::cell::RefMut;
 

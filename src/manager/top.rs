@@ -4,7 +4,7 @@
 //! Tiles are not, even if their program wants that: they would hide those that float. Only where
 //! that is not enough, among several that float or fill the screen, windows are put in order.
 
-use super::errand::{Errand, Goal, Step};
+use super::errand::{Errand, Goal};
 use super::os::covers;
 use super::{Handle, Manager, Os};
 use crate::geom::Rect;
@@ -62,11 +62,7 @@ impl<O: Os> Manager<O> {
             last = Some(Level { is_on_top, errand });
         }
         let Some(mut level) = last else { return };
-        let step = match level.errand.step(is_right, at, now, is_hung) {
-            Step::Strayed => level.errand.insist(at, now),
-            step => step,
-        };
-        if step == Step::Send {
+        if level.errand.pursue(is_right, at, now, is_hung) {
             self.os.set_on_top(app.handle, is_on_top);
             if is_on_top {
                 self.raised.insert(app.handle);
@@ -146,11 +142,7 @@ impl<O: Os> Manager<O> {
         let mut wrong = self.wrongly_on_top(windows);
         wrong.extend(self.in_front_of_game(windows));
         let (nowhere, errand) = (Rect::default(), &mut self.stacking.1);
-        let step = match errand.step(wrong.is_empty(), nowhere, self.now, false) {
-            Step::Strayed => errand.insist(nowhere, self.now),
-            step => step,
-        };
-        if step == Step::Send {
+        if errand.pursue(wrong.is_empty(), nowhere, self.now, false) {
             for (handle, above) in wrong {
                 self.os.put_below(handle, above);
             }

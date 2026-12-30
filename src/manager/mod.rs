@@ -27,6 +27,7 @@ mod slide;
 mod tabs;
 #[cfg(test)]
 mod tests;
+mod title_bar;
 mod top;
 mod upheaval;
 
@@ -48,6 +49,7 @@ use overview::Viewing;
 use screens::{Change, Screens};
 use sizes::Sizing;
 use slide::Sliding;
+use title_bar::Refit;
 use top::Level;
 use upheaval::Retreat;
 
@@ -55,7 +57,7 @@ pub use actions::Request;
 pub use bars::{Bars, ScreenBar, WorkspaceMark};
 pub use grasp::Purpose;
 pub use judge::{Verdict, judge};
-pub use os::{Handle, Look, Monitor, Os, is_same};
+pub use os::{Handle, Look, Monitor, Os, TitleBar, is_same};
 pub use overview::{Overview, Thing, Touch, What};
 pub use slide::{Slide, Way};
 pub use tabs::{Tab, TabBar, TabLook};
@@ -93,6 +95,10 @@ struct App {
     errand: Errand,
     /// Having it always be on top, or not.
     level: Option<Level>,
+    /// Having it lose its title bar, or get it back.
+    refit: Option<Refit>,
+    /// Whether it is to have one, if a rule says so.
+    title_bar: Option<bool>,
     hand: Option<Hand>,
     large: Large,
     sizing: Sizing,
@@ -115,6 +121,8 @@ impl App {
             is_dismissed: false,
             errand: Errand::new(Goal::Parked),
             level: None,
+            refit: None,
+            title_bar: None,
             hand: None,
             large: Large::No,
             sizing: Sizing::default(),
@@ -231,6 +239,9 @@ impl<O: Os> Manager<O> {
     pub fn reconfigure(&mut self, config: Config) {
         self.shell.reconfigure(&config.settings());
         self.config = config;
+        for app in self.apps.values_mut() {
+            app.go_by(&self.config.rule);
+        }
         for Monitor {
             name, area, usable, ..
         } in self.screens.known()
@@ -286,8 +297,9 @@ impl<O: Os> Manager<O> {
         let errands = (apps.clone().filter(|app| !is_away(app)))
             .flat_map(|app| {
                 [
-                    Some(&app.errand),
+                    (!app.is_refitted()).then_some(&app.errand),
                     app.level.as_ref().map(|level| &level.errand),
+                    app.refit.as_ref().map(|refit| &refit.errand),
                 ]
             })
             .filter_map(|errand| errand?.due());
@@ -538,6 +550,7 @@ impl<O: Os> Manager<O> {
             },
             is_elsewhere,
             leads: leads && is_elsewhere,
+            title_bar: rule.title_bar,
             ..App::new(handle, look, names, self.now)
         };
         self.apps.insert(id, app);

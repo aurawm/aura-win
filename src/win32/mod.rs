@@ -37,6 +37,7 @@ mod status;
 mod still;
 mod swatch;
 mod tabs;
+mod title_bar;
 mod tray;
 mod trips;
 mod views;

@@ -1,5 +1,7 @@
 //! The bar at the top of each screen.
 
+use std::ops::RangeInclusive;
+
 use super::*;
 
 const HEIGHT: f64 = 26.0;
@@ -112,7 +114,13 @@ fn a_bar_makes_way_for_the_taskbar() {
 /// Windows makes it as large as if there were no bar.
 #[test]
 fn a_window_that_somebody_maximises_leaves_the_bar_in_sight() {
-    let mut room = Room::with_bar("", |_| {});
+    leaves_the_bar_in_sight("title-bars = true", 1.0..=8.0);
+    // It has no edges that could be out of sight.
+    leaves_the_bar_in_sight("", 0.0..=0.0);
+}
+
+fn leaves_the_bar_in_sight(config: &str, hidden: RangeInclusive<f64>) {
+    let mut room = Room::with_bar(config, |_| {});
     let a = room.open("a");
     room.wait(3.0);
     let is_there = |room: &Room, usable: Rect| {
@@ -125,7 +133,7 @@ fn a_window_that_somebody_maximises_leaves_the_bar_in_sight() {
             max.x - usable.max().x,
             max.y - usable.max().y,
         ];
-        let is_right = edges.iter().all(|edge| (1.0..=8.0).contains(edge));
+        let is_right = edges.iter().all(|edge| hidden.contains(edge));
         look.is_maximised && is_right && min.y == usable.y + HEIGHT
     };
     let usable = room.desktop().monitors[0].usable;
@@ -153,7 +161,7 @@ fn a_window_that_somebody_maximises_leaves_the_bar_in_sight() {
     room.wait(6.0);
     assert!(is_there(&room, small), "{:?}", room.frame(a));
 
-    room.manager.reconfigure(without_bar(""));
+    room.manager.reconfigure(without_bar(config));
     room.wait(0.5);
     assert_eq!(room.frame(a), small);
 }

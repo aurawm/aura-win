@@ -22,6 +22,10 @@ headings that have no entries for a release.
 - With `mod` held down a window can be taken anywhere, tiles as well as those that float: the left
   button moves it, and the right one resizes it at the closest corner. The program does not hear of
   these clicks, unless it fills the screen or gets all keys. `drag-with-modifier` turns that off.
+- Windows have no title bar while aura-win runs, and no strip is left of it. They get it back when
+  aura-win ends, also after a crash. Title bars that programs draw themselves stay, and so do those
+  of windows with a fixed size. `title-bars = true` keeps all of them, and `title-bar` in a rule
+  decides for one program.
 - Windows glide to their new place and size when tiles change places, make room, turn from side by
   side to one above the other, or get larger with a key. The compositor of Windows moves them as
   often as the screen shows a new picture, however busy the programs are. Those draw their window

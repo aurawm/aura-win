@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Bars, Handle, Look, Monitor, Os, Overview, Slide, Way};
+use crate::manager::{Bars, Handle, Look, Monitor, Os, Overview, Slide, TitleBar, Way};
 use crate::rules::Names;
 
 pub const DESKTOP: Handle = Handle(1);
@@ -17,8 +17,8 @@ pub const OVERVIEW: Handle = Handle(3);
 const REACTION: f64 = 0.012;
 /// How much later a window hears of something that one is to see, in seconds.
 const CURTAIN: f64 = 0.04;
-/// Invisible edges at the left, the right and the bottom.
-const EDGE: f64 = 7.0;
+/// Invisible edges at the left, the right and the bottom. They go together with the title bar.
+pub const EDGE: f64 = 7.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mood {
@@ -37,6 +37,8 @@ pub enum Mood {
     Restless(Rect),
     /// Puts itself on top of all others, all the time.
     Vain,
+    /// Does not let anybody take off its title bar.
+    Formal,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -49,6 +51,7 @@ enum Order {
     Minimise,
     Restore,
     Level(bool),
+    TitleBar(bool),
 }
 
 #[derive(Debug, Clone)]
@@ -71,23 +74,33 @@ pub struct FakeWindow {
 }
 
 impl FakeWindow {
+    /// How wide its edges are.
+    fn edge(&self) -> f64 {
+        match self.look.title_bar {
+            TitleBar::TakenOff => 0.0,
+            TitleBar::None | TitleBar::Shown => EDGE,
+        }
+    }
+
     pub fn set_frame(&mut self, frame: Rect) {
+        let edge = self.edge();
         self.look.frame = frame;
         self.look.outer = match self.look.is_maximised {
-            true => frame.inset(-EDGE),
+            true => frame.inset(-edge),
             false => Rect::from_min_size(
-                frame.min() - vec2(EDGE, 0.0),
-                frame.size() + vec2(2.0 * EDGE, EDGE),
+                frame.min() - vec2(edge, 0.0),
+                frame.size() + vec2(2.0 * edge, edge),
             ),
         };
     }
 
     pub fn set_outer(&mut self, outer: Rect) {
+        let edge = self.edge();
         let frame = match self.look.is_maximised {
-            true => outer.inset(EDGE),
+            true => outer.inset(edge),
             false => Rect::from_min_size(
-                outer.min() + vec2(EDGE, 0.0),
-                outer.size() - vec2(2.0 * EDGE, EDGE),
+                outer.min() + vec2(edge, 0.0),
+                outer.size() - vec2(2.0 * edge, edge),
             ),
         };
         let size = match self.mood {
@@ -124,7 +137,22 @@ impl FakeWindow {
             Order::Restore if self.look.is_minimised => self.look.is_minimised = false,
             Order::Restore => self.look.is_maximised = false,
             Order::Level(is_on_top) => self.look.is_on_top = is_on_top,
+            Order::TitleBar(is_shown) => {
+                if self.mood != Mood::Formal {
+                    self.set_title_bar(is_shown);
+                }
+            }
         }
+    }
+
+    /// Windows leaves a window as large as it is, but one sees more of it without the edges.
+    pub fn set_title_bar(&mut self, is_shown: bool) {
+        let outer = self.look.outer;
+        self.look.title_bar = match is_shown {
+            true => TitleBar::Shown,
+            false => TitleBar::TakenOff,
+        };
+        self.set_outer(outer);
     }
 }
 
@@ -193,6 +221,7 @@ impl Desktop {
                 has_caption: true,
                 can_resize: true,
                 has_buttons: true,
+                title_bar: TitleBar::Shown,
                 ..Look::default()
             },
             names: Names {
@@ -257,10 +286,14 @@ impl Desktop {
     pub fn maximise(&mut self, handle: Handle) {
         let center = self.window(handle).look.frame.center();
         let on = (self.monitors.iter()).find(|m| m.area.contains(center));
-        let usable = on.unwrap_or(&self.monitors[0]).usable;
+        let Monitor { area, usable, .. } = on.unwrap_or(&self.monitors[0]).clone();
         let window = self.window(handle);
         window.look.is_maximised = true;
-        window.set_frame(usable);
+        // Windows has those without a title bar cover the taskbar as well.
+        window.set_frame(match window.look.title_bar {
+            TitleBar::TakenOff => area,
+            TitleBar::None | TitleBar::Shown => usable,
+        });
         if let Some(corner) = window.maximised_at {
             // It gets larger by as much as it was moved, whyever.
             let outer = window.look.outer;
@@ -307,6 +340,20 @@ impl Desktop {
 
     fn enqueue(&mut self, handle: Handle, order: Order) {
         self.enqueue_for(handle, order, 0.0);
+    }
+
+    /// The same for what does not replace an earlier order. What the window was asked otherwise has
+    /// to stay last.
+    fn slip_in(&mut self, handle: Handle, order: Order, after: f64) {
+        self.requests.push(format!("{order:?} for {handle:?}"));
+        let at = self.now + after;
+        if self.has(handle) {
+            let queue = &mut self.window(handle).queue;
+            let is_one =
+                |(_, order): &(f64, Order)| matches!(order, Order::Level(_) | Order::TitleBar(_));
+            let index = queue.partition_point(is_one);
+            queue.insert(index, (at, order));
+        }
     }
 
     /// One is to see that for so long.
@@ -511,16 +558,19 @@ impl Os for FakeOs {
     }
 
     fn set_on_top(&mut self, window: Handle, is_on_top: bool) {
-        let mut desktop = self.0.borrow_mut();
         let order = Order::Level(is_on_top);
-        (desktop.requests).push(format!("{order:?} for {window:?}"));
-        let at = desktop.now + REACTION;
-        if desktop.has(window) {
-            // It does not replace what the window was asked otherwise, so that has to stay last.
-            let queue = &mut desktop.window(window).queue;
-            let levels = queue.partition_point(|(_, order)| matches!(order, Order::Level(_)));
-            queue.insert(levels, (at, order));
-        }
+        self.0.borrow_mut().slip_in(window, order, REACTION);
+    }
+
+    fn set_title_bar(&mut self, window: Handle, is_shown: bool) {
+        let mut desktop = self.0.borrow_mut();
+        // Windows asks the program first.
+        let mood = desktop.has(window).then(|| desktop.window(window).mood);
+        let after = match mood {
+            Some(Mood::Slow(seconds)) => seconds,
+            _ => REACTION,
+        };
+        desktop.slip_in(window, Order::TitleBar(is_shown), after);
     }
 
     fn give_focus(&mut self, window: Option<Handle>) {

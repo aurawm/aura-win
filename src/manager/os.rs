@@ -17,6 +17,17 @@ use crate::rules::Names;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Handle(pub isize);
 
+/// The title bar that Windows draws for a window, together with the edges to take hold of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TitleBar {
+    /// There is none. Its program may draw one, but that is a part of what is in the window.
+    #[default]
+    None,
+    Shown,
+    /// There would be one if aura-win had not taken it off.
+    TakenOff,
+}
+
 /// A window at one moment.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Look {
@@ -34,10 +45,12 @@ pub struct Look {
     pub is_tool: bool,
     /// Whether it cannot have the focus.
     pub is_inert: bool,
+    /// What its program wants it to have, even if aura-win has taken that off.
     pub has_caption: bool,
     pub can_resize: bool,
     /// Whether its user can minimise or maximise it.
     pub has_buttons: bool,
+    pub title_bar: TitleBar,
     /// The window it belongs to, such as that of a dialog.
     pub owner: Option<Handle>,
     /// What Windows calls its rectangle. Most windows have invisible edges to take hold of.
@@ -131,6 +144,9 @@ pub trait Os {
     fn put_below(&mut self, window: Handle, above: Handle);
     /// Has a window always be on top, or be like any other. It is as before once aura-win ends.
     fn set_on_top(&mut self, window: Handle, is_on_top: bool);
+    /// Takes off the title bar and the edges that Windows draws for a window, or puts them back. The
+    /// window stays as large as it is. It gets them back in any case once aura-win ends.
+    fn set_title_bar(&mut self, window: Handle, is_shown: bool);
     /// Whether one sees the picture of a window on its way. Nobody may put it on top meanwhile,
     /// because one would see the window itself in front of that.
     fn is_on_its_way(&self, window: Handle) -> bool;

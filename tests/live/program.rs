@@ -13,13 +13,14 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetKeyboardState, VK_ESCAPE, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ClipCursor, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE,
-    GWLP_USERDATA, GetClientRect, GetMessageW, GetPropW, GetWindowLongPtrW, GetWindowLongW,
-    GetWindowRect, HTCAPTION, HWND_TOPMOST, IsZoomed, MINMAXINFO, MSG, PostMessageW,
-    RegisterClassW, SC_MOVE, SC_SIZE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetPropW, SetWindowLongPtrW, SetWindowLongW,
-    SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WINDOWPOS, WM_APP,
-    WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONUP, WM_SYSCOMMAND,
-    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_DLGFRAME, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    GWLP_USERDATA, GetClientRect, GetMessageW, GetPropW, GetSystemMetrics, GetWindowLongPtrW,
+    GetWindowLongW, GetWindowRect, HTCAPTION, HWND_TOPMOST, IsZoomed, MINMAXINFO, MSG,
+    PostMessageW, RegisterClassW, SC_MOVE, SC_SIZE, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetPropW, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowTextW, ShowWindow,
+    TranslateMessage, WINDOWPOS, WM_APP, WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_GETMINMAXINFO,
+    WM_KEYDOWN, WM_LBUTTONUP, WM_NCCALCSIZE, WM_SYSCOMMAND, WM_WINDOWPOSCHANGING, WNDCLASSW,
+    WS_DLGFRAME, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU,
 };
 use windows_sys::core::{PCWSTR, w};
 
@@ -74,6 +75,15 @@ pub const ON_TOP: u32 = WM_APP + 15;
 /// From now on nobody who asks as usual can move the window as long as it is maximised. Browsers do
 /// that.
 pub const PROUD: u32 = WM_APP + 16;
+/// From now on the program itself draws all of the window, and also where the title bar was.
+/// Windows still says that there is one.
+pub const OWN_TITLE_BAR: u32 = WM_APP + 17;
+/// Has the window fill the screen (`wparam` 1) as games and video players do, or go back (0).
+pub const FILL: u32 = WM_APP + 18;
+/// Has Windows draw a title bar and edges, whatever was there before.
+pub const NEW_FRAME: u32 = WM_APP + 19;
+/// Has the window lose the button that maximises it, or all of its buttons (`wparam` 1).
+pub const NO_BUTTON: u32 = WM_APP + 20;
 /// Windows says with this that a window gets maximised or restored, but only to programs.
 const STATE_CHANGES: u32 = 0x8000;
 /// What a window has once Windows has taken it out of the hand, although nobody has let go.
@@ -89,6 +99,10 @@ thread_local! {
     /// How long it takes to draw something, in milliseconds.
     static EFFORT: Cell<u64> = const { Cell::new(0) };
     static IS_PROUD: Cell<bool> = const { Cell::new(false) };
+    /// The window with a title bar of its own, as a number.
+    static HAS_OWN: Cell<isize> = const { Cell::new(0) };
+    /// What the window was like before it has filled the screen.
+    static BEFORE: Cell<Option<(u32, RECT)>> = const { Cell::new(None) };
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -174,14 +188,57 @@ fn put_on_top(hwnd: HWND) {
     unsafe { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags) };
 }
 
-fn take_off_title_bar(hwnd: HWND) {
-    let flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+fn style_of(hwnd: HWND) -> u32 {
+    // SAFETY: Windows checks the handle.
+    unsafe { GetWindowLongW(hwnd, GWL_STYLE) as u32 }
+}
+
+/// Nothing for a window that stays where it is.
+fn set_style(hwnd: HWND, style: u32, place: Option<RECT>) {
+    let stays = match place {
+        Some(_) => 0,
+        None => SWP_NOMOVE | SWP_NOSIZE,
+    };
+    let flags = SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE | stays;
+    let RECT {
+        left: x,
+        top: y,
+        right,
+        bottom,
+    } = place.unwrap_or_default();
     // SAFETY: this is the thread that the window belongs to.
     unsafe {
-        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32 & !WS_DLGFRAME;
         SetWindowLongW(hwnd, GWL_STYLE, style as i32);
-        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, flags);
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            x,
+            y,
+            right - x,
+            bottom - y,
+            flags,
+        );
     }
+}
+
+fn fill_screen(hwnd: HWND) {
+    // SAFETY: this is the thread that the window belongs to, and Windows only writes to a
+    // rectangle that is ours. The others are only numbers.
+    let (place, screen) = unsafe {
+        let mut place: RECT = zeroed();
+        GetWindowRect(hwnd, &raw mut place);
+        let [right, bottom] = [SM_CXSCREEN, SM_CYSCREEN].map(|side| GetSystemMetrics(side));
+        let screen = RECT {
+            left: 0,
+            top: 0,
+            right,
+            bottom,
+        };
+        (place, screen)
+    };
+    let style = style_of(hwnd);
+    BEFORE.set(Some((style, place)));
+    set_style(hwnd, style & !WS_OVERLAPPEDWINDOW | WS_POPUP, Some(screen));
 }
 
 unsafe extern "system" fn procedure(
@@ -207,7 +264,27 @@ unsafe extern "system" fn procedure(
         DIALOG => drop(open(wparam, hwnd)),
         // SAFETY: this is the thread that the window belongs to.
         CLOSE => drop(unsafe { DestroyWindow(hwnd) }),
-        BARE => take_off_title_bar(hwnd),
+        BARE => set_style(hwnd, style_of(hwnd) & !WS_DLGFRAME, None),
+        OWN_TITLE_BAR => {
+            HAS_OWN.set(hwnd as isize);
+            set_style(hwnd, style_of(hwnd), None);
+        }
+        // What is inside is all of it.
+        WM_NCCALCSIZE if wparam != 0 && HAS_OWN.get() == hwnd as isize => {}
+        FILL if wparam != 0 => fill_screen(hwnd),
+        FILL => {
+            if let Some((style, place)) = BEFORE.take() {
+                set_style(hwnd, style, Some(place));
+            }
+        }
+        NO_BUTTON => {
+            let buttons = match wparam {
+                0 => WS_MAXIMIZEBOX,
+                _ => WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU,
+            };
+            set_style(hwnd, style_of(hwnd) & !buttons, None);
+        }
+        NEW_FRAME => set_style(hwnd, style_of(hwnd) | WS_OVERLAPPEDWINDOW, None),
         ON_TOP => put_on_top(hwnd),
         PROUD => IS_PROUD.set(true),
         // SAFETY: this is the thread that the window belongs to.

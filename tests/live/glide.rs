@@ -268,7 +268,8 @@ fn windows_jump_if_somebody_wants_that() {
 
 #[test]
 fn ten_windows_glide_at_once() {
-    let stage = Stage::with(SLOW, 10);
+    // Without a title bar some of them would be too small to find them in a photo.
+    let stage = Stage::with(&format!("title-bars = true\n{SLOW}"), 10);
     let titles: Vec<_> = (0..10).map(|number| format!("app {number}")).collect();
     let titles: Vec<_> = titles.iter().map(String::as_str).collect();
     until("they are tiles", || stage.is_settled(&titles));

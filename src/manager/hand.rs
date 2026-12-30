@@ -8,7 +8,7 @@
 use tracing::info;
 
 use super::errand::{Errand, Goal};
-use super::os::{Look, covers, is_same};
+use super::os::{Look, TitleBar, covers, is_same};
 use super::{App, Manager, Os};
 use crate::config::FullscreenKind;
 use crate::geom::{Rect, Vec2, vec2};
@@ -165,6 +165,15 @@ fn edges_of(outer: Rect, usable: Rect) -> [Vec2; 2] {
     [vec2(-edge, -edge), vec2(edge, edge)]
 }
 
+/// Whether a program fills the screen with a window that it does not have to fill it with. It
+/// usually takes off everything then that its user could move the window by. If aura-win has done
+/// that already, only the place of the window says so.
+fn is_covering(look: &Look, area: Rect, goal: Goal) -> bool {
+    let is_meant = matches!(goal, Goal::At(rect) if covers(rect, area));
+    let is_taken_off = look.title_bar == TitleBar::TakenOff;
+    (look.is_bare() || is_taken_off && !is_meant) && covers(look.frame, area)
+}
+
 /// What somebody did with a window in the hand.
 #[derive(Debug, PartialEq)]
 enum Deed {
@@ -205,6 +214,14 @@ impl<O: Os> Manager<O> {
         if before.is_maximised && !app.look.is_maximised {
             // Only now one can see how wide its edges are, so its place was a guess.
             app.errand.renew();
+        }
+        let is_refitted = matches!(
+            (before.title_bar, app.look.title_bar),
+            (TitleBar::Shown, TitleBar::TakenOff) | (TitleBar::TakenOff, TitleBar::Shown)
+        );
+        if is_refitted {
+            // It has other edges now, so it is not where it belongs, and nobody has wanted that.
+            app.errand = Errand::new(app.errand.goal());
         }
         let frame = app.look.frame;
         let is_held = app.look.is_in_hand;
@@ -314,12 +331,15 @@ impl<O: Os> Manager<O> {
             Large::No if !is_seen || !app.errand.is_done() => {}
             Large::No if look.is_maximised => {
                 if let Some(usable) = usable.filter(|_| now - app.since > STARTING_TIME) {
-                    *large = Large::Maximised(edges_of(look.outer, usable));
+                    *large = Large::Maximised(match look.title_bar {
+                        TitleBar::TakenOff => [Vec2::ZERO; 2],
+                        _ => edges_of(look.outer, usable),
+                    });
                     self.shell.set_fullscreen(id, Some(FullscreenKind::Pseudo));
                 }
             }
             Large::No => {
-                if look.is_bare() && area.is_some_and(|area| covers(look.frame, area)) {
+                if area.is_some_and(|area| is_covering(look, area, app.errand.goal())) {
                     *large = Large::Covering;
                     (self.shell).request_fullscreen(id, Some(FullscreenKind::Real));
                 }
@@ -332,11 +352,23 @@ impl<O: Os> Manager<O> {
             }
             // The shell wants it to be a tile again, or to have the whole screen.
             Large::Maximised(_) if kind != Some(FullscreenKind::Pseudo) => *large = Large::No,
-            Large::Covering if !look.is_bare() => {
-                *large = Large::No;
-                self.shell.request_fullscreen(id, None);
+            Large::Covering => {
+                // Out of sight it is still as large, unless its program has made it smaller.
+                let place = match (is_seen, area) {
+                    (false, Some(area)) => Rect::from_min_size(area.min(), look.frame.size()),
+                    _ => look.frame,
+                };
+                let fills = area.is_none_or(|area| covers(place, area));
+                let is_over = match look.title_bar {
+                    TitleBar::TakenOff => app.errand.is_done() && !fills,
+                    _ => !look.is_bare(),
+                };
+                if is_over {
+                    *large = Large::No;
+                    self.shell.request_fullscreen(id, None);
+                }
             }
-            Large::Maximised(_) | Large::Covering => {}
+            Large::Maximised(_) => {}
         }
     }
 }

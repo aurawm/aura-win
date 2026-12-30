@@ -53,13 +53,23 @@ ends that. It starts the program from where it is now, so do that again if you m
 | alt+shift+c | use the changed configuration |
 | alt+shift+e | quit |
 
-With the mouse, drag a tile by its title bar to put it somewhere else: the others make room
-where it would land, and escape puts it back. Drag an edge to resize it together with what is
-next to it.
+Windows have no title bar as long as aura-win runs, and no strip is left of it. They get it back when
+aura-win ends, also after a crash. What programs such as browsers draw at the top themselves is a
+part of their window and stays, and windows of a fixed size keep their title bar. To keep all of
+them, set `title-bars = true`, and for one program there is a rule:
 
-With alt held down you can take a window anywhere: drag with the left button to move it, or with the
-right one to resize it at the closest corner. The program below does not hear of these clicks. If
-you need them there, turn that off with `drag-with-modifier = false`.
+```toml
+[[rule]]
+app-id = "notepad++"
+title-bar = true
+```
+
+With alt held down you can take a window anywhere: drag with the left button to put it somewhere
+else, or with the right one to resize it at the closest corner. The others make room meanwhile. The
+program below does not hear of these clicks. If you need them there, turn that off with
+`drag-with-modifier = false`.
+
+Where a window still has a title bar or edges, you can drag those as well, and escape puts it back.
 
 Every workspace is three screens wide and three high. alt+o shows all nine at once, with live
 pictures of their windows. Click a window or an empty screen to go there, or drag a window to
