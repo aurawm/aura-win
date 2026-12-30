@@ -2,7 +2,9 @@
 
 use aura_win::geom::Rect;
 use aura_win::manager::Os;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE;
 
+use crate::program;
 use crate::stage::{Stage, is_close, until, wait};
 
 const ALL: [&str; 3] = ["app 0", "app 1", "app 2"];
@@ -44,6 +46,36 @@ fn minimised_windows_come_back_one_after_the_other() {
     }
     until("they are tiles again", || stage.is_settled(&ALL));
     assert!(ALL.iter().all(|title| !stage.look(title).is_minimised));
+}
+
+/// Without Explorer, Windows leaves a small part of them at the bottom of the screen.
+#[test]
+fn nothing_is_left_on_the_screen_of_minimised_windows() {
+    let mut stage = Stage::new("");
+    stage.open("app", 3);
+    let before = ALL.map(|title| stage.look(title).outer);
+    stage.start();
+    until("they are tiles", || stage.is_settled(&ALL));
+    for _ in 0..2 {
+        let title = stage.focused();
+        stage.act("minimise");
+        until("it is minimised", || stage.look(&title).is_minimised);
+        until("nobody sees it any more", || !stage.is_on_screen(&title));
+        stage.act("restore");
+        until("it is back", || stage.is_settled(&ALL));
+    }
+    let title = stage.focused();
+    stage.act("minimise");
+    until("nobody sees it any more", || !stage.is_on_screen(&title));
+    stage.act("quit");
+    // There is nothing else to click, so it is as if aura-win had never been there.
+    until("one can click it again", || stage.is_on_screen(&title));
+    assert!(stage.look(&title).is_minimised);
+    stage.tell(&title, program::SHOW, SW_RESTORE as usize);
+    let place = ALL.iter().position(|other| *other == title);
+    until("it is where it was at first", || {
+        is_close(stage.look(&title).outer, before[place.unwrap()])
+    });
 }
 
 #[test]

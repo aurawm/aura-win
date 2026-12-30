@@ -26,7 +26,7 @@ use super::listener::{Bell, listen};
 use super::mouse::Mouse;
 use super::pipe::{self, ERROR, OK};
 use super::tray::{Choice, Tray};
-use super::{Autostart, Status, Win32, home, overview, process, show_message};
+use super::{Autostart, Status, Win32, home, overview, process, show_message, stubs};
 use crate::config::{ACCENT, Action, Config, explain};
 use crate::geom::Vec2;
 use crate::guide::entries;
@@ -374,6 +374,7 @@ impl State {
         self.share_keys();
         self.background.see_to(self.manager.config().wallpaper);
         self.leftover.see_to();
+        stubs::put_away();
         self.watchdog.look(start);
         self.looked_at = self.now();
         let took = self.looked_at - start;

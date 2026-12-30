@@ -43,6 +43,7 @@ mod screens;
 mod sheet;
 mod status;
 mod still;
+mod stubs;
 mod swatch;
 mod tabs;
 mod title_bar;

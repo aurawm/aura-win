@@ -22,7 +22,7 @@ use windows_sys::core::{BOOL, PCWSTR, w};
 
 use super::desktop::{place, put_on_top};
 use super::monitors::Monitors;
-use super::{title_bar, to_pixels, to_rect};
+use super::{stubs, title_bar, to_pixels, to_rect};
 use crate::geom::{Rect, vec2};
 use crate::manager::{Handle, Look, Monitor};
 
@@ -298,10 +298,20 @@ fn is_home(hwnd: HWND, home: Home) -> bool {
 /// notes off those that have arrived. Goes on for as long as `goes_on` says so and one of
 /// them is not there yet. Says how many are left.
 pub fn restore_all(patience: Duration, goes_on: impl Fn() -> bool) -> usize {
+    if !goes_on() {
+        return 0;
+    }
+    let left = send_all_home(patience, goes_on);
+    // Whoever clicks one of these has the window where it was, so they come last.
+    stubs::put_back();
+    left
+}
+
+fn send_all_home(patience: Duration, goes_on: impl Fn() -> bool) -> usize {
     let start = Instant::now();
     let monitors = Monitors::default().all();
     let mut left = all_with_notes();
-    if left.is_empty() || !goes_on() {
+    if left.is_empty() {
         return 0;
     }
     info!("{} windows go back to where they were", left.len());
