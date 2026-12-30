@@ -201,6 +201,18 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
     Some((place, purpose.into()))
 }
 
+/// How wide the keys and the purposes of a column are, but no wider than `limits`.
+fn widest(column: &[Entry], limits: (f64, f64), width_of: impl Fn(&str) -> f64) -> (f64, f64) {
+    let widest = |text_of: fn(&Entry) -> &str, limit: f64| {
+        let widths = column.iter().map(|entry| width_of(text_of(entry)).ceil());
+        widths.fold(1.0, f64::max).min(limit.max(0.0))
+    };
+    (
+        widest(|entry| &entry.keys, limits.0),
+        widest(|entry| &entry.purpose, limits.1),
+    )
+}
+
 /// Puts all of it on a page that fits on a screen with this much `room`, in real pixels.
 /// `scale` is how much larger than usual everything is there, and `width_of` says how wide a text
 /// is.
@@ -216,16 +228,11 @@ pub fn arrange(entries: &[Entry], room: Vec2, scale: f64, width_of: impl Fn(&str
     let around = 2.0 * margin + (count - 1.0) * gutter;
     let share = ((room.x - around) / count).max(0.0);
 
-    let widest = |texts: &mut dyn Iterator<Item = &String>, limit: f64| {
-        let widths = texts.map(|text| width_of(text).ceil());
-        widths.fold(1.0, f64::max).min(limit.max(0.0))
-    };
     let max_keys = (MAX_KEYS * scale).min(share * KEYS - gap);
-    let widths = columns.iter().map(|column| {
-        let keys = widest(&mut column.iter().map(|entry| &entry.keys), max_keys);
-        let purposes = &mut column.iter().map(|entry| &entry.purpose);
-        (keys, widest(purposes, MAX_PURPOSE * scale))
-    });
+    let limits = (max_keys, MAX_PURPOSE * scale);
+    let widths = columns
+        .iter()
+        .map(|column| widest(column, limits, &width_of));
     let widths: Vec<(f64, f64)> = widths.collect();
     // If there is not enough room, the keys are what one has to see.
     let keys: f64 = widths.iter().map(|(keys, _)| keys + gap).sum();

@@ -60,9 +60,48 @@ impl<O: Os> Manager<O> {
 
     /// Has the shell do it, and says whether the cursor should come along.
     fn change(&mut self, action: &Action) -> Result<bool> {
-        if *action == Action::Overview {
-            return self.toggle_overview();
-        }
+        let shell = &mut self.shell;
+        let focused = shell.focused();
+        Ok(match *action {
+            Action::Overview => self.toggle_overview()?,
+            Action::Focus(side) => shell.focus_side(side),
+            Action::FocusFloating => shell.focus_other_layer(),
+            Action::Move(side) => shell.move_side(side, KEY_STEP),
+            Action::Join(side) => shell.join_side(side),
+            Action::Workspace(index) => shell.switch_to(index),
+            Action::WorkspaceBeside { back } => {
+                let next = shell.workspace_beside(back);
+                next.is_some_and(|index| shell.switch_to(index))
+            }
+            Action::LastWorkspace => {
+                let last = shell.last_workspace();
+                last.is_some_and(|index| shell.switch_to(index))
+            }
+            Action::TakeTo(index) => {
+                shell.send_to(index);
+                focused.is_some_and(|id| shell.show(id))
+            }
+            Action::Scratchpad => {
+                shell.toggle_scratchpad();
+                self.is_cursor_elsewhere()
+            }
+            Action::ShowWindow(number) => {
+                let id = self.apps.keys().find(|id| id.number() == number);
+                let Some(id) = id else {
+                    bail!("there is no window {number}");
+                };
+                shell.show(*id);
+                focused != Some(*id)
+            }
+            _ => {
+                self.change_around(action);
+                false
+            }
+        })
+    }
+
+    /// The same for what changes something around the cursor, which stays where it is.
+    fn change_around(&mut self, action: &Action) {
         let shell = &mut self.shell;
         let focused = shell.focused();
         match *action {
@@ -84,45 +123,27 @@ impl<O: Os> Manager<O> {
             Action::NextTab => shell.focus_tab(true),
             Action::PreviousTab => shell.focus_tab(false),
             Action::Resize(side) => shell.resize_side(side, KEY_STEP),
-            Action::Scratchpad => {
-                shell.toggle_scratchpad();
-                return Ok(self.is_cursor_elsewhere());
-            }
             Action::Stow => {
                 if let Some(id) = focused {
                     shell.stow(id);
                 }
             }
             Action::SendTo(index) => shell.send_to(index),
-            Action::TakeTo(index) => {
-                shell.send_to(index);
-                return Ok(focused.is_some_and(|id| shell.show(id)));
-            }
             Action::Look(side) => {
                 shell.look_side(side);
             }
-            Action::Focus(side) => return Ok(shell.focus_side(side)),
-            Action::FocusFloating => return Ok(shell.focus_other_layer()),
-            Action::Move(side) => return Ok(shell.move_side(side, KEY_STEP)),
-            Action::Join(side) => return Ok(shell.join_side(side)),
-            Action::Workspace(index) => return Ok(shell.switch_to(index)),
-            Action::WorkspaceBeside { back } => {
-                let next = shell.workspace_beside(back);
-                return Ok(next.is_some_and(|index| shell.switch_to(index)));
-            }
-            Action::LastWorkspace => {
-                let last = shell.last_workspace();
-                return Ok(last.is_some_and(|index| shell.switch_to(index)));
-            }
-            Action::ShowWindow(number) => {
-                let id = self.apps.keys().find(|id| id.number() == number);
-                let Some(id) = id else {
-                    bail!("there is no window {number}");
-                };
-                shell.show(*id);
-                return Ok(focused != Some(*id));
-            }
+            // `change` or `perform` does these, or somebody else.
             Action::Overview
+            | Action::Focus(_)
+            | Action::FocusFloating
+            | Action::Move(_)
+            | Action::Join(_)
+            | Action::Workspace(_)
+            | Action::WorkspaceBeside { .. }
+            | Action::LastWorkspace
+            | Action::TakeTo(_)
+            | Action::Scratchpad
+            | Action::ShowWindow(_)
             | Action::Terminal
             | Action::Spawn(_)
             | Action::Close
@@ -136,7 +157,6 @@ impl<O: Os> Manager<O> {
             | Action::Quit
             | Action::None => {}
         }
-        Ok(false)
     }
 
     fn close_focused(&mut self) -> Result<()> {

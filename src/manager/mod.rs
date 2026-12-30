@@ -37,7 +37,7 @@ use tracing::{debug, info, warn};
 use crate::config::Config;
 use crate::geom::{Rect, Vec2};
 use crate::rules::{Names, Rule};
-use crate::shell::{CellId, Floating, Shell, Spot, WindowId};
+use crate::shell::{CellId, Floating, Shell, Spot, Window, WindowId};
 use errand::{Errand, Goal};
 use focus::{Focus, Front, Turn};
 use grasp::Grasp;
@@ -100,6 +100,28 @@ struct App {
     is_elsewhere: bool,
     /// Whether the user goes there as soon as it has the focus.
     leads: bool,
+}
+
+impl App {
+    fn new(handle: Handle, look: Look, names: Names, now: f64) -> Self {
+        Self {
+            handle,
+            names,
+            look,
+            since: now,
+            appeared: now,
+            missing: None,
+            retreat: None,
+            is_dismissed: false,
+            errand: Errand::new(Goal::Parked),
+            level: None,
+            hand: None,
+            large: Large::No,
+            sizing: Sizing::default(),
+            is_elsewhere: false,
+            leads: false,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -469,32 +491,19 @@ impl<O: Os> Manager<O> {
         floating: Option<Option<WindowId>>,
     ) {
         let last_focus = self.shell.focused().filter(|_| !self.is_new);
-        let owner = floating
-            .flatten()
-            .and_then(|owner| self.shell.window(owner));
+        let owner = floating.flatten().and_then(|id| self.shell.window(id));
+        let owner = owner.map(Window::cell);
         let memory = self.remembered.remove(&handle);
         let (cell, leads) = match (owner, memory.and_then(|m| m.cell), rule.workspace) {
-            (Some(owner), ..) => (owner.cell(), false),
-            (_, Some(cell), _) => (cell, false),
+            (Some(cell), ..) | (_, Some(cell), _) => (cell, false),
             (.., Some(workspace)) => (self.shell.view(workspace), rule.follow == Some(true)),
             _ => (self.cell_for(look.frame), false),
         };
         self.tell_pointer();
-        let place = memory.and_then(|memory| memory.floating);
-        let (size, spot) = match place {
-            Some(_) => (None, None),
-            None => ruled_place(rule),
+        let id = match memory.and_then(|memory| memory.floating) {
+            Some(place) => self.open_by_rule(cell, place, floating.is_some(), (None, None)),
+            None => self.open_by_rule(cell, look.frame, floating.is_some(), ruled_place(rule)),
         };
-        let frame = place.unwrap_or(look.frame);
-        let is_free = spot.is_none() && size.is_none();
-        let id = self.shell.open(
-            cell,
-            floating.map(|_| Floating {
-                size: size.unwrap_or(frame.size()),
-                spot: spot.unwrap_or(Spot::MIDDLE),
-            }),
-        );
-        self.stay_put(id, cell, frame, floating.is_some() && is_free);
         if rule.floating == Some(false) {
             self.shell.keep_as_tile(id);
         }
@@ -509,28 +518,36 @@ impl<O: Os> Manager<O> {
         }
         let is_elsewhere = cell != self.shell.active_cell() && !self.is_new;
         let app = App {
-            handle,
-            names,
-            look,
-            since: self.now,
             appeared: match self.is_new {
                 true => f64::NEG_INFINITY,
                 false => self.now,
             },
-            missing: None,
-            retreat: None,
-            is_dismissed: false,
-            errand: Errand::new(Goal::Parked),
-            level: None,
-            hand: None,
-            large: Large::No,
-            sizing: Sizing::default(),
             is_elsewhere,
             leads: leads && is_elsewhere,
+            ..App::new(handle, look, names, self.now)
         };
         self.apps.insert(id, app);
         self.ids.insert(handle, id);
         self.go_to_restored(id, handle);
+    }
+
+    /// Opens a window in the shell. One that floats is where it was, in `frame`, unless a rule has
+    /// a size or a spot for it.
+    fn open_by_rule(
+        &mut self,
+        cell: CellId,
+        frame: Rect,
+        floats: bool,
+        (size, spot): (Option<Vec2>, Option<Spot>),
+    ) -> WindowId {
+        let floating = floats.then(|| Floating {
+            size: size.unwrap_or(frame.size()),
+            spot: spot.unwrap_or(Spot::MIDDLE),
+        });
+        let id = self.shell.open(cell, floating);
+        let is_free = floats && spot.is_none() && size.is_none();
+        self.stay_put(id, cell, frame, is_free);
+        id
     }
 
     /// The cell for a new window, which is where the user is. Those that have been there before

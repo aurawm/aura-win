@@ -63,6 +63,21 @@ pub enum Message {
     Quit,
 }
 
+impl Message {
+    /// Whether it comes from somebody who points at something or clicks it.
+    fn is_from_mouse(&self) -> bool {
+        matches!(
+            self,
+            Self::Point
+                | Self::Grasp { .. }
+                | Self::Tab(_)
+                | Self::Workspace(_)
+                | Self::Touch(_)
+                | Self::Status(..)
+        )
+    }
+}
+
 /// How often to look even if nothing seems to happen, in seconds. This is what makes up for
 /// every event that got lost, and finds windows that have moved by themselves.
 const RESYNC: f64 = 1.0;
@@ -173,39 +188,7 @@ pub fn run(options: Options) -> Result<()> {
         // SAFETY: the callback lives as long as the program.
         unsafe { SetConsoleCtrlHandler(Some(on_console), 1) };
     }
-    let bell = Bell::new(sender.clone());
-    listen(bell.clone())?;
-    let keyboard = match options.without_keys {
-        true => None,
-        false => Some(Keyboard::new(sender.clone())?),
-    };
-    let buttons = match options.without_keys {
-        true => None,
-        false => Some(Buttons::new(sender.clone())?),
-    };
-    super::screens::watch();
-    let mouse = Mouse::new(sender.clone())?;
-    mouse.listen(config.focus_follows_mouse);
-    let mut state = State {
-        manager: Manager::new(Win32::with_bars(sender), config),
-        config_path,
-        keyboard,
-        buttons,
-        mouse,
-        bell,
-        watchdog,
-        start: Instant::now(),
-        looked_at: f64::NEG_INFINITY,
-        saw_all_at: f64::NEG_INFINITY,
-        pause: LEAST_PAUSE,
-        is_due: true,
-        away: Away::new(),
-        is_locked: false,
-        gives_all_keys: false,
-        modifier: None,
-        guide: None,
-        feed: None,
-    };
+    let mut state = State::new(sender, config, config_path, watchdog, options.without_keys)?;
     state.bind_keys();
     state.feed_bars();
     state.work(&messages);
@@ -245,6 +228,49 @@ struct State {
 }
 
 impl State {
+    /// Listens to all that `sender` is to hear of.
+    fn new(
+        sender: Sender<Message>,
+        config: Config,
+        config_path: PathBuf,
+        watchdog: Watchdog,
+        without_keys: bool,
+    ) -> Result<Self> {
+        let bell = Bell::new(sender.clone());
+        listen(bell.clone())?;
+        let keyboard = match without_keys {
+            true => None,
+            false => Some(Keyboard::new(sender.clone())?),
+        };
+        let buttons = match without_keys {
+            true => None,
+            false => Some(Buttons::new(sender.clone())?),
+        };
+        super::screens::watch();
+        let mouse = Mouse::new(sender.clone())?;
+        mouse.listen(config.focus_follows_mouse);
+        Ok(Self {
+            manager: Manager::new(Win32::with_bars(sender), config),
+            config_path,
+            keyboard,
+            buttons,
+            mouse,
+            bell,
+            watchdog,
+            start: Instant::now(),
+            looked_at: f64::NEG_INFINITY,
+            saw_all_at: f64::NEG_INFINITY,
+            pause: LEAST_PAUSE,
+            is_due: true,
+            away: Away::new(),
+            is_locked: false,
+            gives_all_keys: false,
+            modifier: None,
+            guide: None,
+            feed: None,
+        })
+    }
+
     fn now(&self) -> f64 {
         self.start.elapsed().as_secs_f64()
     }
@@ -317,11 +343,12 @@ impl State {
 
     /// Says whether to go on.
     fn receive(&mut self, message: Message) -> bool {
+        if self.is_locked && message.is_from_mouse() {
+            return true;
+        }
         match message {
             Message::Look => self.is_due = true,
-            Message::Point if self.is_locked => {}
             Message::Point => self.manager.point(self.now()),
-            Message::Grasp { .. } if self.is_locked => {}
             Message::Grasp {
                 window,
                 at,
@@ -338,7 +365,6 @@ impl State {
                 self.manager.release(self.now());
                 self.follow_up();
             }
-            Message::Tab(_) | Message::Workspace(_) if self.is_locked => {}
             Message::Tab(window) => {
                 self.manager.show_tab(window, self.now());
                 self.follow_up();
@@ -347,7 +373,6 @@ impl State {
                 self.manager.show_workspace(number, self.now());
                 self.follow_up();
             }
-            Message::Touch(_) if self.is_locked => {}
             Message::Touch(touch) => {
                 self.manager.touch(touch, self.now());
                 self.follow_up();
@@ -358,28 +383,36 @@ impl State {
                 }
             }
             Message::Status(part, click) => {
-                let feed = self.feed.iter().filter(|_| !self.is_locked);
-                feed.for_each(|feed| feed.click(part, click));
+                self.feed.iter().for_each(|feed| feed.click(part, click));
             }
             Message::Quit => return false,
-            Message::Act(action) => match self.perform(&action) {
-                Ok(goes_on) => return goes_on,
-                Err(err) if action == Action::Reload => tell(format!("{err:#}")),
-                Err(err) => info!("{action:?}: {err:#}"),
-            },
-            Message::Ask { request, answer } => {
-                let result = self.answer(&request);
-                let goes_on = !matches!(result, Ok(None));
-                let text = match result {
-                    Ok(text) => text.unwrap_or_else(|| OK.into()),
-                    Err(err) => format!("{ERROR}{err:#}"),
-                };
-                // Nobody may be there any more.
-                let _ = answer.send(text);
-                return goes_on;
-            }
+            Message::Act(action) => return self.act(&action),
+            Message::Ask { request, answer } => return self.reply(&request, &answer),
         }
         true
+    }
+
+    /// Does what a key is for, and says whether to go on.
+    fn act(&mut self, action: &Action) -> bool {
+        match self.perform(action) {
+            Ok(goes_on) => return goes_on,
+            Err(err) if *action == Action::Reload => tell(format!("{err:#}")),
+            Err(err) => info!("{action:?}: {err:#}"),
+        }
+        true
+    }
+
+    /// Answers another program, and says whether to go on.
+    fn reply(&mut self, request: &str, answer: &Sender<String>) -> bool {
+        let result = self.answer(request);
+        let goes_on = !matches!(result, Ok(None));
+        let text = match result {
+            Ok(text) => text.unwrap_or_else(|| OK.into()),
+            Err(err) => format!("{ERROR}{err:#}"),
+        };
+        // Nobody may be there any more.
+        let _ = answer.send(text);
+        goes_on
     }
 
     /// After a click, somebody has to see that something comes of it.

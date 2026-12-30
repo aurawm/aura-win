@@ -264,6 +264,36 @@ fn fullscreen(name: &str, argument: Option<&str>) -> Result<Option<FullscreenKin
     })
 }
 
+/// An action that takes an argument. Nothing if none of them has this name.
+fn with_argument(name: &str, argument: Option<&str>) -> Result<Option<Action>> {
+    Ok(Some(match (name, argument) {
+        ("spawn", Some(command)) => Action::Spawn(command.to_owned()),
+        ("spawn", None) => bail!("\"spawn\" needs a command"),
+        ("focus", Some("floating")) => Action::FocusFloating,
+        ("focus", _) => Action::Focus(side(name, argument).context("floating works as well")?),
+        ("move", _) => Action::Move(side(name, argument)?),
+        ("join", _) => Action::Join(side(name, argument)?),
+        ("resize", _) => Action::Resize(side(name, argument)?),
+        ("look", _) => Action::Look(side(name, argument)?),
+        ("workspace", Some("next")) => Action::WorkspaceBeside { back: false },
+        ("workspace", Some("previous")) => Action::WorkspaceBeside { back: true },
+        ("workspace", Some("last")) => Action::LastWorkspace,
+        ("workspace", _) => {
+            let index = workspace(name, argument);
+            Action::Workspace(index.context("next, previous and last work as well")?)
+        }
+        ("send-to", Some("scratchpad")) => Action::Stow,
+        ("send-to", _) => Action::SendTo(workspace(name, argument)?),
+        ("take-to", _) => Action::TakeTo(workspace(name, argument)?),
+        ("toggle-fullscreen", _) => Action::ToggleFullscreen(fullscreen(name, argument)?),
+        ("show-window", _) => match argument.and_then(|a| a.parse().ok()) {
+            Some(number) => Action::ShowWindow(number),
+            None => bail!("\"show-window\" needs the number of a window"),
+        },
+        _ => return Ok(None),
+    }))
+}
+
 impl FromStr for Action {
     type Err = Error;
 
@@ -272,53 +302,27 @@ impl FromStr for Action {
             Some((name, argument)) => (name, Some(argument.trim())),
             None => (s.trim(), None),
         };
-        let action = match (name, argument) {
-            ("spawn", Some(command)) => return Ok(Self::Spawn(command.to_owned())),
-            ("spawn", None) => bail!("\"spawn\" needs a command"),
-            ("focus", Some("floating")) => return Ok(Self::FocusFloating),
-            ("focus", _) => {
-                let side = side(name, argument).context("floating works as well")?;
-                return Ok(Self::Focus(side));
-            }
-            ("move", _) => return Ok(Self::Move(side(name, argument)?)),
-            ("join", _) => return Ok(Self::Join(side(name, argument)?)),
-            ("resize", _) => return Ok(Self::Resize(side(name, argument)?)),
-            ("look", _) => return Ok(Self::Look(side(name, argument)?)),
-            ("workspace", Some("next")) => return Ok(Self::WorkspaceBeside { back: false }),
-            ("workspace", Some("previous")) => return Ok(Self::WorkspaceBeside { back: true }),
-            ("workspace", Some("last")) => return Ok(Self::LastWorkspace),
-            ("workspace", _) => {
-                let index = workspace(name, argument);
-                let index = index.context("next, previous and last work as well")?;
-                return Ok(Self::Workspace(index));
-            }
-            ("send-to", Some("scratchpad")) => return Ok(Self::Stow),
-            ("send-to", _) => return Ok(Self::SendTo(workspace(name, argument)?)),
-            ("take-to", _) => return Ok(Self::TakeTo(workspace(name, argument)?)),
-            ("toggle-fullscreen", _) => {
-                return Ok(Self::ToggleFullscreen(fullscreen(name, argument)?));
-            }
-            ("show-window", _) => match argument.and_then(|a| a.parse().ok()) {
-                Some(number) => return Ok(Self::ShowWindow(number)),
-                None => bail!("\"show-window\" needs the number of a window"),
-            },
-            ("terminal", _) => Self::Terminal,
-            ("close", _) => Self::Close,
-            ("minimise", _) => Self::Minimise,
-            ("restore", _) => Self::Restore,
-            ("toggle-floating", _) => Self::ToggleFloating,
-            ("toggle-split", _) => Self::ToggleSplit,
-            ("next-tab", _) => Self::NextTab,
-            ("previous-tab", _) => Self::PreviousTab,
-            ("scratchpad", _) => Self::Scratchpad,
-            ("overview", _) => Self::Overview,
-            ("take-keys", _) => Self::TakeKeys,
-            ("show-keys", _) => Self::ShowKeys,
-            ("lock", _) => Self::Lock,
-            ("screens-off", _) => Self::ScreensOff,
-            ("reload", _) => Self::Reload,
-            ("quit", _) => Self::Quit,
-            ("none", _) => Self::None,
+        if let Some(action) = with_argument(name, argument)? {
+            return Ok(action);
+        }
+        let action = match name {
+            "terminal" => Self::Terminal,
+            "close" => Self::Close,
+            "minimise" => Self::Minimise,
+            "restore" => Self::Restore,
+            "toggle-floating" => Self::ToggleFloating,
+            "toggle-split" => Self::ToggleSplit,
+            "next-tab" => Self::NextTab,
+            "previous-tab" => Self::PreviousTab,
+            "scratchpad" => Self::Scratchpad,
+            "overview" => Self::Overview,
+            "take-keys" => Self::TakeKeys,
+            "show-keys" => Self::ShowKeys,
+            "lock" => Self::Lock,
+            "screens-off" => Self::ScreensOff,
+            "reload" => Self::Reload,
+            "quit" => Self::Quit,
+            "none" => Self::None,
             _ => bail!("\"{name}\" is not an action"),
         };
         match argument {
