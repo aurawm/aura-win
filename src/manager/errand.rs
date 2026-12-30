@@ -41,6 +41,9 @@ const TRUCE: f64 = 5.0;
 /// How often a window may stray within how many seconds before it gets its will.
 const STRAYS: u32 = 5;
 const STRAY_TIME: f64 = 10.0;
+const NO_STRAYS: (u32, f64) = (0, f64::NEG_INFINITY);
+/// The time for which a window is left alone does not get longer any more after so many times.
+const MOST_TRUCES: u32 = 10;
 
 fn patience(tries: u32) -> f64 {
     PATIENCE * f64::from(1 << (tries - 1))
@@ -60,6 +63,8 @@ pub struct Errand {
     state: State,
     /// How often it has strayed, and since when that has been counted.
     strays: (u32, f64),
+    /// How often it has got another chance after it has refused.
+    truces: u32,
     /// Where the window was when it was asked first.
     from: Rect,
     /// The same for the last time. What it was asked in between may have been a test.
@@ -73,7 +78,8 @@ impl Errand {
         Self {
             goal,
             state: State::Due,
-            strays: (0, f64::NEG_INFINITY),
+            strays: NO_STRAYS,
+            truces: 0,
             from: Rect::default(),
             last_from: Rect::default(),
             has_heard: true,
@@ -213,8 +219,20 @@ impl Errand {
     /// Starts over, whatever the window has done so far. One that is where it belongs is only
     /// asked again if it does not stay there.
     pub fn renew(&mut self) {
-        self.strays = (0, f64::NEG_INFINITY);
+        (self.strays, self.truces) = (NO_STRAYS, 0);
         if !self.is_done() {
+            self.state = State::Due;
+        }
+    }
+
+    /// Tries it again after a while with a window that has refused, even if it is still where it was
+    /// then. This is for those that others move without having seen what became of the last request.
+    /// One that does not do as it is told whatever happens is left alone for longer each time.
+    pub fn forgive(&mut self, now: f64) {
+        let truce = TRUCE * f64::from(1 << self.truces.min(MOST_TRUCES));
+        if matches!(self.state, State::Refused { since, .. } if now - since >= truce) {
+            self.truces += 1;
+            self.strays = NO_STRAYS;
             self.state = State::Due;
         }
     }
@@ -323,6 +341,34 @@ mod tests {
         };
         let sent = requests(&mut errand, at, false, 60.0);
         assert!(sent < 120, "{sent}");
+    }
+
+    #[test]
+    fn a_window_that_is_forgiven_gets_fewer_and_fewer_chances() {
+        let mut errand = errand();
+        let mut chances = Vec::new();
+        for step in 0..60_000 {
+            let now = f64::from(step) * 0.01;
+            errand.forgive(now);
+            if errand.step(false, ELSEWHERE, now, false) == Step::Send && errand.is_first_try() {
+                chances.push(now);
+            }
+        }
+        let pauses: Vec<_> = chances.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        assert!((5.0..11.0).contains(&pauses[0]), "{pauses:?}");
+        assert!(
+            pauses.windows(2).all(|pair| pair[1] > pair[0] + 4.0),
+            "{pauses:?}"
+        );
+        assert_eq!(chances.len(), 7, "{pauses:?}");
+        // Once it has done as it is told nobody remembers that.
+        errand.step(true, THERE, 600.0, false);
+        errand.renew();
+        for _ in 0..=STRAYS {
+            errand.insist(ELSEWHERE, 601.0);
+        }
+        errand.forgive(601.0 + TRUCE);
+        assert_eq!(errand.step(false, ELSEWHERE, 606.0, false), Step::Send);
     }
 
     #[test]

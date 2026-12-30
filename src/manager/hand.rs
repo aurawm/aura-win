@@ -214,6 +214,11 @@ impl<O: Os> Manager<O> {
         if before.is_maximised && !app.look.is_maximised {
             // Only now one can see how wide its edges are, so its place was a guess.
             app.errand.renew();
+        } else if !before.is_maximised && app.look.is_maximised {
+            // Aura-win never does that by itself, so somebody wants it, wherever the window was
+            // about to go. It has not strayed either, however often they do it.
+            app.errand.renew();
+            app.errand.settle_for(app.errand.goal());
         }
         let is_refitted = matches!(
             (before.title_bar, app.look.title_bar),

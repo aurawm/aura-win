@@ -10,6 +10,7 @@ mod grasp;
 mod keys;
 mod known;
 mod layers;
+mod maximising;
 mod minimise;
 mod mouse;
 mod overview;
@@ -477,45 +478,6 @@ fn dragging_an_edge_resizes_what_is_next_to_it() {
     room.wait(0.5);
     assert!((room.frame(left).w - 1145.0).abs() <= 1.0);
     assert!((room.frame(right).w - 745.0).abs() <= 1.0);
-}
-
-#[test]
-fn a_window_that_somebody_maximises_is_fullscreen_until_they_restore_it() {
-    let mut room = Room::new();
-    let a = room.open("a");
-    let b = room.open("b");
-    room.wait(3.0);
-    room.desktop().activate(a);
-    let before = room.frame(a);
-    room.desktop().maximise(a);
-    room.wait(0.5);
-    let large = room.frame(a);
-    assert_eq!(large, Rect::new(0.0, 0.0, 1920.0, 1040.0));
-    assert!(room.requests_in(5.0).is_empty());
-
-    // It is still maximised after a look at another workspace.
-    room.act("workspace 2");
-    assert!(!room.is_on_screen(a));
-    room.act("workspace 1");
-    assert_eq!(room.frame(a), large);
-    assert!(room.desktop().window(a).look.is_maximised);
-
-    room.desktop().window(a).look.is_maximised = false;
-    room.desktop().window(a).set_frame(before);
-    room.wait(0.5);
-    assert_eq!(room.frame(a), before);
-    assert_eq!(room.frame(b).w, before.w);
-}
-
-#[test]
-fn a_window_that_starts_maximised_is_a_tile() {
-    let mut room = Room::new();
-    let a = room.desktop().open("a");
-    room.wait(0.05);
-    room.desktop().maximise(a);
-    room.wait(1.0);
-    assert!(!room.desktop().window(a).look.is_maximised);
-    assert_eq!(room.frame(a), WHOLE);
 }
 
 #[test]

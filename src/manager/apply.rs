@@ -119,6 +119,7 @@ impl<O: Os> Manager<O> {
         let is_hung = !is_there && self.os.is_hung(handle);
         let has_heard = is_there || self.os.has_heard(handle);
         let (now, is_in_flux) = (self.now, self.is_in_hand());
+        let is_maximised = self.maximised(id).is_some();
         let Some(app) = self.apps.get_mut(&id) else {
             return;
         };
@@ -131,6 +132,11 @@ impl<O: Os> Manager<O> {
             app.errand = Errand::new(goal);
         }
         app.errand.tell(has_heard, now);
+        if is_maximised {
+            // Whenever somebody maximises it again Windows moves it, and that may be so soon after
+            // the last time that nobody has seen it anywhere else.
+            app.errand.forgive(now);
+        }
         match app.errand.step(is_there, app.look.frame, now, is_hung) {
             Step::Nothing => {}
             Step::Send => self.send(id, goal),
