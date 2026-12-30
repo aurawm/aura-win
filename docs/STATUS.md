@@ -49,7 +49,7 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
 - After aura-win is killed, all windows go back. One that hangs meanwhile goes back later.
 - After a crash in the background it starts again, and its windows are tiles again. If that one
   crashes right away as well, all windows go back and a message says so. Whoever ends the process
-  does not get it back.
+  does not get it back. If somebody closes its windows, it ends as with `aura stop`.
 - Opening and closing 200 windows leaves no additional windows, handles or memory behind.
 - With 30 windows and nothing to do, it used no measurable processor time in 10 s. Nor did a bar
   with tabs in 8 s.

@@ -21,8 +21,8 @@ use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, EndPaint, HDC, InvalidateRect, SRCCOPY,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, DestroyWindow, DispatchMessageW, GW_HWNDNEXT, GWLP_USERDATA, GetMessageW,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, IsWindowVisible, MA_NOACTIVATE, MSG,
+    DestroyWindow, DispatchMessageW, GW_HWNDNEXT, GWLP_USERDATA, GetMessageW, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, IsWindowVisible, MA_NOACTIVATE, MSG,
     PostThreadMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
     WHEEL_DELTA, WM_APP, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
     WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SIZE,
@@ -418,8 +418,7 @@ unsafe extern "system" fn procedure(
         }
         // Its size is right already.
         WM_DPICHANGED => 0,
-        // SAFETY: this passes on what Windows has said.
-        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+        _ => panel::answer(window, message, wparam, lparam),
     }
 }
 

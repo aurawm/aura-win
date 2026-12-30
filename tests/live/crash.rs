@@ -1,9 +1,11 @@
-//! What becomes of the windows, and of aura-win after a crash, and if somebody else ends it.
+//! What becomes of the windows, and of aura-win, after a crash, and if somebody else ends it.
 
 use aura_win::win32::ask;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+};
 use windows_sys::core::w;
 
 use crate::program;
@@ -126,4 +128,29 @@ fn whoever_ends_it_does_not_get_it_back() {
     });
     wait(1.0);
     assert!(ask("state").is_err() && !stage.has_message());
+}
+
+/// That is how Windows ends programs that have windows, as long as nobody uses force.
+#[test]
+fn it_ends_as_usual_if_somebody_closes_its_windows() {
+    for class in [
+        w!("aura-win bar"),
+        w!("aura-win tabs"),
+        w!("aura-win curtain"),
+    ] {
+        let stage = Stage::with("", 2);
+        stage.act("join left");
+        until("there are tabs", || stage.bars().len() == 1);
+        // SAFETY: the name ends with a zero, and Windows checks the handle.
+        unsafe {
+            let window = FindWindowW(class, std::ptr::null());
+            assert!(!window.is_null());
+            PostMessageW(window, WM_CLOSE, 0, 0);
+        }
+        until("nobody answers", || ask("state").is_err());
+        until("the windows are there without it", || {
+            let is_there = |title: &&str| stage.is_on_screen(title);
+            ["app 0", "app 1"].iter().all(is_there) && stage.background().is_none()
+        });
+    }
 }

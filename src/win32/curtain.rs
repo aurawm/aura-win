@@ -13,11 +13,10 @@ use tracing::debug;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GetLayeredWindowAttributes, GetSystemMetrics,
-    GetWindowLongW, GetWindowRect, IsIconic, LWA_ALPHA, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SetLayeredWindowAttributes, ShowWindow,
-    WM_DPICHANGED, WM_ERASEBKGND, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT,
+    DestroyWindow, GWL_EXSTYLE, GetLayeredWindowAttributes, GetSystemMetrics, GetWindowLongW,
+    GetWindowRect, IsIconic, LWA_ALPHA, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SW_HIDE, SetLayeredWindowAttributes, ShowWindow, WM_DPICHANGED,
+    WM_ERASEBKGND, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 use super::bars::status_bars;
@@ -628,8 +627,7 @@ pub unsafe extern "system" fn procedure(
         // There is nothing but pictures on it, and its size is right already.
         WM_ERASEBKGND => 1,
         WM_DPICHANGED => 0,
-        // SAFETY: this passes on what Windows has said.
-        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+        _ => panel::answer(window, message, wparam, lparam),
     }
 }
 

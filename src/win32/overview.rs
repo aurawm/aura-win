@@ -23,7 +23,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetSystemMetrics,
+    DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetSystemMetrics,
     GetWindowLongPtrW, HWND_BOTTOM, MA_NOACTIVATE, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
     PostThreadMessageW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_APP, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND,
@@ -588,10 +588,8 @@ unsafe extern "system" fn procedure(
             unsafe { (*(lparam as *mut WINDOWPOS)).flags |= SWP_NOZORDER };
             0
         }
-        _ => hear(window, message, wparam, lparam).unwrap_or_else(|| {
-            // SAFETY: this passes on what Windows has said.
-            unsafe { DefWindowProcW(window, message, wparam, lparam) }
-        }),
+        _ => hear(window, message, wparam, lparam)
+            .unwrap_or_else(|| panel::answer(window, message, wparam, lparam)),
     }
 }
 

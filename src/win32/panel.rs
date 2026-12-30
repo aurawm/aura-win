@@ -6,7 +6,9 @@ use std::sync::mpsc::channel;
 use std::thread;
 
 use anyhow::{Context, Result, bail};
-use windows_sys::Win32::Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, RECT, SIZE};
+use windows_sys::Win32::Foundation::{
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM,
+};
 use windows_sys::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush,
@@ -17,10 +19,12 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, IDC_ARROW, LoadCursorW, MSG, PM_NOREMOVE, PeekMessageW, RegisterClassW,
-    WINDOW_EX_STYLE, WNDCLASSW, WNDPROC, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, IDC_ARROW, LoadCursorW, MSG, PM_NOREMOVE, PeekMessageW,
+    RegisterClassW, WINDOW_EX_STYLE, WM_CLOSE, WNDCLASSW, WNDPROC, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
+use super::run::quit;
 use super::{color_ref, to_pixels, wide};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
@@ -92,6 +96,17 @@ fn register_class(name: &[u16], procedure: WNDPROC) -> bool {
         class.lpszClassName = name.as_ptr();
         RegisterClassW(&raw const class) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS
     }
+}
+
+/// What a window does about everything that it does not know itself. Nobody closes a window of
+/// aura-win for its own sake: that is how Windows and others ask a program to end.
+pub fn answer(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if message == WM_CLOSE {
+        quit();
+        return 0;
+    }
+    // SAFETY: this passes on what Windows has said.
+    unsafe { DefWindowProcW(window, message, wparam, lparam) }
 }
 
 /// An empty window that nobody can see yet, on the screen at `point`. Null if there is none.

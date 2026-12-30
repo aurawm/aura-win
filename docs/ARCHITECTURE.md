@@ -217,7 +217,8 @@ that keys or windows do nothing any more. So a mistake in any of them ends the w
 a line in the log. The watchdog knows from the exit code whether it was a crash. If aura-win was in
 the background, the watchdog starts it again, and it finds its windows by their notes. If that one
 crashes as well within a minute, the watchdog brings all windows back and says so. All of it is in
-`win32::crash`.
+`win32::crash`. Closing one of the windows of aura-win, as `taskkill` does without `/f`, ends it in
+good order.
 
 **Keys.** Windows tells aura-win about registered combinations. Only those that it refuses to
 register need a keyboard hook, which is put in place again every 30 seconds. While a window has the

@@ -122,12 +122,18 @@ fn tell(message: String) {
 
 static QUIT: OnceLock<Mutex<Sender<Message>>> = OnceLock::new();
 
+/// Has aura-win end as usual, wherever somebody asks for that.
+pub fn quit() {
+    if let Some(Ok(sender)) = QUIT.get().map(Mutex::lock) {
+        // If nobody listens any more, it is about to end anyway.
+        let _ = sender.send(Message::Quit);
+    }
+}
+
 /// Somebody has pressed ctrl+c or closed the console. Windows ends the program as soon as
 /// this returns.
 unsafe extern "system" fn on_console(_: u32) -> BOOL {
-    if let Some(Ok(sender)) = QUIT.get().map(Mutex::lock) {
-        let _ = sender.send(Message::Quit);
-    }
+    quit();
     thread::sleep(FAREWELL * 2);
     1
 }

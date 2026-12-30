@@ -21,10 +21,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetMessageW,
-    HWND_TOPMOST, MA_NOACTIVATE, MSG, PostMessageW, PostThreadMessageW, SWP_NOACTIVATE,
-    SWP_SHOWWINDOW, SetTimer, SetWindowPos, WM_APP, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_HOTKEY,
-    WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WS_EX_TOPMOST,
+    DestroyWindow, DispatchMessageW, GetForegroundWindow, GetMessageW, HWND_TOPMOST, MA_NOACTIVATE,
+    MSG, PostMessageW, PostThreadMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowPos,
+    WM_APP, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_HOTKEY, WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_PAINT,
+    WM_TIMER, WS_EX_TOPMOST,
 };
 
 use super::keyboard::{NOBODYS_KEY, held_modifiers, keys_down};
@@ -237,8 +237,7 @@ unsafe extern "system" fn procedure(
             unsafe { PostMessageW(window, CLOSE, 0, 0) };
             0
         }
-        // SAFETY: this passes on what Windows has said.
-        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+        _ => panel::answer(window, message, wparam, lparam),
     }
 }
 
