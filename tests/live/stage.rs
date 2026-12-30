@@ -22,9 +22,9 @@ use windows_sys::Win32::Graphics::Dwm::{
     DwmUpdateThumbnailProperties,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, GetPixel, HDC, ReleaseDC,
-    SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, COLOR_BTNFACE, CreateCompatibleBitmap, CreateCompatibleDC,
+    CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, GetPixel,
+    GetSysColor, HDC, ReleaseDC, SelectObject,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -741,14 +741,19 @@ impl Photo {
         const ROUNDED: f64 = 2.0;
         // As much as the test of `win32::fade` allows.
         const THROUGH: f64 = 0.07;
-        const MIRROR: f64 = 240.0;
         let [r, g, b, _] = color.to_le_bytes();
+        // SAFETY: this only takes a number. The mirror is as light or dark as Windows is.
+        let mirror = unsafe { GetSysColor(COLOR_BTNFACE) }.to_le_bytes();
         let is_same = |pixel: u32| {
             let [_, red, green, blue] = pixel.to_be_bytes();
-            let parts = [(red, r), (green, g), (blue, b)];
-            parts.iter().all(|(seen, own)| {
+            let parts = [
+                (red, r, mirror[0]),
+                (green, g, mirror[1]),
+                (blue, b, mirror[2]),
+            ];
+            parts.iter().all(|(seen, own, behind)| {
                 let (seen, own) = (f64::from(*seen), f64::from(*own));
-                let most = (MIRROR - own).max(0.0) * THROUGH;
+                let most = (f64::from(*behind) - own).max(0.0) * THROUGH;
                 (-ROUNDED..=most + ROUNDED).contains(&(seen - own))
             })
         };
@@ -759,8 +764,11 @@ impl Photo {
         let ends = rows.filter_map(|(y, row)| {
             let is_it = |(x, pixel): (usize, &u32)| is_same(*pixel) && is_in(x, y);
             let mut all = row.iter().enumerate().filter(|it| is_it(*it));
-            let (left, _) = all.next()?;
-            Some((y, left, all.next_back().map_or(left, |(right, _)| right)))
+            let ((left, _), (right, _)) = (all.next()?, all.next_back()?);
+            // The edge of another window that is between two pixels is a mixture, and its two ends
+            // may look like this one.
+            all.next()?;
+            Some((y, left, right))
         });
         let around = ends.map(|(y, left, right)| [left, y, right + 1, y + 1]);
         let [left, top, right, bottom] =
