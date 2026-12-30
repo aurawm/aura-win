@@ -179,6 +179,42 @@ fn a_floating_window_that_fills_the_screen_is_only_on_top_if_it_wants_that_itsel
     assert!(room.requests_in(5.0).is_empty());
 }
 
+/// It does not matter how long ago aura-win has put it on top, nor what has happened since.
+#[test]
+fn a_floating_window_that_fills_the_screen_does_not_stay_on_top() {
+    for (glide_time, actions) in [
+        (0, &["workspace 2", "workspace 1"][..]),
+        (0, &["minimise", "restore"]),
+        (200, &[]),
+    ] {
+        let mut config = without_bar(VIDEO);
+        config.layout.glide_time = glide_time;
+        let mut room = Room::with_config(config, |_| {});
+        let video = room.open("video");
+        room.wait(1.0);
+        actions.iter().for_each(|action| room.act(action));
+        room.wait(1.0);
+        assert!(room.is_on_top(video));
+        room.act("toggle-fullscreen");
+        room.wait(1.0);
+        assert!(!room.is_on_top(video), "{glide_time} ms, {actions:?}");
+        assert!(room.requests_in(5.0).is_empty());
+    }
+}
+
+/// The request to be on top may still wait for the program then.
+#[test]
+fn a_floating_window_that_fills_the_screen_at_once_does_not_end_up_on_top() {
+    let mut room = Room::with(VIDEO, |_| {});
+    let video = room.desktop().open("video");
+    room.desktop().window(video).mood = Mood::Busy;
+    room.wait(0.3);
+    room.act("toggle-fullscreen");
+    room.desktop().window(video).mood = Mood::Obedient;
+    room.wait(3.0);
+    assert!(!room.is_on_top(video));
+}
+
 #[test]
 fn a_floating_window_is_not_on_top_of_a_game_that_is_left_alone() {
     let config = format!("{VIDEO}[[rule]]\napp-id = \"game\"\nignore = true");

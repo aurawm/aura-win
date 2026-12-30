@@ -138,6 +138,8 @@ pub struct Manager<O> {
     grasp: Option<Grasp>,
     /// Those that aura-win is not allowed to move.
     forbidden: HashSet<Handle>,
+    /// Those that aura-win has put on top of all others, for as long as it has not undone that.
+    raised: HashSet<Handle>,
     focus: Focus,
     /// What Windows and the shell did not agree about last: who has the focus.
     disagreed: Option<(Handle, Option<WindowId>)>,
@@ -184,6 +186,7 @@ impl<O: Os> Manager<O> {
             minimised: Minimised::default(),
             grasp: None,
             forbidden: HashSet::new(),
+            raised: HashSet::new(),
             focus: Focus::default(),
             disagreed: None,
             screens: Screens::default(),
@@ -392,7 +395,9 @@ impl<O: Os> Manager<O> {
         let os = &self.os;
         self.remembered
             .retain(|handle, _| os.look(*handle).is_some());
-        self.forbidden.retain(|handle| os.look(*handle).is_some());
+        for windows in [&mut self.forbidden, &mut self.raised] {
+            windows.retain(|handle| os.look(*handle).is_some());
+        }
         self.forget_restored();
     }
 
