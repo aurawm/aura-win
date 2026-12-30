@@ -13,6 +13,10 @@ headings that have no entries for a release.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.1] - 2026-12-31
+
+The first release.
+
 ### Added
 
 - Tiles, ten workspaces per screen, floating windows, fullscreen and a scratchpad for the
@@ -98,3 +102,6 @@ headings that have no entries for a release.
   while a game loads.
 - The program `aura` with the commands `start`, `run`, `stop`, `do`, `state`, `windows` and
   `rescue`.
+
+[Unreleased]: https://github.com/aurawm/aura-win/compare/v0.1.0-alpha.1...HEAD
+[0.1.0-alpha.1]: https://github.com/aurawm/aura-win/releases/tag/v0.1.0-alpha.1

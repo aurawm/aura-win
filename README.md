@@ -3,6 +3,14 @@
 A tiling window manager for Windows with the core of
 [aura](https://github.com/aurawm/aura).
 
+![Windows open as tiles, move, get larger, become tabs and float. Then the picture slides to another
+workspace and to another screen of the same one, and the overview shows all of them at
+once.](docs/trailer.webp)
+
+The film has larger letters than usual and `glide-time = 350`, so that one can see what happens.
+
+aura-win is an alpha: expect rough edges, and the configuration may still change.
+
 ## Overview
 
 aura-win arranges the windows of your programs as tiles, on ten workspaces per screen, and
@@ -12,14 +20,20 @@ been tried yet.
 
 ## Getting Started
 
-You need Windows 11 and Rust 1.88 or later. Quit other tiling window managers first, because
-two of them fight over the same windows and keys.
+You need Windows 11. Quit other tiling window managers first, because two of them fight over the
+same windows and keys.
+
+Download the zip file from the [latest release](https://github.com/aurawm/aura-win/releases), unpack
+it to a folder where it can stay, and open a terminal there:
 
 ```sh
-cargo build --release
-target\release\aura windows   # lists what it would manage, and changes nothing
-target\release\aura run       # manages windows until you press ctrl+c or alt+shift+e
+.\aura windows   # lists what it would manage, and changes nothing
+.\aura run       # manages windows until you press ctrl+c or alt+shift+e
 ```
+
+Nobody has signed `aura.exe`, so Windows may warn you when you start it for the first time. To build
+it yourself instead, you need Rust 1.88 or later. `cargo build --release` puts it into
+`target\release`.
 
 `aura start` does the same in the background, and `aura stop` ends it. All windows go
 back to where they were. `aura --help` lists all commands.

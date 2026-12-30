@@ -9,7 +9,7 @@ Report privately at GitHub, where only you and the maintainers can read it:
 
 ## Scope and Response
 
-- Affected versions: only the latest release gets fixes. Until there is one, that is `main`.
+- Affected versions: only the latest release gets fixes, also if it is an alpha.
 - Expected acknowledgement: there is no promise of how long an answer takes.
 - Disclosure process: a report stays private until there is a fix. Then both are published
   together, as a security advisory on GitHub.
