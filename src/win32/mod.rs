@@ -30,6 +30,7 @@ mod panel;
 mod pipe;
 mod process;
 mod raw;
+mod registry;
 mod run;
 mod scenery;
 mod screens;

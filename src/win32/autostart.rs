@@ -5,17 +5,17 @@
 //! one can turn it off as well. They keep that in another place, which is not documented. So
 //! it is only read here: what somebody has turned off there stays off.
 
-use std::ffi::c_void;
 use std::fmt::{Display, Formatter};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
+use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows_sys::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_ROUTINE_FLAGS, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
-    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW,
+    RegSetKeyValueW,
 };
 
+use super::registry::{check, read};
 use super::run::Options;
 use super::{narrow, wide};
 
@@ -130,11 +130,11 @@ impl Autostart {
     }
 
     pub fn status(&self) -> Result<Status> {
-        let Some(command) = read(&self.list, RRF_RT_REG_SZ)? else {
+        let Some(command) = read(&self.list, NAME, RRF_RT_REG_SZ)? else {
             return Ok(Status::Off);
         };
         let command = narrow(&command);
-        let switch = read(&self.switches, RRF_RT_REG_BINARY)?;
+        let switch = read(&self.switches, NAME, RRF_RT_REG_BINARY)?;
         // All that is known about it is that the first byte is odd for what is turned off.
         let is_off = switch.is_some_and(|data| data.first().is_some_and(|first| first & 1 == 1));
         Ok(match is_off {
@@ -144,46 +144,11 @@ impl Autostart {
     }
 }
 
-fn check(result: WIN32_ERROR) -> std::io::Result<()> {
-    match result {
-        ERROR_SUCCESS => Ok(()),
-        code => Err(std::io::Error::from_raw_os_error(code as i32)),
-    }
-}
-
-/// What is stored for aura-win in a key of the user, if there is anything.
-fn read(key: &str, kind: REG_ROUTINE_FLAGS) -> Result<Option<Vec<u16>>> {
-    let (path, name) = (wide(key), wide(NAME));
-    let get = |data: *mut c_void, size: &mut u32| {
-        // SAFETY: both texts end with a zero. Windows writes no more than `size` bytes, which
-        // is how many there are, and only says how many it takes if there are none.
-        unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                path.as_ptr(),
-                name.as_ptr(),
-                kind,
-                std::ptr::null_mut(),
-                data,
-                size,
-            )
-        }
-    };
-    let mut size = 0;
-    match get(std::ptr::null_mut(), &mut size) {
-        ERROR_FILE_NOT_FOUND => return Ok(None),
-        result => check(result).with_context(|| format!("cannot read {key}"))?,
-    }
-    let mut data = vec![0_u16; (size as usize).div_ceil(size_of::<u16>())];
-    check(get(data.as_mut_ptr().cast(), &mut size))
-        .with_context(|| format!("cannot read {key}"))?;
-    Ok(Some(data))
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Registry::{REG_BINARY, RegDeleteTreeW};
 
     use super::*;
