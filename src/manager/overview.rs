@@ -124,6 +124,7 @@ impl<O: Os> Manager<O> {
             return Ok(self.is_cursor_elsewhere());
         }
         ensure!(!self.is_in_hand(), "a window is in the hand");
+        ensure!(!self.is_unsettled, "monitors come and go");
         let focused = self.shell.focused().and_then(|id| self.apps.get(&id));
         self.viewing = Viewing {
             before: [self.os.foreground(), focused.map(|app| app.handle)],

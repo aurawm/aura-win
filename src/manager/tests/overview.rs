@@ -349,6 +349,24 @@ fn it_goes_when_monitors_change() {
 }
 
 #[test]
+fn it_does_not_open_while_monitors_come_and_go() {
+    let mut room = Room::new();
+    room.open("a");
+    room.desktop().monitors.push(monitor("B", 1920.0));
+    room.wait(0.1);
+    let now = room.desktop().now;
+    for _ in 0..3 {
+        assert!(room.manager.perform(&Action::Overview, now).is_err());
+        room.manager.touch(Touch::Move(WHOLE.center()), now);
+        assert!(!room.is_open());
+    }
+    room.wait(2.0);
+    assert!(!room.is_open());
+    room.act("overview");
+    assert!(room.is_open());
+}
+
+#[test]
 fn a_window_goes_to_another_screen() {
     let mut room = Room::with("", |desktop| desktop.monitors.push(monitor("B", 1920.0)));
     let a = room.open("a");
