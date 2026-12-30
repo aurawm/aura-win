@@ -13,8 +13,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::glide::SLOW;
+use crate::photo::Photo;
 use crate::program;
-use crate::stage::{Photo, Stage, is_behind, until, wait};
+use crate::stage::{Stage, is_behind, until, wait};
 use crate::status::LISTENER;
 
 const MIDDLE: u32 = 4;

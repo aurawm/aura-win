@@ -6,8 +6,9 @@ use aura_win::manager::{Handle, Os};
 use aura_win::win32::Win32;
 
 use crate::glide::SLOW;
+use crate::photo::Photo;
 use crate::program;
-use crate::stage::{Photo, Stage, is_behind, until, wait};
+use crate::stage::{Stage, is_behind, until, wait};
 
 const BOTH: [&str; 2] = ["app 0", "app 1"];
 

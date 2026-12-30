@@ -13,7 +13,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::w;
 
-use crate::stage::{HOLE, Photo, Stage, is_behind, until, wait};
+use crate::photo::{HOLE, Photo};
+use crate::stage::{Stage, is_behind, until, wait};
 
 const WITH: &str = "wallpaper = true";
 const WITHOUT: &str = "wallpaper = false";

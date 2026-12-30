@@ -10,8 +10,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::glide::SLOW;
+use crate::photo::{Photo, colors};
 use crate::program;
-use crate::stage::{Photo, Stage, click, colors, is_behind, is_close, until, wait};
+use crate::stage::{Stage, click, is_behind, is_close, until, wait};
 
 const HEIGHT: f64 = 26.0;
 /// The background, the tab that is shown, and its title.

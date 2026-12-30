@@ -18,6 +18,7 @@ mod looks;
 mod minimise;
 mod mouse;
 mod overview;
+mod photo;
 mod program;
 mod slide;
 mod stage;

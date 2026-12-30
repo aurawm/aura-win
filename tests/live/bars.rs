@@ -7,7 +7,8 @@ use aura_win::manager::Os;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SetWindowPos};
 
-use crate::stage::{BAR, Stage, click, colors, is_behind, is_close, until, wait};
+use crate::photo::colors;
+use crate::stage::{BAR, Stage, click, is_behind, is_close, until, wait};
 
 /// The background, the title, and the workspace that is shown.
 const COLORS: [u32; 3] = [0x001f_1514, 0x00f5_cac0, 0x00ff_cf7d];

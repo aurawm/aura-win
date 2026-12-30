@@ -9,8 +9,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE;
 
 use crate::glide::SLOW;
 use crate::overview::over_the_edge;
+use crate::photo::Photo;
 use crate::program;
-use crate::stage::{Photo, Stage, is_close, until, wait};
+use crate::stage::{Stage, is_close, until, wait};
 
 const BOTH: [&str; 2] = ["a 0", "b 1"];
 /// To another part of a workspace, or to another workspace, and back.

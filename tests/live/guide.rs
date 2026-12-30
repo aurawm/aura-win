@@ -5,7 +5,8 @@ use aura_win::manager::{Handle, Os};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_LBUTTONDOWN};
 
-use crate::stage::{Stage, colors, until, wait};
+use crate::photo::colors;
+use crate::stage::{Stage, until, wait};
 
 fn open(stage: &Stage) -> (Handle, Rect) {
     stage.act("show-keys");

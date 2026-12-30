@@ -5,8 +5,9 @@ use std::time::Instant;
 use aura_win::geom::{Rect, vec2};
 use aura_win::manager::{Handle, Os};
 
+use crate::photo::{HOLE, Photo};
 use crate::program;
-use crate::stage::{HOLE, Photo, Stage, is_close, until, wait};
+use crate::stage::{Stage, is_close, until, wait};
 
 /// So slow that there is time for enough photos, even while a game keeps the graphics card busy.
 pub const SLOW: &str = "[layout]\nglide-time = 600";

@@ -5,7 +5,8 @@ use std::time::Instant;
 use aura_win::geom::vec2;
 use aura_win::manager::{Handle, Os};
 
-use crate::stage::{Photo, Stage, click, until, wait};
+use crate::photo::Photo;
+use crate::stage::{Stage, click, until, wait};
 
 /// Only icons, from the left edge on: 16 px large, with 10 px around them.
 const ICONS: &str = "[bar]\nposition = \"bottom\"\nleft = [\"windows\"]\nmiddle = []\nright = []";
