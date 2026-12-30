@@ -603,13 +603,20 @@ impl<O: Os> Manager<O> {
             Some(_) => window == foreground,
             None => foreground.is_some_and(|window| self.os.is_desktop(window)),
         };
-        if has_it {
+        if has_it || self.is_left_behind(window) {
             return;
         }
         self.focus.wish(window, foreground, lost, self.now);
         // Whatever comes after this is something else.
         self.disagreed = None;
         self.os.give_focus(window);
+    }
+
+    /// Whether a window is on a virtual desktop that the user has just left. Windows would take them
+    /// back there to give it the focus.
+    fn is_left_behind(&self, window: Option<Handle>) -> bool {
+        let look = window.and_then(|window| self.os.look(window));
+        look.is_some_and(|look| look.is_cloaked)
     }
 
     /// Gives the focus back to the window that should have it, after something of aura-win itself
@@ -637,6 +644,7 @@ impl<O: Os> Manager<O> {
         });
         let window = match self.focus.look(front, self.now) {
             Turn::Nothing => return,
+            Turn::Ask(window) if self.is_left_behind(window) => return self.focus.forget_wish(),
             Turn::Ask(window) => return self.os.give_focus(window),
             // It has got it after somebody has gone back already.
             Turn::Came(window) if self.os.is_overview(window) => {

@@ -342,6 +342,39 @@ fn windows_that_went_to_another_virtual_desktop_come_back_to_their_workspace() {
     assert_eq!(room.window(b).cell().workspace, 1);
 }
 
+/// Windows would show the old one again to give the focus to a window there.
+#[test]
+fn nobody_is_taken_back_from_another_virtual_desktop() {
+    let mut room = Room::new();
+    let windows = [room.open("a"), room.open("b"), room.open("c")];
+    {
+        let mut desktop = room.desktop();
+        for window in windows {
+            desktop.window(window).look.is_cloaked = true;
+        }
+        desktop.foreground = Some(DESKTOP);
+    }
+    let requests = room.requests_in(2.0);
+    let is_for_window = |request: &String| request.starts_with("focus Some");
+    assert!(!requests.iter().any(is_for_window), "{requests:?}");
+}
+
+#[test]
+fn nobody_is_taken_back_by_a_wish_from_before_they_left() {
+    let mut room = Room::new();
+    let (a, b) = (room.open("a"), room.open("b"));
+    // Windows may need to be asked more than once, as after the end of a program.
+    room.desktop().is_focus_locked = true;
+    room.desktop().close(b);
+    room.desktop().foreground = Some(DESKTOP);
+    let requests = room.requests_in(0.02);
+    assert!(requests.contains(&format!("focus {:?}", Some(a))));
+    room.desktop().window(a).look.is_cloaked = true;
+    let requests = room.requests_in(2.0);
+    let is_for_window = |request: &String| request.starts_with("focus Some");
+    assert!(!requests.iter().any(is_for_window), "{requests:?}");
+}
+
 #[test]
 fn dialogs_float_where_they_open_and_go_with_their_window() {
     let mut room = Room::new();
