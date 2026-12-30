@@ -484,12 +484,6 @@ impl Shell {
         (self.windows.get(&id)).is_some_and(|w| w.closing.is_none() && self.is_in_reach(w.cell))
     }
 
-    /// Whether there is one window that moves, and only one.
-    pub fn is_one_moving(&self) -> bool {
-        let bodies = self.windows.keys().filter_map(|id| self.world.body(*id));
-        bodies.filter(|body| body.is_awake()).count() == 1
-    }
-
     fn fullscreen(&self, id: WindowId) -> Option<Fullscreen> {
         let window = self.windows.get(&id)?;
         let fullscreen = self.cells[window.cell].fullscreen;
@@ -534,11 +528,6 @@ impl Shell {
         self.world
             .body(id)
             .is_some_and(|body| body.lift() > AIRBORNE)
-    }
-
-    /// Whether any window is, so that it may hit something soon.
-    pub fn is_any_airborne(&self) -> bool {
-        self.windows.keys().any(|id| self.is_airborne(*id))
     }
 
     /// Whether a window belongs in front of the tiles.

@@ -300,18 +300,6 @@ impl Shell {
         usable.size() + vec2(gap, gap)
     }
 
-    /// The area that a window covers if it has the whole screen to itself.
-    pub fn whole_screen(&self, id: WindowId) -> Option<Rect> {
-        let cell = self.windows.get(&id)?.cell;
-        let area = self.area_around(cell.workspace);
-        // One that leaves gets its border back on the way.
-        let offset = match self.is_shown(cell.workspace) {
-            true => self.offset(cell),
-            false => Vec2::ZERO,
-        };
-        Some(area.translated(offset))
-    }
-
     /// The screen at `point`, or the closest one, the cell that is shown there, and which
     /// point that is if the cell has the screen to itself.
     pub(super) fn locate(&self, point: Vec2) -> Option<(usize, CellId, Vec2)> {
