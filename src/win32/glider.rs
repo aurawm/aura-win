@@ -197,8 +197,9 @@ impl Shared {
             wait_until_seen();
             curtain.count();
             stills.count();
-            let trips = self.lock();
-            stills.release(|still| trips.needs(still));
+            // The compositor may take its time, and nobody else is to wait for it.
+            let needed = self.lock().stills();
+            stills.release(|still| needed.contains(&still));
         }
         curtain.close()?;
         let after = |time: f64| (time - start) * 1000.0;
@@ -323,9 +324,11 @@ impl Glider {
         self.shared.lock().all.contains_key(&window)
     }
 
-    /// Whether a window has been asked to go where it belongs. That takes until nobody sees it.
+    /// Whether a window has been asked to go where it belongs. That takes until nobody sees it, but
+    /// not for too long: the thread may have to wait for the compositor, so this does not rely on it.
     pub fn has_asked(&self, window: Handle) -> bool {
-        let trips = self.shared.lock();
+        let mut trips = self.shared.lock();
+        obey(trips.ask_overdue(clock(), real_place_of));
         let trip = trips.all.get(&window);
         trip.is_none_or(Trip::has_been_asked)
     }

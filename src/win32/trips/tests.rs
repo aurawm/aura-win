@@ -212,7 +212,7 @@ fn a_window_has_to_wait_for_its_still() {
         scene.trips.go_on(0.1, |_| Some(FROM));
         assert!(scene.trips.ask(Some(SCREEN), |_| Some(FROM)).is_empty());
     }
-    assert!(scene.trips.needs(STILL) && scene.trips.without_still().is_empty());
+    assert!(scene.trips.stills().contains(&STILL) && scene.trips.without_still().is_empty());
     scene.trips.freeze(STILL);
     let orders = scene.trips.ask(Some(SCREEN), |_| Some(FROM));
     assert_eq!(orders, [(WINDOW, TO)]);
@@ -234,7 +234,7 @@ fn a_bar_that_gets_wider_has_a_still_as_well() {
     scene.trips.go_on(0.1, |_| Some(FROM));
     assert!(scene.trips.ask(Some(larger), |_| Some(FROM)).is_empty());
     scene.trips.freeze(OTHER);
-    assert!(scene.trips.needs(OTHER) && scene.trips.without_still().is_empty());
+    assert!(scene.trips.stills().contains(&OTHER) && scene.trips.without_still().is_empty());
     let orders = scene.trips.ask(Some(larger), |_| Some(FROM));
     assert_eq!(orders, [(WINDOW, TO), (BAR, above(TO))]);
     let mut of_bar = |now| {
@@ -382,6 +382,25 @@ fn a_window_that_is_sent_again_and_again_does_not_wait_longer() {
         !scene.trips.ask(None, |_| Some(FROM)).is_empty()
     });
     assert!(is_asked && scene.now < 1.5, "{:.1} s", scene.now);
+}
+
+/// Whoever makes the pictures waits for the compositor, and that may take a minute if it has much to
+/// do.
+#[test]
+fn a_window_hears_of_its_place_in_time_even_if_no_picture_comes() {
+    let mut scene = Scene::new(0.0);
+    let real = |_| Some(FROM);
+    scene.trips.go_on(0.1, real);
+    assert!(scene.trips.ask_overdue(0.9, real).is_empty());
+    assert_eq!(scene.trips.ask_overdue(1.1, real), [(WINDOW, TO)]);
+    assert!(scene.trips.ask_overdue(1.2, real).is_empty());
+    // Its program draws by now. A still would keep that in front of what it has drawn in the end,
+    // also if somebody has begun with one before.
+    assert!(scene.trips.without_still().is_empty());
+    scene.trips.take_still(WINDOW, Some(STILL));
+    assert!(scene.trips.stills().is_empty());
+    // Once pictures come again it has been there for long, and there is nothing left to see.
+    assert!(scene.trips.go_on(20.0, |_| Some(TO)).is_empty());
 }
 
 /// Its program may move it all the time.
