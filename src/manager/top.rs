@@ -78,14 +78,15 @@ impl<O: Os> Manager<O> {
         app.level = Some(level);
     }
 
-    /// When a window may have arrived that has to be on top then.
+    /// When a window may have arrived that has to be on top then. If nobody has asked for that yet,
+    /// it was still on its way at the last look. It may be there by now, and nobody would say so.
     pub(super) fn level_due(&self) -> Option<f64> {
-        let mut apps = self.apps.iter();
+        let mut apps = self.apps.iter().filter(|(_, app)| app.is_at_hand());
         let waits = apps.any(|(id, app)| {
             let is_wrong = self.level(*id).is_some_and(|it| it != app.look.is_on_top);
-            is_wrong && self.os.is_on_its_way(app.handle)
+            is_wrong && app.level.is_none()
         });
-        waits.then_some(self.now + ON_ITS_WAY)
+        waits.then_some(self.looked_at + ON_ITS_WAY)
     }
 
     // --- games -------------------------------------------------------------

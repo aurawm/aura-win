@@ -96,8 +96,7 @@ impl<O: Os> Manager<O> {
     }
 
     fn apply_to(&mut self, id: WindowId) {
-        let app = &self.apps[&id];
-        if app.hand.is_some() || app.missing.is_some() || app.retreat.is_some() {
+        if !self.apps[&id].is_at_hand() {
             return;
         }
         if let Some(goal) = self.goal(id) {

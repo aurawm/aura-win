@@ -202,6 +202,29 @@ fn a_floating_window_that_fills_the_screen_does_not_stay_on_top() {
     }
 }
 
+/// It has to be there first, and only a look finds that it is.
+#[test]
+fn a_window_that_has_glided_is_on_top_soon_even_if_the_mouse_never_rests() {
+    let mut config = without_bar("");
+    config.layout.glide_time = 150;
+    let mut room = Room::with_config(config, |_| {});
+    room.open("a");
+    let b = room.open("b");
+    room.wait(1.0);
+    room.has_events = false;
+    let now = room.desktop().now;
+    let action = "toggle-floating".parse().unwrap();
+    room.manager.perform(&action, now).unwrap();
+    let middle = room.frame(b).center();
+    for step in 0..50 {
+        room.desktop().cursor = middle + vec2(f64::from(step % 2), 0.0);
+        let now = room.desktop().now;
+        room.manager.point(now);
+        room.wait(FRAME);
+    }
+    assert!(room.is_on_top(b));
+}
+
 /// The request to be on top may still wait for the program then.
 #[test]
 fn a_floating_window_that_fills_the_screen_at_once_does_not_end_up_on_top() {

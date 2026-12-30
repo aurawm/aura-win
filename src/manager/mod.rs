@@ -122,6 +122,11 @@ impl App {
             leads: false,
         }
     }
+
+    /// Whether Windows can be asked to do something with it now, and nobody holds it.
+    fn is_at_hand(&self) -> bool {
+        self.hand.is_none() && self.missing.is_none() && self.retreat.is_none()
+    }
 }
 
 #[derive(Debug)]
@@ -162,6 +167,9 @@ pub struct Manager<O> {
     /// Up to when time has passed there as well.
     ticked_at: f64,
     now: f64,
+    /// When somebody has looked at all managed windows last. The mouse sets the clock as well, but
+    /// then nobody does that.
+    looked_at: f64,
     /// When windows only change because somebody wants that, as far as anybody knows.
     calm_at: f64,
     /// Where the cursor was when the mouse has said something last, or aura-win has moved it.
@@ -206,6 +214,7 @@ impl<O: Os> Manager<O> {
             viewing: Viewing::default(),
             sliding: Sliding::default(),
             now: 0.0,
+            looked_at: 0.0,
         }
     }
 
@@ -239,7 +248,7 @@ impl<O: Os> Manager<O> {
     /// Looks at the desktop and does something about what is not as it should be. `now` is
     /// in seconds and never goes back.
     pub fn reconcile(&mut self, now: f64) {
-        self.now = now;
+        (self.now, self.looked_at) = (now, now);
         self.look_at_screens();
         if self.shell.screens().is_empty() {
             return;
@@ -261,7 +270,7 @@ impl<O: Os> Manager<O> {
     /// Looks only at what is managed already, which takes much less time. That is for as long
     /// as somebody moves or resizes a window.
     pub fn follow(&mut self, now: f64) {
-        self.now = now;
+        (self.now, self.looked_at) = (now, now);
         self.look_at_apps();
         self.follow_cursor();
         self.learn_sizes();
@@ -293,7 +302,7 @@ impl<O: Os> Manager<O> {
             .chain(self.screens.due())
             .chain(self.stacking.1.due())
             .chain(self.level_due().filter(|_| !self.is_unsettled))
-            .chain(self.is_in_hand().then_some(self.now + IN_HAND))
+            .chain(self.is_in_hand().then_some(self.looked_at + IN_HAND))
             .min_by(f64::total_cmp)
     }
 

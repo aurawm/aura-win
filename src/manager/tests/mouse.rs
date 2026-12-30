@@ -340,6 +340,30 @@ fn what_is_next_to_an_edge_follows_it() {
     assert!((room.frame(left).w - 895.0).abs() <= 1.0);
 }
 
+/// Windows does not say that a window moves, so somebody has to look. But the mouse that moves it
+/// says something all the time, and that must not keep anybody from looking.
+#[test]
+fn what_is_next_to_an_edge_keeps_up_with_a_mouse_that_never_rests() {
+    let mut room = Room::new();
+    let [left, right, _] = room.three();
+    room.take(left, vec2(945.0, 500.0));
+    room.has_events = false;
+    let (start, cursor) = (room.frame(left), room.desktop().cursor);
+    let mut furthest = 0.0_f64;
+    for step in 1..=80 {
+        let by = vec2(5.0 * f64::from(step), 0.0);
+        room.desktop().cursor = cursor + by;
+        let wider = Rect::from_min_size(start.min(), start.size() + by);
+        room.desktop().window(left).set_frame(wider);
+        let now = room.desktop().now;
+        room.manager.point(now);
+        room.wait(FRAME);
+        let gap = room.frame(right).x - room.frame(left).max().x;
+        furthest = furthest.max((gap - 10.0).abs());
+    }
+    assert!(furthest <= 40.0, "{furthest} px behind");
+}
+
 #[test]
 fn a_corner_moves_both_edges_even_if_one_of_them_comes_later() {
     let mut room = Room::new();

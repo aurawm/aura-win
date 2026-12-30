@@ -139,6 +139,27 @@ fn a_tile_is_resized_at_the_closest_corner() {
     assert_eq!(room.frame(right).w, RIGHT.w - 150.0);
 }
 
+/// Between two looks only the window in the hand is looked at. The others must not have to wait for
+/// the mouse to rest.
+#[test]
+fn the_others_keep_up_with_a_mouse_that_never_rests() {
+    let mut room = Room::new();
+    let [left, right] = room.pair();
+    let at = LEFT.max() - vec2(20.0, 200.0);
+    room.grasp(left, at, Purpose::Resize);
+    room.has_events = false;
+    let mut furthest = 0.0_f64;
+    for step in 1..=80 {
+        room.desktop().cursor = at + vec2(5.0 * f64::from(step), 0.0);
+        let now = room.desktop().now;
+        room.manager.pull(now);
+        room.wait(FRAME);
+        let gap = room.frame(right).x - room.frame(left).max().x;
+        furthest = furthest.max((gap - 10.0).abs());
+    }
+    assert!(furthest <= 20.0, "{furthest} px behind");
+}
+
 #[test]
 fn a_floating_window_is_resized_at_the_closest_corner() {
     let mut room = Room::with(FLOATS, |_| {});
