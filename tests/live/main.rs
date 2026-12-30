@@ -284,7 +284,10 @@ fn a_window_is_as_large_when_it_is_maximised_again() {
     until("it is a tile", || stage.is_settled(&["app 0"]));
     wait(2.5);
     let screen = stage.os.monitors()[0].usable;
-    for _ in 0..3 {
+    let mut slowest = Duration::ZERO;
+    // Somebody may not find a size that they like, and that is not a program that fights back.
+    for _ in 0..9 {
+        let start = Instant::now();
         stage.tell("app 0", program::SHOW, SW_MAXIMIZE as usize);
         until(
             "it is below the bar, and not much larger than the screen",
@@ -295,9 +298,15 @@ fn a_window_is_as_large_when_it_is_maximised_again() {
                 look.is_maximised && is_right && look.outer.y == stage.usable().y
             },
         );
+        slowest = slowest.max(start.elapsed());
         stage.tell("app 0", program::SHOW, SW_RESTORE as usize);
         until("it is a tile again", || stage.is_settled(&["app 0"]));
+        // Nobody is faster than that.
+        wait(0.1);
     }
+    // It covers the bar until then.
+    println!("a maximised window made room for the bar after {slowest:?} at the latest");
+    assert!(slowest < Duration::from_millis(500), "{slowest:?}");
 }
 
 /// While aura-win runs, a maximised window makes room for the bar. That is gone afterwards.
