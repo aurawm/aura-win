@@ -79,7 +79,9 @@ window is sharp there. Windows only glide on the screen where they are already, 
 somebody holds an edge or that window, or while monitors change. Nor does one that has just opened
 or come back: Windows shows that in front of everything, so one would see it twice. If anything
 about this does not work, they jump. A window that has not heard of its place after 1 s hears of it
-anyway, and one that never rests does not keep the curtain for longer than that.
+anyway, and one that never rests does not keep the curtain for longer than that. The thread of the
+glider cannot promise that, because the compositor may keep it waiting for a minute while a lot of
+windows open. So the manager sees to it whenever it asks whether a window has heard.
 
 **What is on top.** Windows that float are always on top, so Windows itself keeps tiles behind them,
 whatever somebody clicks. `manager::top` asks for that with `Os::set_on_top`, and takes it away from

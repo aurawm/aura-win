@@ -254,6 +254,12 @@ impl Trip {
             .for_each(|front| front.turn(is_to_fade, now));
     }
 
+    /// Its program draws from now on, so it is too late for a still that is not there yet.
+    fn forget_stills_to_be(&mut self) {
+        let wanted = self.fronts_mut().filter(|front| **front == Front::Wanted);
+        wanted.for_each(|front| *front = Front::Nothing);
+    }
+
     fn is_bare(&self) -> bool {
         self.fronts().all(|front| front == Front::Nothing)
     }
@@ -446,7 +452,21 @@ impl Trips {
 
     /// Which windows are to go to their place now, because nobody sees that any more.
     pub fn ask(&mut self, safe: Option<Rect>, real: impl Fn(Handle) -> Option<Rect>) -> Vec<Order> {
-        let now = self.last;
+        self.ask_at(self.last, safe, real)
+    }
+
+    /// Which windows are to go to their place now, even if one sees that, because they have waited
+    /// for too long. This does not need a new picture.
+    pub fn ask_overdue(&mut self, now: f64, real: impl Fn(Handle) -> Option<Rect>) -> Vec<Order> {
+        self.ask_at(now, None, real)
+    }
+
+    fn ask_at(
+        &mut self,
+        now: f64,
+        safe: Option<Rect>,
+        real: impl Fn(Handle) -> Option<Rect>,
+    ) -> Vec<Order> {
         let mut orders = Vec::new();
         for (window, trip) in &mut self.all {
             let is_behind = trip.is_behind(safe, self.views.of(trip.screen), now);
@@ -457,6 +477,7 @@ impl Trips {
             }
             if let Some(real) = real(*window) {
                 (trip.from, trip.asked_at) = (real, Some(now));
+                trip.forget_stills_to_be();
                 if trip.leaves {
                     trip.to = real.moved_to(trip.to.min());
                 }
@@ -476,18 +497,20 @@ impl Trips {
         are_waiting.map(|(window, _)| window).collect()
     }
 
-    /// There is a picture that is about to become a still, or none.
+    /// There is a picture that is about to become a still, or none. It may have taken so long that
+    /// nobody wants it any more.
     pub fn take_still(&mut self, window: Handle, picture: Option<Handle>) {
         let new = picture.map_or(Front::Nothing, |picture| Front::Still {
             picture,
             is_still: false,
             fade: Fade::GONE,
         });
-        if let Some(trip) = self.all.get_mut(&window) {
-            trip.front = new;
+        let own = self.all.get_mut(&window).map(|trip| &mut trip.front);
+        if let Some(front) = own.filter(|front| **front == Front::Wanted) {
+            *front = new;
         }
         let bars = self.all.values_mut().filter_map(|trip| trip.bar.as_mut());
-        bars.filter(|tabs| tabs.bar == window)
+        bars.filter(|tabs| tabs.bar == window && tabs.front == Front::Wanted)
             .for_each(|tabs| tabs.front = new);
     }
 
@@ -507,9 +530,11 @@ impl Trips {
         }
     }
 
-    pub fn needs(&self, still: Handle) -> bool {
+    /// The stills that are in front of something.
+    pub fn stills(&self) -> BTreeSet<Handle> {
         let fronts = self.all.values().flat_map(Trip::fronts);
-        { fronts.filter_map(Front::still) }.any(|(picture, _)| picture == still)
+        let stills = fronts.filter_map(Front::still);
+        stills.map(|(picture, _)| picture).collect()
     }
 
     /// Has a bar go along with its window if that is on its way. `place` is where it belongs in
