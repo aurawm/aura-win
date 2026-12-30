@@ -47,6 +47,9 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   the longest answer took 7 ms. With normal priority it was 1.3 s.
 - A flood of 5,000 windows: at most 250 ms for an answer, and all windows in place afterwards.
 - After aura-win is killed, all windows go back. One that hangs meanwhile goes back later.
+- After a crash in the background it starts again, and its windows are tiles again. If that one
+  crashes right away as well, all windows go back and a message says so. Whoever ends the process
+  does not get it back.
 - Opening and closing 200 windows leaves no additional windows, handles or memory behind.
 - With 30 windows and nothing to do, it used no measurable processor time in 10 s. Nor did a bar
   with tabs in 8 s.

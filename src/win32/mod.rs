@@ -11,6 +11,7 @@ mod buttons;
 mod canvas;
 mod clock;
 mod compositor;
+mod crash;
 mod curtain;
 mod desktop;
 mod fade;
@@ -39,9 +40,10 @@ mod trips;
 mod views;
 
 pub use autostart::{Autostart, Status, command as autostart_command};
+pub use crash::watch_over;
 pub use desktop::Win32;
 pub use pipe::ask;
-pub use process::{start, watch_over};
+pub use process::start;
 pub use run::{Options, run};
 
 use std::ffi::OsStr;
@@ -50,6 +52,9 @@ use std::os::windows::ffi::OsStrExt;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
 };
 
 use crate::config::Color;
@@ -109,4 +114,12 @@ fn in_pixels(place: Rect) -> Rect {
 /// Left, top, width and height in whole pixels.
 fn to_pixels(rect: Rect) -> [i32; 4] {
     [rect.x, rect.y, rect.w, rect.h].map(|value| value.round() as i32)
+}
+
+/// Shows a message, and waits until somebody has read it.
+fn show_message(message: &str) {
+    let (text, title) = (wide(message), wide("aura-win"));
+    let style = MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST;
+    // SAFETY: both texts end with a zero and live until somebody has read them.
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), style) };
 }

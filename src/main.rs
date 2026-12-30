@@ -32,7 +32,8 @@ Usage: aura start [--config <file>] [--no-keys]
   windows           list all windows with the names that rules go by, and whether
                     aura-win manages them. This changes nothing
   rescue            bring back windows that are still out of sight although aura-win
-                    does not run any more. That happens by itself if it crashes
+                    does not run any more. If it crashes, that happens by itself, or
+                    aura-win starts again if it was in the background
 
 Options:
   --config <file>   use this instead of %USERPROFILE%\\.config\\aura-win\\config.toml
@@ -73,8 +74,11 @@ fn execute(args: &[&str]) -> Result<()> {
             list_windows();
             Ok(())
         }
-        ["rescue"] => rescue(None),
-        ["rescue", "--after", process] => rescue(Some(process.parse()?)),
+        ["rescue"] => rescue(None, None),
+        ["rescue", "--after", process] => rescue(Some(process.parse()?), None),
+        ["rescue", "--after", process, "--then-start", options @ ..] => {
+            rescue(Some(process.parse()?), Some(&options_in(options)?))
+        }
         ["--default-config"] => {
             print!("{DEFAULT_CONFIG}");
             Ok(())
@@ -104,6 +108,7 @@ fn options_in(args: &[&str]) -> Result<Options> {
             }
             "--no-keys" => options.without_keys = true,
             "--in-background" => options.is_in_background = true,
+            "--after-crash" => options.is_after_crash = true,
             other => bail!("unknown option {other}"),
         }
     }
@@ -138,9 +143,9 @@ fn in_words(status: &Status) -> String {
     }
 }
 
-fn rescue(after: Option<u32>) -> Result<()> {
+fn rescue(after: Option<u32>, options: Option<&Options>) -> Result<()> {
     win32::use_real_pixels();
-    let left = win32::watch_over(after);
+    let left = win32::watch_over(after, options);
     ensure!(left == 0, "{left} windows do not react");
     Ok(())
 }

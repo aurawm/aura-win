@@ -10,7 +10,7 @@
                                                  ▼ trait Os
                                     win32::desktop ─▶ hands, bars, glider, overview (threads)
  feed: a thread that listens to the command for the bar, and rings like the listener
- watchdog: a second process that waits for the first one to end
+ watchdog: a second process that waits for the first one to end, and starts it again after a crash
 ```
 
 ## Components and Ownership
@@ -211,6 +211,13 @@ note as well.
 **Coming back.** Before aura-win first moves a window it attaches a note to it that says where
 it was. When aura-win ends for any reason, whoever is left reads the notes: aura-win itself, the
 watchdog, or `aura rescue`.
+
+**A crash.** aura-win does not go on without one of its threads, because somebody would only notice
+that keys or windows do nothing any more. So a mistake in any of them ends the whole process, after
+a line in the log. The watchdog knows from the exit code whether it was a crash. If aura-win was in
+the background, the watchdog starts it again, and it finds its windows by their notes. If that one
+crashes as well within a minute, the watchdog brings all windows back and says so. All of it is in
+`win32::crash`.
 
 **Keys.** Windows tells aura-win about registered combinations. Only those that it refuses to
 register need a keyboard hook, which is put in place again every 30 seconds. While a window has the

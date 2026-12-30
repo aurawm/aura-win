@@ -2,7 +2,6 @@
 
 use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
-use std::process::Child;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -13,20 +12,18 @@ use anyhow::{Context, Result, bail, ensure};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
-};
 use windows_sys::core::BOOL;
 
 use super::away::{Away, Presence};
 use super::buttons::Buttons;
+use super::crash::{self, Watchdog};
 use super::feed::{Click, Feed};
 use super::guide::{Contents, Guide};
 use super::keyboard::Keyboard;
 use super::listener::{Bell, listen};
 use super::mouse::Mouse;
 use super::pipe::{self, ERROR, OK};
-use super::{Win32, home, overview, process, wide};
+use super::{Win32, home, overview, process, show_message};
 use crate::config::{ACCENT, Action, Config, explain};
 use crate::geom::Vec2;
 use crate::guide::entries;
@@ -110,19 +107,14 @@ fn start_log(is_in_background: bool) -> Result<()> {
             .init(),
         false => log.with_writer(std::io::stderr).init(),
     }
-    std::panic::set_hook(Box::new(|panic| error!("{panic}")));
+    crash::end_after_mistakes();
     Ok(())
 }
 
 /// Shows a message, and does not wait for anybody to read it.
 fn tell(message: String) {
     error!("{message}");
-    let show = move || {
-        let (text, title) = (wide(message), wide("aura-win"));
-        let style = MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST;
-        // SAFETY: both texts end with a zero and live until somebody has read them.
-        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), style) };
-    };
+    let show = move || show_message(&message);
     if let Err(err) = thread::Builder::new().name("message".into()).spawn(show) {
         warn!("cannot show a message: {err}");
     }
@@ -149,18 +141,24 @@ pub struct Options {
     pub is_in_background: bool,
     /// Leaves all keys alone, for people who bind them with another program.
     pub without_keys: bool,
+    /// Instead of another one that has ended because of a mistake.
+    pub is_after_crash: bool,
 }
 
 /// Manages windows until somebody ends it.
 pub fn run(options: Options) -> Result<()> {
     start_log(options.is_in_background)?;
     process::go_first();
+    let watchdog = Watchdog::new(options.clone());
     let config_path = options.config.unwrap_or_else(Config::default_path);
     super::use_real_pixels();
     process::keep_output();
     let (sender, messages) = channel();
     pipe::listen(sender.clone())?;
     info!("aura-win {} starts", env!("CARGO_PKG_VERSION"));
+    if options.is_after_crash {
+        warn!("this one is there after a crash of the last one");
+    }
     let config = Config::load(&config_path).unwrap_or_else(|err| {
         tell(explain(&err, &config_path));
         Config::default()
@@ -189,7 +187,7 @@ pub fn run(options: Options) -> Result<()> {
         buttons,
         mouse,
         bell,
-        watchdog: Watchdog::default(),
+        watchdog,
         start: Instant::now(),
         looked_at: f64::NEG_INFINITY,
         saw_all_at: f64::NEG_INFINITY,
@@ -482,32 +480,6 @@ impl State {
 /// How long to wait at least after a look that took so long, in seconds.
 fn pause_after(took: f64) -> f64 {
     (took * (SHARE - 1.0)).clamp(LEAST_PAUSE, RESYNC)
-}
-
-/// Sees to it that somebody would bring the windows back if this program was gone.
-#[derive(Default)]
-struct Watchdog {
-    child: Option<Child>,
-    started_at: Option<f64>,
-}
-
-impl Watchdog {
-    /// How often to start another one at most, in seconds.
-    const PAUSE: f64 = 60.0;
-
-    fn look(&mut self, now: f64) {
-        let is_there = |child: &mut Child| matches!(child.try_wait(), Ok(None));
-        if self.child.as_mut().is_some_and(is_there) {
-            return;
-        }
-        if self.started_at.is_some_and(|at| now - at < Self::PAUSE) {
-            return;
-        }
-        self.started_at = Some(now);
-        self.child = process::start_watchdog()
-            .inspect_err(|err| warn!("nobody would bring windows back after a crash: {err}"))
-            .ok();
-    }
 }
 
 #[cfg(test)]

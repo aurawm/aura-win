@@ -9,6 +9,7 @@
 mod autostart;
 mod bars;
 mod busy;
+mod crash;
 mod floating;
 mod glide;
 mod guide;
@@ -114,46 +115,6 @@ fn a_program_that_hangs_holds_up_nobody() {
     assert!(longest < 0.1, "{longest}");
     assert!(stage.is_settled(&["app 0"]));
     until("it goes on where it belongs", || stage.is_settled(&both));
-}
-
-#[test]
-fn windows_come_back_after_a_crash() {
-    let mut stage = Stage::new("");
-    stage.open("app", 2);
-    let before = ["app 0", "app 1"].map(|title| stage.look(title).outer);
-    stage.start();
-    until("one is out of sight", || {
-        stage.act("send-to 2");
-        ["app 0", "app 1"]
-            .iter()
-            .any(|title| !stage.is_on_screen(title))
-    });
-    stage.kill();
-    until("both are where they were", || {
-        let now = ["app 0", "app 1"].map(|title| stage.look(title).outer);
-        now.iter()
-            .zip(&before)
-            .all(|(now, before)| is_close(*now, *before))
-    });
-}
-
-#[test]
-fn a_window_that_hangs_during_a_crash_comes_back_later() {
-    let mut stage = Stage::new("");
-    stage.open("app", 1);
-    let before = stage.look("app 0").outer;
-    stage.start();
-    until("it is a tile", || stage.is_settled(&["app 0"]));
-    stage.act("workspace 2");
-    until("it is out of sight", || !stage.is_on_screen("app 0"));
-    stage.tell("app 0", program::FREEZE, 4000);
-    wait(0.1);
-    stage.kill();
-    wait(1.0);
-    assert!(!stage.is_on_screen("app 0"));
-    until("it is where it was", || {
-        is_close(stage.look("app 0").outer, before)
-    });
 }
 
 #[test]

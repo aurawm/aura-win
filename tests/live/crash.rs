@@ -1,0 +1,129 @@
+//! What becomes of the windows, and of aura-win after a crash, and if somebody else ends it.
+
+use aura_win::win32::ask;
+use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+use windows_sys::core::w;
+
+use crate::program;
+use crate::stage::{Stage, is_close, until, wait};
+
+/// What a program ends with after a mistake of its own.
+const CRASHED: u32 = 101;
+
+impl Stage {
+    /// The number of the aura-win that shows a bar here.
+    fn background(&self) -> Option<u32> {
+        let bar = self.screen_bars().first()?.0 as HWND;
+        let mut process = 0;
+        // SAFETY: Windows checks the handle, and writes to a number that is ours.
+        let thread = unsafe { GetWindowThreadProcessId(bar, &raw mut process) };
+        (thread != 0).then_some(process)
+    }
+
+    /// Ends that one. Says which it was.
+    fn end_background(&self, code: u32) -> u32 {
+        let process = self.background().expect("it has a bar");
+        // SAFETY: this is the process of the window on our own desktop, and it is closed again.
+        unsafe {
+            let handle = OpenProcess(PROCESS_TERMINATE, 0, process);
+            assert_ne!(TerminateProcess(handle, code), 0);
+            CloseHandle(handle);
+        }
+        process
+    }
+
+    fn crash(&self) -> u32 {
+        self.end_background(CRASHED)
+    }
+
+    fn has_message(&self) -> bool {
+        // SAFETY: both texts end with a zero.
+        !unsafe { FindWindowW(w!("#32770"), w!("aura-win")) }.is_null()
+    }
+}
+
+#[test]
+fn windows_come_back_after_a_crash() {
+    let mut stage = Stage::new("");
+    stage.open("app", 2);
+    let before = ["app 0", "app 1"].map(|title| stage.look(title).outer);
+    stage.start();
+    until("one is out of sight", || {
+        stage.act("send-to 2");
+        ["app 0", "app 1"]
+            .iter()
+            .any(|title| !stage.is_on_screen(title))
+    });
+    stage.kill();
+    until("both are where they were", || {
+        let now = ["app 0", "app 1"].map(|title| stage.look(title).outer);
+        now.iter()
+            .zip(&before)
+            .all(|(now, before)| is_close(*now, *before))
+    });
+}
+
+#[test]
+fn a_window_that_hangs_during_a_crash_comes_back_later() {
+    let mut stage = Stage::new("");
+    stage.open("app", 1);
+    let before = stage.look("app 0").outer;
+    stage.start();
+    until("it is a tile", || stage.is_settled(&["app 0"]));
+    stage.act("workspace 2");
+    until("it is out of sight", || !stage.is_on_screen("app 0"));
+    stage.tell("app 0", program::FREEZE, 4000);
+    wait(0.1);
+    stage.kill();
+    wait(1.0);
+    assert!(!stage.is_on_screen("app 0"));
+    until("it is where it was", || {
+        is_close(stage.look("app 0").outer, before)
+    });
+}
+
+#[test]
+fn it_starts_again_after_a_crash_unless_that_does_not_help() {
+    let stage = Stage::new("[layout]\nmargin = 40");
+    stage.open("app", 1);
+    let before = stage.look("app 0").outer;
+    let is_tile = || is_close(stage.frame("app 0"), stage.usable().inset(40.0));
+    let start = stage.command(&format!("start --no-keys --config \"{}\"", stage.config()));
+    assert!(stage.has_ended(start));
+    until("it is a tile", is_tile);
+    let first = stage.crash();
+    // With the same options.
+    until("there is another one", || {
+        stage.background().is_some_and(|now| now != first) && ask("state").is_ok()
+    });
+    until("it is a tile again", is_tile);
+    let log = stage.folder().join("aura-win").join("aura-win.log");
+    let log = std::fs::read_to_string(log).unwrap();
+    assert!(log.contains("after a crash"), "{log}");
+
+    stage.crash();
+    until("it is where it was", || {
+        is_close(stage.look("app 0").outer, before)
+    });
+    until("somebody hears of it", || stage.has_message());
+    assert!(ask("state").is_err() && stage.background().is_none());
+}
+
+#[test]
+fn whoever_ends_it_does_not_get_it_back() {
+    let stage = Stage::new("");
+    stage.open("app", 1);
+    let before = stage.look("app 0").outer;
+    let start = stage.command(&format!("start --no-keys --config \"{}\"", stage.config()));
+    assert!(stage.has_ended(start));
+    until("it has a bar", || stage.background().is_some());
+    // As the task manager does.
+    stage.end_background(1);
+    until("it is where it was", || {
+        is_close(stage.look("app 0").outer, before)
+    });
+    wait(1.0);
+    assert!(ask("state").is_err() && !stage.has_message());
+}

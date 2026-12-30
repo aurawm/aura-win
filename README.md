@@ -22,7 +22,10 @@ target\release\aura run       # manages windows until you press ctrl+c or alt+sh
 ```
 
 `aura start` does the same in the background, and `aura stop` ends it. All windows go
-back to where they were, also after a crash. `aura --help` lists all commands.
+back to where they were. `aura --help` lists all commands.
+
+If it crashes in the background it starts again by itself. If that does not help either, all windows
+go back and a message says where the log is. In a console they go back at once.
 
 `aura autostart on` has Windows start it whenever you sign in, and `aura autostart off`
 ends that. It starts the program from where it is now, so do that again if you move it.
