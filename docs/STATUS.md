@@ -4,8 +4,8 @@ Last reviewed: 2026-12-31
 
 ## Current State
 
-The first step, reliable tiling, is implemented. It is in use on a real desktop, so far for up to
-twelve hours at a time. For eight of those the screens were off.
+The first step, reliable tiling, is implemented, and 0.1.0-alpha.1 is the first release. It is in use
+on a real desktop, so far for up to twelve hours at a time. For eight of those the screens were off.
 
 ## Verified
 
