@@ -239,7 +239,9 @@ impl Room {
             assert_eq!(id.is_some(), is_usable, "{window:?}");
             let Some(id) = id else { continue };
             let shell = &self.manager.shell;
-            if !look.is_maximised {
+            // One that has filled the screen gets it back once somebody sees it as large as others.
+            let is_covering = self.manager.apps[id].large == hand::Large::Covering;
+            if !look.is_maximised && !is_covering {
                 let keeps_it = self.manager.config.title_bars || !look.can_resize;
                 let has_it = look.title_bar == TitleBar::Shown;
                 assert_eq!(has_it, keeps_it, "{window:?}");
