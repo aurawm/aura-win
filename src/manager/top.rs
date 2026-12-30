@@ -32,7 +32,8 @@ impl<O: Os> Manager<O> {
             let is_raised = self.raised.contains(&self.apps.get(&id)?.handle);
             return is_raised.then_some(false);
         }
-        let is_shown = self.shell.is_overview() || self.viewing.is_shown();
+        let is_open = self.shell.is_overview() || self.viewing.is_shown();
+        let is_shown = is_open || self.os.is_overview_there();
         if !window.is_floating() || is_shown || self.shell.is_behind_fullscreen(id) {
             return Some(false);
         }
@@ -79,10 +80,13 @@ impl<O: Os> Manager<O> {
     pub(super) fn level_due(&self) -> Option<f64> {
         let mut apps = self.apps.iter().filter(|(_, app)| app.is_at_hand());
         let waits = apps.any(|(id, app)| {
-            let is_wrong = self.level(*id).is_some_and(|it| it != app.look.is_on_top);
-            is_wrong && app.level.is_none()
+            let wanted = self.level(*id).filter(|it| *it != app.look.is_on_top);
+            let asked = app.level.as_ref().map(|level| level.is_on_top);
+            wanted.is_some() && wanted != asked
         });
-        waits.then_some(self.looked_at + ON_ITS_WAY)
+        // The same goes for the overview, which has to be gone first.
+        let is_leaving = !self.shell.is_overview() && self.os.is_overview_there();
+        (waits || is_leaving).then_some(self.looked_at + ON_ITS_WAY)
     }
 
     // --- games -------------------------------------------------------------

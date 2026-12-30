@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::glide::SLOW;
 use crate::program;
-use crate::stage::{Photo, Stage, until, wait};
+use crate::stage::{Photo, Stage, is_behind, until, wait};
 use crate::status::LISTENER;
 
 const MIDDLE: u32 = 4;
@@ -376,4 +376,37 @@ fn a_window_over_the_edge_of_the_screen_covers_nothing_in_the_next_part() {
     let expected = float.max().x * zoom;
     println!("{} px wide, and {expected} px without borders", own.w);
     assert!((own.w - expected).abs() < 5.0);
+}
+
+/// It would be there twice: itself, and its picture that is still on its way.
+#[test]
+fn a_floating_window_is_not_in_front_of_the_overview_that_goes_away() {
+    let stage = Stage::with(SLOW, 2);
+    let both = ["app 0", "app 1"];
+    until("they are tiles", || stage.is_settled(&both));
+    until("nothing glides", || stage.curtains().is_empty());
+    wait(0.3);
+    stage.act("toggle-floating");
+    let floating = || both.iter().find(|title| stage.look(title).is_on_top);
+    until("one of them floats", || floating().is_some());
+    let window = stage.window(floating().unwrap());
+    until("nothing glides", || stage.curtains().is_empty());
+    stage.open_overview();
+    wait(0.8);
+    let start = Instant::now();
+    stage.act("overview");
+    let mut looks = 0;
+    while let Some(overview) = stage.overview() {
+        let seconds = start.elapsed().as_secs_f64();
+        // It may go away between the two looks.
+        let is_right = is_behind(overview, window) || stage.overview().is_none();
+        assert!(is_right, "it was in front after {seconds:.3} s");
+        looks += 1;
+        wait(0.002);
+    }
+    assert!(looks > 50, "{looks}");
+    let gone = Instant::now();
+    until("it is on top again", || floating().is_some());
+    let took = gone.elapsed().as_secs_f64();
+    assert!(took < 0.2, "{took:.3} s");
 }

@@ -158,6 +158,9 @@ pub trait Os {
     fn show_bars(&mut self, bars: Bars);
     /// It takes the focus when it opens. What is new since the last time glides to its place.
     fn show_overview(&mut self, overview: Overview);
+    /// Whether one sees the overview, also while it goes away. Nobody may put a window on top
+    /// meanwhile, because one would see the window itself in front of its picture.
+    fn is_overview_there(&self) -> bool;
     fn close(&mut self, window: Handle);
     fn move_cursor(&mut self, to: Vec2);
     fn run(&mut self, command: &str);

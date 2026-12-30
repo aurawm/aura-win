@@ -183,6 +183,8 @@ pub struct Desktop {
     pub commands: Vec<String>,
     pub bars: Bars,
     pub overview: Overview,
+    /// Until when one sees it go away.
+    pub overview_leaves: f64,
     /// How many times somebody has said what the overview shows.
     pub shown: usize,
     /// How much later than usual windows hear of something that one is to see, because something
@@ -602,8 +604,16 @@ impl Os for FakeOs {
         if opens && !desktop.is_focus_locked {
             desktop.foreground = Some(OVERVIEW);
         }
+        if desktop.overview.is_open && !overview.is_open {
+            desktop.overview_leaves = desktop.now + overview.time;
+        }
         desktop.overview = overview;
         desktop.shown += 1;
+    }
+
+    fn is_overview_there(&self) -> bool {
+        let desktop = self.0.borrow();
+        desktop.overview.is_open || desktop.now < desktop.overview_leaves
     }
 
     fn close(&mut self, window: Handle) {

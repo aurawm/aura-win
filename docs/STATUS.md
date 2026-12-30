@@ -61,6 +61,7 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   A program that hangs does not hold it up. It leaves nothing behind, and at rest it used at most
   0.016 s of processor time in 5 s. With 8 windows it began after 66 ms the first time and after 30
   to 45 ms from then on. On the way there was a new picture every 16.7 ms, apart from one of 320.
+  A window that floats stays behind it until it is gone, and is on top again less than 0.2 s later.
 - A window that hangs for 7 s: no action took longer than 100 ms to be answered.
 - With four threads as urgent as those of games on the only processor core that aura-win may use,
   the longest answer took 7 ms. With normal priority it was 1.3 s.

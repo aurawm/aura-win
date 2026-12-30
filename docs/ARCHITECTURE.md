@@ -97,6 +97,9 @@ tiles. It also takes it away from windows that float while the overview is open,
 window, and on a screen that is filled by a window that aura-win leaves alone, such as a game. Only
 among those that float or fill the screen it has to put windows in order (`Os::put_below`). A second
 note on each window says whether it was always on top before, and it is so again when it goes home.
+An overview that closes is still to be seen for a moment, and its pictures are on their way to their
+places. A window on top would be there twice then, so `Os::is_overview_there` has it wait until the
+overview is gone.
 
 **Title bars.** `manager::title_bar` has windows lose the title bar that Windows draws
 (`Os::set_title_bar`), and only then sends them to their place, because that depends on their edges.

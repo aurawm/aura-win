@@ -293,6 +293,32 @@ fn a_window_that_is_about_to_come_back_takes_nothing_off_the_top() {
     assert!(room.is_on_top(above) && room.is_on_top(below));
 }
 
+/// One would see it twice: itself, and its picture on the way to its place.
+#[test]
+fn nothing_is_on_top_of_an_overview_that_goes_away() {
+    let mut config = Config::parse(VIDEO).unwrap();
+    config.layout.glide_time = 800;
+    let mut room = Room::with_config(config, |_| {});
+    let [video, _] = ["video", "tile"].map(|name| room.open(name));
+    room.wait(1.0);
+    assert!(room.is_on_top(video));
+    // Only the time tells that it is over.
+    room.has_events = false;
+    room.act("overview");
+    room.wait(1.0);
+    assert!(!room.is_on_top(video));
+    room.act("overview");
+    let end = room.desktop().overview_leaves;
+    let left = end - room.desktop().now;
+    assert!(left > 0.3, "{left}");
+    for _ in 1..(left / FRAME) as u32 {
+        room.wait(FRAME);
+        assert!(!room.is_on_top(video));
+    }
+    room.wait(0.1);
+    assert!(room.is_on_top(video));
+}
+
 #[test]
 fn nothing_is_on_top_of_the_overview() {
     let mut room = Room::with(VIDEO, |_| {});

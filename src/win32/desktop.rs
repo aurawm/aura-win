@@ -521,6 +521,10 @@ impl Os for Win32 {
         }
     }
 
+    fn is_overview_there(&self) -> bool {
+        self.overview.as_ref().is_some_and(OverviewWindow::is_there)
+    }
+
     fn show_overview(&mut self, overview: Overview) {
         if overview.is_open {
             // Otherwise one would see them glide in front of it.

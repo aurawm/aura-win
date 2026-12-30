@@ -9,8 +9,9 @@
 use std::cell::{Cell, RefCell};
 use std::mem::zeroed;
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Result;
 use tracing::{debug, error};
@@ -58,17 +59,22 @@ const BREADTH: f64 = 200.0;
 pub struct OverviewWindow {
     thread: u32,
     news: Sender<Overview>,
+    /// Whether one sees it, or is about to.
+    is_there: Arc<AtomicBool>,
 }
 
 impl OverviewWindow {
     pub fn new(touches: Sender<Message>, hands: Hands) -> Result<Self> {
         let (news, all_news) = channel();
+        let is_there = Arc::new(AtomicBool::new(false));
+        let shown = Arc::clone(&is_there);
         let work = move || {
             TOUCHES.set(Some(touches));
             let stage = Stage {
                 hands,
                 kit: None,
                 view: None,
+                is_there: shown,
             };
             { stage }.work(&all_news);
         };
@@ -78,7 +84,16 @@ impl OverviewWindow {
             Some(procedure),
             work,
         )?;
-        Ok(Self { thread, news })
+        Ok(Self {
+            thread,
+            news,
+            is_there,
+        })
+    }
+
+    /// Whether one sees it, also while it goes away.
+    pub fn is_there(&self) -> bool {
+        self.is_there.load(Ordering::SeqCst)
     }
 
     pub fn show(&self, overview: Overview) {
@@ -88,6 +103,9 @@ impl OverviewWindow {
             0.0
         };
         let overview = Overview { time, ..overview };
+        if overview.is_open {
+            self.is_there.store(true, Ordering::SeqCst);
+        }
         let is_there = self.news.send(overview).is_ok();
         if !is_there || !self.post(SHOW) {
             error!("nobody shows the overview any more");
@@ -136,6 +154,7 @@ struct Stage {
     /// It stays, because it takes longer to make than everything else.
     kit: Option<Kit>,
     view: Option<View>,
+    is_there: Arc<AtomicBool>,
 }
 
 impl Stage {
@@ -154,6 +173,7 @@ impl Stage {
                     // Only the last ones still matter.
                     if let Some(overview) = news.try_iter().last() {
                         self.change(overview);
+                        self.is_there.store(self.view.is_some(), Ordering::SeqCst);
                     }
                 }
                 // SAFETY: Windows has filled in the message.
@@ -194,6 +214,7 @@ impl Stage {
             wait_for_beat();
         } else {
             self.view = None;
+            self.is_there.store(false, Ordering::SeqCst);
         }
     }
 }
