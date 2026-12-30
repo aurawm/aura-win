@@ -37,7 +37,7 @@ differs in how it gets its settings as well, and in `float_at` for windows that 
 - Only `win32` contains `unsafe` code. Nothing else depends on it, apart from `main`.
 - Tests replace `Os` with a desktop that loses events, hangs, refuses and changes monitors.
 - Other programs talk to aura-win through a named pipe that only the same user and
-  administrators can write to. Every session and desktop has its own, and the pipe is also what
+  administrators can open. Every session and desktop has its own, and the pipe is also what
   keeps a second aura-win from starting.
 
 ## Important Flows
