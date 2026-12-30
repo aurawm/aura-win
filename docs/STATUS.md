@@ -198,7 +198,10 @@ With a desktop that only exists in tests:
   animation then.
 - Tools that give windows a glass of another colour while they have no focus, such as DWMBlurGlass:
   windows look a bit darker while a curtain covers them, since live pictures always show the glass
-  of a window with the focus.
+  of a window with the focus. Where such a window is mostly glass, it also gets brighter for less
+  than 0.1 s when the curtain fades: the glass in its picture blurs what is behind the curtain, and
+  that is the window itself. One that gets another size does so twice, because its still fades
+  first. Tests cannot see that, since pictures of a window do not show its glass.
 - Windows of an administrator are left alone, and lie above or below the tiles.
 - Programs cannot ask for all keys, so their user has to give them: with `take-keys` to one window,
   or with a rule to all windows of a program.
