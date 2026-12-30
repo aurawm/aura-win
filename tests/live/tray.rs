@@ -252,8 +252,11 @@ fn it_has_an_icon_that_goes_away_with_it() {
         let mut pairs = now.iter().zip(&before);
         pairs.all(|(now, before)| is_close(*now, *before))
     });
-    // SAFETY: Windows checks the handle.
-    assert_eq!(unsafe { IsWindow(icon.window as HWND) }, 0);
+    // The icon goes a moment before its window.
+    until("its window is gone as well", || {
+        // SAFETY: Windows checks the handle.
+        unsafe { IsWindow(icon.window as HWND) == 0 }
+    });
 }
 
 #[test]
