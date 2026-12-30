@@ -331,6 +331,13 @@ computer that does not answer, so another thread does that, and the window can a
 `PaintDesktop` and `IDesktopWallpaper` know the wallpaper as well, but neither works without
 Explorer.
 
+Explorer also says how much of each screen its taskbar and other bars take, and nobody takes that
+back when it ends. So `win32::leftover` has Windows count all of every screen as usable again. That
+concerns all programs, not only aura-win. It waits for 5 s, because an Explorer that has crashed is
+back by then and says it again, and it does so only once, because another bar may want some room
+later. All desktops share this, so aura-win only does it on the one that has the input. Otherwise
+the tests would take the room of the taskbar from whoever runs them.
+
 **The icon.** Whoever says something about an icon waits for the taskbar, and a menu keeps its
 thread until it is closed. So `win32::tray` has a thread of its own. Explorer forgets all icons when
 it ends, and tells all windows when there is a taskbar again. If the taskbar is only busy, the

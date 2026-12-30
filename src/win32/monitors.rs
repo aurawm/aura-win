@@ -56,6 +56,17 @@ pub fn areas() -> Vec<Rect> {
         .collect()
 }
 
+/// Those where windows cannot use everything.
+pub fn partly_reserved() -> Vec<Rect> {
+    let all = all_infos().into_iter().map(|(_, info)| {
+        let info = info.monitorInfo;
+        (to_rect(info.rcMonitor), to_rect(info.rcWork))
+    });
+    all.filter(|(area, usable)| area != usable)
+        .map(|(area, _)| area)
+        .collect()
+}
+
 impl Monitors {
     pub fn all(&self) -> Vec<Monitor> {
         let mut infos = all_infos();

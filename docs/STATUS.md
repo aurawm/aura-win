@@ -21,6 +21,9 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   answered. A new window was in its place after 27 ms, instead of 11 ms with its title bar (the
   median of 30 windows). Two windows of Alacritty and one of a console, tried once by hand on such a
   desktop, had neither a title bar nor a strip, whatever happened to them, and got it back.
+- Without Explorer all of a real screen was usable again, where 30 px at the top had stayed
+  reserved (`cargo test --lib -- --ignored all_of_every_screen`). On a desktop that nobody sees,
+  aura-win leaves that alone.
 - The wallpaper without Explorer: it is as large as all screens and behind all windows and bars,
   also after a window has gone behind everything. It makes way as soon as there is another shell,
   comes back without it, and goes with aura-win, also after a crash. Pictures of gliding windows
@@ -165,6 +168,11 @@ With a desktop that only exists in tests:
 - Programs that keep the title bar of Windows but have its glass reach into their window may lose
   that glass, also after aura-win has ended, until they are opened again. A rule with
   `title-bar = true` leaves them alone.
+- Whoever maximises and restores a window three times within 10 s may end up with one that reaches
+  over the bottom of the screen or over a bar there, until it is restored and some seconds have
+  passed. aura-win takes it for a window that fights back.
+- A bar of another program that has reserved room while Explorer did not run, before aura-win
+  started, loses it. Windows then lie below that bar.
 - Without Explorer the wallpaper is the same on all monitors, does not change by itself, and does not
   move. A window that goes behind everything is out of sight for up to a second.
 - A floating window that somebody puts there covers the bar of the screen. The bar does not show
@@ -222,6 +230,8 @@ With a desktop that only exists in tests:
   that screen, and what one sees while Explorer ends or starts. Tests have a window that says it is
   the shell instead of the real Explorer. Where Explorer cuts off a picture that does not fit is not
   known either; aura-win cuts off as much on both sides.
+- That aura-win gives back the room of a taskbar on several monitors, and that Explorer reserves it
+  again when it starts.
 - How windows of glass glide on a real screen with `wallpaper = false` and without Explorer. aura-win
   finds the colour that is behind them there, but tests cannot show whether one sees a difference.
 - The overview with several monitors, and with a real mouse. Tests send it clicks as Windows does.

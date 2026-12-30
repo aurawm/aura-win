@@ -21,6 +21,7 @@ use super::crash::{self, Watchdog};
 use super::feed::{Click, Feed};
 use super::guide::{Contents, Guide};
 use super::keyboard::Keyboard;
+use super::leftover::Leftover;
 use super::listener::{Bell, listen};
 use super::mouse::Mouse;
 use super::pipe::{self, ERROR, OK};
@@ -254,6 +255,7 @@ struct State {
     /// Only there once somebody has asked for it.
     guide: Option<Guide>,
     background: Background,
+    leftover: Leftover,
     /// Only there if the user has a command for the bars.
     feed: Option<Feed>,
     _tray: Option<Tray>,
@@ -304,6 +306,7 @@ impl State {
             modifier: None,
             guide: None,
             background: Background::default(),
+            leftover: Leftover::default(),
             feed: None,
             _tray: tray.ok(),
         })
@@ -370,6 +373,7 @@ impl State {
         }
         self.share_keys();
         self.background.see_to(self.manager.config().wallpaper);
+        self.leftover.see_to();
         self.watchdog.look(start);
         self.looked_at = self.now();
         let took = self.looked_at - start;

@@ -121,8 +121,9 @@ aura-win has an icon on the taskbar. A click opens a menu with the overview, the
 keys, the configuration, the log, starting at sign-in, and quitting. Windows may first put the icon
 behind the arrow next to the others. You can drag it out from there.
 
-aura-win also runs without Explorer. Then it shows the wallpaper from the settings of Windows itself,
-and `wallpaper = false` turns that off. Everything else that belongs to Explorer is gone: the
+aura-win also runs without Explorer. Then it shows the wallpaper from the settings of Windows
+itself, and `wallpaper = false` turns that off. Your windows can use the room where the taskbar was,
+a few seconds after Explorer has ended. Everything else that belongs to Explorer is gone: the
 taskbar with all icons, the start menu, and the icons on the desktop. Other programs draw wallpapers
 that move into the window of Explorer, so those do not show either. Explorer also starts whatever is
 to start at sign-in. If it does not run then, `aura autostart on` does nothing.

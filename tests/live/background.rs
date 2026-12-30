@@ -187,3 +187,14 @@ fn windows_glide_in_front_of_the_background() {
     let photo = Photo::of(&stage, curtain).unwrap();
     assert_eq!(photo.at(beside), seen(), "{:06x}", photo.at(beside));
 }
+
+/// Whoever runs the tests sees the same screens, and may have a taskbar there.
+#[test]
+fn a_desktop_that_nobody_sees_does_not_change_the_screens() {
+    let stage = Stage::with(WITH, 1);
+    let before = stage.os.monitors();
+    println!("{before:?}");
+    // It would have done so by then.
+    wait(6.5);
+    assert_eq!(stage.os.monitors(), before);
+}
