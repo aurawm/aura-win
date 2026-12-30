@@ -108,14 +108,17 @@ fn look_for_icons(wanted: &Receiver<Wanted>, found: impl Fn(Found) -> bool) {
     let mut known: HashMap<Handle, (Instant, Vec<u32>)> = HashMap::new();
     let mut size = 0;
     while let Ok(next) = wanted.recv() {
-        // Only the last ones still matter.
-        let next = wanted.try_iter().last().unwrap_or(next);
-        if next.size != size {
-            size = next.size;
-            known.clear();
-        }
-        known.retain(|window, _| next.windows.contains(window));
-        for window in next.windows {
+        // Only the last ones still matter. But whoever draws them has forgotten all that were not
+        // wanted at any time in between.
+        let lists = std::iter::once(next).chain(wanted.try_iter());
+        let last = lists.inspect(|next| {
+            if next.size != size {
+                size = next.size;
+                known.clear();
+            }
+            known.retain(|window, _| next.windows.contains(window));
+        });
+        for window in last.last().unwrap_or_default().windows {
             let last = known.get(&window);
             if last.is_some_and(|(since, _)| since.elapsed() < REFRESH) {
                 continue;
@@ -188,11 +191,9 @@ mod tests {
         look_for_icons(&wanted, |icon| panic!("{icon:?}"));
     }
 
-    /// The shell takes longer for that than everything else here together.
-    #[test]
-    fn the_picture_of_a_program_is_only_looked_up_once() {
-        // SAFETY: nobody else uses this thread, and nobody ever sees the window. It belongs to
-        // this thread, which answers for it.
+    /// A window that nobody ever sees, once the shell knows its icon.
+    fn with_window(check: impl FnOnce(Handle)) {
+        // SAFETY: nobody else uses this thread. The window belongs to it, and it answers for it.
         let window = unsafe {
             CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
             let (parent, none) = (HWND_MESSAGE, null_mut());
@@ -207,8 +208,38 @@ mod tests {
             icon_of(handle, 2, &[]).len() == 4
         });
         assert!(is_there);
-        assert_eq!(icon_of(handle, 2, &[1, 2, 3, 4]), [1, 2, 3, 4]);
+        check(handle);
         // SAFETY: it is ours.
         unsafe { DestroyWindow(window) };
+    }
+
+    /// The shell takes longer for that than everything else here together.
+    #[test]
+    fn the_picture_of_a_program_is_only_looked_up_once() {
+        with_window(|handle| {
+            assert_eq!(icon_of(handle, 2, &[1, 2, 3, 4]), [1, 2, 3, 4]);
+        });
+    }
+
+    /// Whoever draws it has forgotten it as well.
+    #[test]
+    fn a_window_that_was_gone_for_a_moment_gets_its_icon_again() {
+        with_window(|handle| {
+            let wanted = |windows: Vec<Handle>| Wanted { windows, size: 2 };
+            let (sender, all_wanted) = channel();
+            sender.send(wanted(vec![handle])).unwrap();
+            let sender = RefCell::new(Some(sender));
+            let count = std::cell::Cell::new(0);
+            look_for_icons(&all_wanted, |_| {
+                count.set(count.get() + 1);
+                // This thread is busy with one icon while two more lists arrive.
+                if let Some(sender) = sender.take() {
+                    sender.send(wanted(Vec::new())).unwrap();
+                    sender.send(wanted(vec![handle])).unwrap();
+                }
+                true
+            });
+            assert_eq!(count.get(), 2);
+        });
     }
 }
