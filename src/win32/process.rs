@@ -2,6 +2,7 @@
 
 use std::mem::zeroed;
 use std::os::windows::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -44,6 +45,12 @@ pub fn run(command: &str) {
     if let Err(err) = thread::Builder::new().name("spawn".into()).spawn(work) {
         warn!("cannot run anything: {err}");
     }
+}
+
+/// Opens a file with the program that its user has for this kind.
+pub fn open(path: &Path) {
+    // No path on Windows can have quotes in it.
+    run(&format!("\"{}\"", path.display()));
 }
 
 /// Keeps what we read from and write to for ourselves. Otherwise a program that we start has

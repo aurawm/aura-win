@@ -73,7 +73,7 @@ static COUNT: AtomicU32 = AtomicU32::new(0);
 
 pub struct Stage {
     name: String,
-    _desktop: HDESK,
+    desktop: HDESK,
     job: HANDLE,
     pub os: Win32,
     aura: Option<HANDLE>,
@@ -128,7 +128,7 @@ impl Stage {
         std::fs::write(&path, config).unwrap();
         Self {
             name,
-            _desktop: desktop,
+            desktop,
             job,
             os: Win32::new(),
             aura: None,
@@ -361,6 +361,24 @@ impl Stage {
     /// What hides the windows while one sees them glide.
     pub fn curtains(&self) -> Vec<Handle> {
         self.shown("aura-win curtain")
+    }
+
+    /// What hears of clicks on the icon. Nobody ever sees it.
+    pub fn icon_window(&self) -> Option<HWND> {
+        let class = wide("aura-win tray");
+        // SAFETY: the text ends with a zero.
+        let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+        (!hwnd.is_null()).then_some(hwnd)
+    }
+
+    pub fn desktop(&self) -> HDESK {
+        self.desktop
+    }
+
+    /// Has this thread look at one, as long as it has no windows.
+    pub fn go_to(desktop: HDESK) {
+        // SAFETY: Windows checks the handle.
+        assert_ne!(unsafe { SetThreadDesktop(desktop) }, 0, "cannot go there");
     }
 
     /// What shows all parts of a workspace at once.

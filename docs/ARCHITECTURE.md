@@ -10,6 +10,7 @@
                                                  ▼ trait Os
                                     win32::desktop ─▶ hands, bars, glider, overview (threads)
  feed: a thread that listens to the command for the bar, and rings like the listener
+ tray: a thread with the icon on the taskbar and its menu, which sends messages like the keyboard
  watchdog: a second process that waits for the first one to end, and starts it again after a crash
 ```
 
@@ -265,6 +266,14 @@ Tabs divide the line into parts. `win32::status` knows which one a click is for.
 line about it, from a thread that does nothing else, because the command may not listen. aura-win
 itself does nothing with the text, so a title from the web that ends up in there cannot run
 anything.
+
+**The icon.** Whoever says something about an icon waits for the taskbar, and a menu keeps its
+thread until it is closed. So `win32::tray` has a thread of its own. Explorer forgets all icons when
+it ends, and tells all windows when there is a taskbar again. If the taskbar is only busy, the
+thread asks it again after 5 s. A menu needs the focus, or it would stay open after a click
+somewhere else. Afterwards an invisible window would have it, so `Manager::take_focus_back` gives it
+back, unless the choice has opened something that wants it. A program that crashes leaves its icon
+behind, so the watchdog takes that away.
 
 **Dark screens.** Any input switches the screens on again, also when a program makes it up. So
 `screens-off` waits until nobody holds a key any more. And before it gives the focus to a window,

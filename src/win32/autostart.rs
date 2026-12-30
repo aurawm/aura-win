@@ -6,6 +6,7 @@
 //! it is only read here: what somebody has turned off there stays off.
 
 use std::ffi::c_void;
+use std::fmt::{Display, Formatter};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -31,6 +32,19 @@ pub enum Status {
     On(String),
     /// It is in the list, but the settings of Windows have it turned off.
     TurnedOff(String),
+}
+
+impl Display for Status {
+    fn fmt(&self, f: &mut Formatter) -> std::fmt::Result {
+        match self {
+            Self::Off => f.write_str("aura-win does not start when you sign in"),
+            Self::On(command) => write!(f, "aura-win starts when you sign in, with {command}"),
+            Self::TurnedOff(_) => f.write_str(
+                "aura-win does not start when you sign in, because it is turned off in the \
+                 settings of Windows. You can turn it on there, under Apps > Startup",
+            ),
+        }
+    }
 }
 
 /// The list of what starts when the user signs in.
@@ -104,6 +118,14 @@ impl Autostart {
         match result {
             ERROR_FILE_NOT_FOUND => Ok(()),
             _ => check(result).context("cannot change what starts at sign-in"),
+        }
+    }
+
+    /// Turns it off if it is on, and the other way round.
+    pub fn toggle(&self, options: &Options) -> Result<Status> {
+        match self.status()? {
+            Status::On(_) => self.turn_off().map(|()| Status::Off),
+            Status::Off | Status::TurnedOff(_) => self.turn_on(options),
         }
     }
 
@@ -220,6 +242,26 @@ mod tests {
         assert_eq!(list.status().unwrap(), on);
         list.turn_off().unwrap();
         assert_eq!(list.status().unwrap(), Status::Off);
+    }
+
+    #[test]
+    fn one_choice_turns_it_on_and_off() {
+        let fake = Fake::new("toggle");
+        let (list, options) = (&fake.0, Options::default());
+        let line = command(&options).unwrap();
+        assert_eq!(list.toggle(&options).unwrap(), Status::On(line.clone()));
+        assert_eq!(list.toggle(&options).unwrap(), Status::Off);
+        // Only the settings of Windows can turn it on again then.
+        fake.switch(3);
+        assert_eq!(list.toggle(&options).unwrap(), Status::TurnedOff(line));
+    }
+
+    #[test]
+    fn whoever_turned_it_off_in_the_settings_hears_where() {
+        let text = |status: Status| status.to_string();
+        assert!(text(Status::On("this".into())).ends_with("with this"));
+        assert!(text(Status::Off).contains("does not"));
+        assert!(text(Status::TurnedOff("this".into())).contains("Apps > Startup"));
     }
 
     #[test]

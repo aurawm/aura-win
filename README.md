@@ -90,6 +90,10 @@ while ($true) {
 Tabs divide the line into parts. The command can read what the mouse does with them, one line each:
 `2 left` and `2 right` are clicks on the second part, and `2 up` and `2 down` come from the wheel.
 
+aura-win has an icon on the taskbar. A click opens a menu with the overview, the page about the
+keys, the configuration, the log, starting at sign-in, and quitting. Windows may first put the icon
+behind the arrow next to the others. You can drag it out from there.
+
 Several windows can share a slot. Then they have tabs above them, and a click on a tab shows its
 window. To make a tile a tab, use the key or hold it on the middle of another tile for a moment. To
 make a tab a tile again, move it with a key or drag its window away.
@@ -115,7 +119,8 @@ app-id = "mstsc"
 all-keys = true
 ```
 
-To change any of this, copy [resources/config.toml](resources/config.toml) to
+To change any of this, choose "Open configuration" in the menu of the icon. If there is none yet,
+that copies [resources/config.toml](resources/config.toml) to
 `%USERPROFILE%\.config\aura-win\config.toml`. It describes every option and action. In the
 background, aura-win writes its log to `%LOCALAPPDATA%\aura-win\aura-win.log`.
 

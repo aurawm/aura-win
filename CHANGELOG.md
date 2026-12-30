@@ -48,6 +48,9 @@ headings that have no entries for a release.
 - The bar can show the last line that a command of yours has written, next to the time.
   `status-command` in the configuration says which command. It ends together with aura-win, and
   hears of clicks and of the wheel on its text.
+- An icon on the taskbar, with a menu for the overview, the page about the keys, the configuration,
+  the log, starting at sign-in, and quitting. "Open configuration" writes down the defaults first
+  if there is no file yet.
 - Windows that share a slot have tabs with their titles above them. A click on a tab shows its
   window, and a tile that you hold on the middle of another one becomes a tab. `tab-height` in the
   configuration says how high the tabs are, and 0 turns them off.

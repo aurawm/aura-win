@@ -19,6 +19,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::run::{Options, log_path};
+use super::tray::Leftover;
 use super::{home, pipe, process, show_message};
 
 /// What a program in Rust ends with after a mistake.
@@ -94,12 +95,15 @@ fn start_watchdog(options: &Options) -> std::io::Result<Child> {
 /// missing.
 pub fn watch_over(process: Option<u32>, options: Option<&Options>) -> usize {
     let start = Instant::now();
+    let icon = process.and_then(Leftover::of);
     let has_crashed = process.and_then(wait_for).is_some_and(is_crash);
     let options = options.filter(|_| has_crashed);
     let may_help = |options: &&Options| !options.is_after_crash || start.elapsed() > LEAST_LIFE;
     let is_back = options.filter(may_help).is_some_and(start_again);
     // If there is a new one by then, the windows are in its hands.
     let left = home::restore_all(RESCUE_TIME, || !pipe::is_running());
+    // The taskbar may be busy, and the windows are more urgent.
+    icon.into_iter().for_each(Leftover::remove);
     if options.is_some() && !is_back {
         show_message(&format!(
             "aura-win has ended because of a mistake of its own. {} says which.\n\n\

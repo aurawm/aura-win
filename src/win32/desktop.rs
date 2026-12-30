@@ -176,7 +176,7 @@ pub fn shown_windows() -> Vec<HWND> {
 }
 
 /// The thread and the process of a window.
-fn owner_of(hwnd: HWND) -> (u32, u32) {
+pub fn owner_of(hwnd: HWND) -> (u32, u32) {
     let mut process = 0;
     // SAFETY: Windows checks the handle and writes to a number that is ours.
     let thread = unsafe { GetWindowThreadProcessId(hwnd, &raw mut process) };

@@ -120,7 +120,7 @@ fn autostart(args: &[&str]) -> Result<()> {
     let status = match args {
         [] => list.status()?,
         ["on", options @ ..] => match list.turn_on(&options_in(options)?)? {
-            status @ Status::TurnedOff(_) => bail!("{}", in_words(&status)),
+            status @ Status::TurnedOff(_) => bail!("{status}"),
             status => status,
         },
         ["off"] => {
@@ -129,18 +129,8 @@ fn autostart(args: &[&str]) -> Result<()> {
         }
         [other, ..] => bail!("\"aura autostart\" takes on or off, not {other}"),
     };
-    println!("{}", in_words(&status));
+    println!("{status}");
     Ok(())
-}
-
-fn in_words(status: &Status) -> String {
-    match status {
-        Status::Off => "aura-win does not start when you sign in".into(),
-        Status::On(command) => format!("aura-win starts when you sign in, with {command}"),
-        Status::TurnedOff(_) => "aura-win does not start when you sign in, because it is turned \
-             off in the settings of Windows. You can turn it on there, under Apps > Startup"
-            .into(),
-    }
 }
 
 fn rescue(after: Option<u32>, options: Option<&Options>) -> Result<()> {
@@ -206,13 +196,6 @@ mod tests {
             let err = execute(args).unwrap_err().to_string();
             assert!(err.contains(mistake), "{err}");
         }
-    }
-
-    #[test]
-    fn whoever_turned_it_off_in_the_settings_hears_where() {
-        assert!(in_words(&Status::On("this".into())).ends_with("with this"));
-        assert!(in_words(&Status::Off).contains("does not"));
-        assert!(in_words(&Status::TurnedOff("this".into())).contains("Apps > Startup"));
     }
 
     #[test]

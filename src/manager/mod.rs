@@ -607,6 +607,13 @@ impl<O: Os> Manager<O> {
         self.os.give_focus(window);
     }
 
+    /// Gives the focus back to the window that should have it, after something of aura-win itself
+    /// had it.
+    pub fn take_focus_back(&mut self, now: f64) {
+        self.now = now;
+        self.wish_for_focus(false);
+    }
+
     fn follow_focus(&mut self) {
         if self.shell.is_overview() {
             return self.leave_with_focus();

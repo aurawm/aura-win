@@ -36,6 +36,7 @@ mod screens;
 mod status;
 mod still;
 mod tabs;
+mod tray;
 mod trips;
 mod views;
 

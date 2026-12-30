@@ -69,6 +69,9 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   and leaves nothing behind.
 - The page about the keys shows up in the middle of the screen, takes no room from the tiles, stays
   until it is asked to go or clicked, and leaves nothing behind.
+- The icon, on a taskbar that is only one for the test: both buttons and the keyboard open its menu,
+  "Overview" and "Quit" do what they say, it comes back with a new taskbar, and it goes away when
+  aura-win ends, also if somebody ends it by force.
 
 On a real desktop:
 
@@ -80,6 +83,8 @@ On a real desktop:
   again when it came back.
 - After it had stopped, every window that it had managed was where it had been.
 - Keys arrive both ways, registered and with the hook (F24).
+- The taskbar shows the icon, and it is gone right after aura-win takes it away (`cargo test --lib
+  -- --ignored the_real_taskbar`).
 - The focus follows a real mouse, and the cursor goes along with a key.
 - A click with alt takes hold of a window, and that window hears nothing of it. It hears of clicks
   without alt, also right after alt came up (`cargo test --lib -- --ignored only_a_click`, which
@@ -177,6 +182,9 @@ With a desktop that only exists in tests:
   also after "show desktop" and when Explorer has restarted.
 - The wheel above the bar with a real mouse. Windows only sends it there if "Scroll inactive windows
   when hovering over them" is on in its settings, which is how it comes.
+- The menu of the icon with a real mouse: whether it closes after a click somewhere else, and
+  whether the window that had the focus gets it back. Windows gives no focus to a desktop that
+  nobody sees.
 - Clicks on tabs with a real mouse, and whether the bar keeps up with a window that somebody drags.
 - Rules with `follow = true` and real programs. Whether a program that somebody has started gets the
   focus is up to Windows, and it gives none to a desktop that nobody sees.

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -452,6 +453,19 @@ impl Config {
         }
     }
 
+    /// Writes down the defaults if there is no file at `path` yet, for somebody who wants to change
+    /// them.
+    pub fn write_down(path: &Path) -> Result<()> {
+        let write = || {
+            path.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+            match std::fs::File::create_new(path) {
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+                file => file?.write_all(DEFAULT_CONFIG.as_bytes()),
+            }
+        };
+        write().with_context(|| format!("cannot write {}", path.display()))
+    }
+
     pub fn parse(text: &str) -> Result<Self> {
         // Some editors for Windows start a file with an invisible mark.
         Ok(toml::from_str(text.trim_start_matches('\u{feff}'))?)
@@ -512,6 +526,20 @@ mod tests {
         let all = config.bindings();
         let found = all.into_iter().find(|b| (b.held, b.key) == (held, key));
         found.map(|binding| binding.action)
+    }
+
+    #[test]
+    fn whoever_opens_the_configuration_finds_one() {
+        let folder = std::env::temp_dir().join(format!("aura-win-test-{}", std::process::id()));
+        let path = folder.join("new").join("config.toml");
+        Config::write_down(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
+        std::fs::write(&path, "[layout]\ngap = 3").unwrap();
+        Config::write_down(&path).unwrap();
+        assert_eq!(Config::load(&path).unwrap().layout.gap, 3);
+        // A file is no folder.
+        assert!(Config::write_down(&path.join("config.toml")).is_err());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

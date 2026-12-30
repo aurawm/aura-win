@@ -24,6 +24,26 @@ impl Room {
     }
 }
 
+/// The menu of aura-win itself had it, for example.
+#[test]
+fn the_focused_window_can_have_the_focus_back() {
+    let mut room = room();
+    let nobody = Some(Handle(9999));
+    for name in ["", "a"] {
+        let window = match name {
+            "" => DESKTOP,
+            name => room.open(name),
+        };
+        room.desktop().foreground = nobody;
+        room.wait(2.0);
+        assert_eq!(room.desktop().foreground, nobody);
+        let now = room.desktop().now;
+        room.manager.take_focus_back(now);
+        room.wait(0.1);
+        assert_eq!(room.desktop().foreground, Some(window), "{name}");
+    }
+}
+
 #[test]
 fn a_program_that_somebody_starts_takes_them_along() {
     let mut room = room();

@@ -21,6 +21,7 @@ mod slide;
 mod stage;
 mod status;
 mod tabs;
+mod tray;
 
 use std::fs::File;
 use std::io::Read;

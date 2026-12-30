@@ -23,7 +23,8 @@ use super::keyboard::Keyboard;
 use super::listener::{Bell, listen};
 use super::mouse::Mouse;
 use super::pipe::{self, ERROR, OK};
-use super::{Win32, home, overview, process, show_message};
+use super::tray::{Choice, Tray};
+use super::{Autostart, Status, Win32, home, overview, process, show_message};
 use crate::config::{ACCENT, Action, Config, explain};
 use crate::geom::Vec2;
 use crate::guide::entries;
@@ -55,6 +56,8 @@ pub enum Message {
     Moved,
     /// Somebody has used the mouse on this part of what the command for the bars says.
     Status(usize, Click),
+    /// Somebody has closed the menu of the icon, with this choice if there was one.
+    Menu(Option<Choice>),
     Act(Action),
     Ask {
         request: String,
@@ -171,7 +174,8 @@ pub fn run(options: Options) -> Result<()> {
     start_log(options.is_in_background)?;
     process::go_first();
     let watchdog = Watchdog::new(options.clone());
-    let config_path = options.config.unwrap_or_else(Config::default_path);
+    let config_path = options.config.clone();
+    let config_path = config_path.unwrap_or_else(Config::default_path);
     super::use_real_pixels();
     process::keep_output();
     let (sender, messages) = channel();
@@ -188,7 +192,7 @@ pub fn run(options: Options) -> Result<()> {
         // SAFETY: the callback lives as long as the program.
         unsafe { SetConsoleCtrlHandler(Some(on_console), 1) };
     }
-    let mut state = State::new(sender, config, config_path, watchdog, options.without_keys)?;
+    let mut state = State::new(sender, config, config_path, watchdog, options)?;
     state.bind_keys();
     state.feed_bars();
     state.work(&messages);
@@ -200,6 +204,7 @@ pub fn run(options: Options) -> Result<()> {
 
 struct State {
     manager: Manager<Win32>,
+    options: Options,
     config_path: PathBuf,
     keyboard: Option<Keyboard>,
     buttons: Option<Buttons>,
@@ -225,6 +230,7 @@ struct State {
     guide: Option<Guide>,
     /// Only there if the user has a command for the bars.
     feed: Option<Feed>,
+    _tray: Option<Tray>,
 }
 
 impl State {
@@ -234,23 +240,26 @@ impl State {
         config: Config,
         config_path: PathBuf,
         watchdog: Watchdog,
-        without_keys: bool,
+        options: Options,
     ) -> Result<Self> {
         let bell = Bell::new(sender.clone());
         listen(bell.clone())?;
-        let keyboard = match without_keys {
+        let keyboard = match options.without_keys {
             true => None,
             false => Some(Keyboard::new(sender.clone())?),
         };
-        let buttons = match without_keys {
+        let buttons = match options.without_keys {
             true => None,
             false => Some(Buttons::new(sender.clone())?),
         };
         super::screens::watch();
         let mouse = Mouse::new(sender.clone())?;
         mouse.listen(config.focus_follows_mouse);
+        let tray = Tray::new(sender.clone(), options.is_in_background)
+            .inspect_err(|err| warn!("there is no icon on the taskbar: {err:#}"));
         Ok(Self {
             manager: Manager::new(Win32::with_bars(sender), config),
+            options,
             config_path,
             keyboard,
             buttons,
@@ -268,6 +277,7 @@ impl State {
             modifier: None,
             guide: None,
             feed: None,
+            _tray: tray.ok(),
         })
     }
 
@@ -386,6 +396,7 @@ impl State {
                 self.feed.iter().for_each(|feed| feed.click(part, click));
             }
             Message::Quit => return false,
+            Message::Menu(choice) => return self.choose(choice),
             Message::Act(action) => return self.act(&action),
             Message::Ask { request, answer } => return self.reply(&request, &answer),
         }
@@ -400,6 +411,48 @@ impl State {
             Err(err) => info!("{action:?}: {err:#}"),
         }
         true
+    }
+
+    /// Does what somebody has chosen in the menu of the icon, and says whether to go on.
+    fn choose(&mut self, choice: Option<Choice>) -> bool {
+        let action = match choice {
+            Some(Choice::Quit) => return false,
+            // Whatever these open has the focus.
+            Some(Choice::Overview) => return self.act(&Action::Overview),
+            Some(Choice::Configuration) => {
+                self.open_config();
+                return true;
+            }
+            Some(Choice::Log) => {
+                process::open(&log_path());
+                return true;
+            }
+            Some(Choice::Keys) => Action::ShowKeys,
+            Some(Choice::Reload) => Action::Reload,
+            Some(Choice::Autostart) => {
+                self.toggle_autostart();
+                Action::None
+            }
+            None => Action::None,
+        };
+        // The menu had it, and would keep it.
+        self.manager.take_focus_back(self.now());
+        self.act(&action)
+    }
+
+    fn open_config(&self) {
+        match Config::write_down(&self.config_path) {
+            Ok(()) => process::open(&self.config_path),
+            Err(err) => tell(format!("{err:#}")),
+        }
+    }
+
+    fn toggle_autostart(&self) {
+        match Autostart::default().toggle(&self.options) {
+            Ok(status @ Status::TurnedOff(_)) => tell(status.to_string()),
+            Ok(status) => info!("{status}"),
+            Err(err) => tell(format!("{err:#}")),
+        }
     }
 
     /// Answers another program, and says whether to go on.
