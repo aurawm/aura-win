@@ -19,7 +19,8 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   draw their own title bar, fill the screen or make a new frame get along with it. A window that
   hangs for 2.5 s keeps its title bar until then, and no action took longer than 2 ms to be
   answered. A new window was in its place after 27 ms, instead of 11 ms with its title bar (the
-  median of 30 windows).
+  median of 30 windows). Two windows of Alacritty and one of a console, tried once by hand on such a
+  desktop, had neither a title bar nor a strip, whatever happened to them, and got it back.
 - Windows that were minimised come back to where they are sent, and maximised ones maximised. With
   a key they come back one after the other, the last one first.
 - Windows that cannot get small: they get more room from the others, or float until there is
@@ -192,7 +193,7 @@ With a desktop that only exists in tests:
 
 ## Unverified
 
-- Taking the title bars off real programs. When this was tried, all that were open drew their own.
+- Taking the title bars off real programs on a real desktop, where they also have the focus.
 - Resizing next to a window that cannot get small, on a real desktop. A tile got narrower there
   when it was to get wider. That is fixed, but only tests have shown it.
 - What pointing does to menus, launchers and dialogs of real programs. Windows says nothing about
