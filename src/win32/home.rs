@@ -291,7 +291,7 @@ pub fn restore_all(patience: Duration, goes_on: impl Fn() -> bool) -> usize {
     let start = Instant::now();
     let monitors = Monitors::default().all();
     let mut left = all_with_notes();
-    if left.is_empty() {
+    if left.is_empty() || !goes_on() {
         return 0;
     }
     info!("{} windows go back to where they were", left.len());
