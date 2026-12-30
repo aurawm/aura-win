@@ -668,6 +668,57 @@ fn a_tile_that_gets_another_size_is_where_its_program_can_draw_it() {
     assert!(room.is_on_screen(b) && !room.is_on_screen(a) && !room.is_on_screen(c));
 }
 
+#[test]
+fn keys_are_about_the_window_that_the_mouse_points_at() {
+    let (mut room, [a, b, c]) = open();
+    let marks = |room: &Room| room.overview().marked;
+    let floats = |room: &Room| [a, b, c].map(|it| room.window(it).is_floating());
+    room.touch(Touch::Move(room.shown_at(c).center()));
+    room.act("toggle-floating");
+    assert_eq!(floats(&room), [false, false, true]);
+    // The next key is about the same one, wherever that is now.
+    assert_eq!(marks(&room), Some(What::Window(c)));
+    room.act("toggle-floating");
+    assert_eq!(floats(&room), [false; 3]);
+    // There is nothing that could be closed.
+    let empty = What::Cell {
+        screen: 0,
+        number: 0,
+    };
+    room.touch(Touch::Move(room.cell(0).center()));
+    room.act("close");
+    room.wait(0.3);
+    assert!([a, b, c].iter().all(|it| room.desktop().has(*it)));
+    assert_eq!(marks(&room), Some(empty));
+    room.touch(Touch::Move(room.shown_at(a).center()));
+    room.act("close");
+    room.wait(0.5);
+    assert_eq!(
+        [a, b, c].map(|it| room.desktop().has(it)),
+        [false, true, true]
+    );
+    assert!(room.is_open());
+}
+
+#[test]
+fn whatever_a_key_does_it_does_it_to_the_window_that_is_marked() {
+    // The part of the workspace that it is in, or none if it is minimised.
+    let place = |room: &Room, window: Handle| {
+        let is_minimised = room.desktop().window(window).look.is_minimised;
+        (!is_minimised).then(|| room.window(window).cell())
+    };
+    for action in ["minimise", "send-to 2", "take-to 2", "move left"] {
+        let (mut room, windows @ [_, _, c]) = open();
+        let before = windows.map(|window| place(&room, window));
+        room.touch(Touch::Move(room.shown_at(c).center()));
+        room.act(action);
+        room.wait(1.0);
+        let after = windows.map(|window| place(&room, window));
+        assert_eq!(after[..2], before[..2], "{action}");
+        assert_ne!(after[2], before[2], "{action}");
+    }
+}
+
 /// With a window that floats over the right edge of the middle, and one on the right of that.
 fn over_the_edge() -> (Room, [Handle; 2]) {
     let mut room = Room::new();

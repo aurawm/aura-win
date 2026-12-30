@@ -16,9 +16,34 @@ pub enum Request {
     Quit,
 }
 
+/// Whether it does something with the window that has the focus, or goes on from there.
+fn is_about_window(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Close
+            | Action::Minimise
+            | Action::ToggleFloating
+            | Action::ToggleFullscreen(_)
+            | Action::ToggleSplit
+            | Action::NextTab
+            | Action::PreviousTab
+            | Action::Focus(_)
+            | Action::FocusFloating
+            | Action::Move(_)
+            | Action::Join(_)
+            | Action::Resize(_)
+            | Action::SendTo(_)
+            | Action::TakeTo(_)
+            | Action::Stow
+    )
+}
+
 impl<O: Os> Manager<O> {
     pub fn perform(&mut self, action: &Action, now: f64) -> Result<Request> {
         self.now = now;
+        if is_about_window(action) {
+            self.pick_marked();
+        }
         match action {
             Action::ShowKeys => return Ok(Request::ShowKeys),
             Action::Reload => return Ok(Request::Reload),

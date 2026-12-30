@@ -138,7 +138,8 @@ impl Shell {
         let Some(area) = (self.area_of(index.workspace)).filter(|_| !self.is_dragging(id)) else {
             return;
         };
-        let pointer = self.pointer_in_cell();
+        // Over another cell it says nothing about this one.
+        let pointer = self.pointer_in_cell().filter(|(cell, _)| *cell == index);
         let place = self.place_to_float(id);
         let corner = self.area_around(index.workspace).min();
         let mut floated = window.floated;
@@ -146,7 +147,7 @@ impl Shell {
         let tree = &mut self.cells[index].tree;
         let floating = match window.floating {
             Some(rect) => {
-                let point = pointer.unwrap_or(rect.center());
+                let point = pointer.map_or(rect.center(), |(_, point)| point);
                 let place = tree.place_at(point, area, self.gap, None);
                 tree.insert(id, &place);
                 floated = Some(rect.translated(-corner));

@@ -11,14 +11,15 @@ impl Shell {
         let focused = self.cells[cell].focus.last().copied();
         let beside =
             focused.filter(|id| cell == self.active_cell() && self.windows[id].floating.is_none());
-        let point = self.pointer_in_cell().unwrap_or(area.max());
+        let point = self.pointer_in_cell().map(|(_, point)| point);
+        let point = point.unwrap_or(area.max());
         (self.cells[cell].tree).place_for_new(beside, point, area, self.gap)
     }
 
-    /// Where the pointer is in the cell it is over.
-    pub(super) fn pointer_in_cell(&self) -> Option<Vec2> {
-        let pointer = self.pointer?;
-        Some(self.locate(pointer).map_or(pointer, |(_, _, point)| point))
+    /// The cell that the pointer is over, and where in there it is.
+    pub(super) fn pointer_in_cell(&self) -> Option<(CellId, Vec2)> {
+        let (_, cell, point) = self.locate(self.pointer?)?;
+        Some((cell, point))
     }
 
     /// The slot a new tile will get in a cell, and whether it will be a tab there.

@@ -267,13 +267,31 @@ impl<O: Os> Manager<O> {
 
     /// Leaves the overview for whatever is there.
     fn go_to(&mut self, at: Vec2) {
+        self.pick(at);
+        self.shell.toggle_overview();
+    }
+
+    /// From now on this is what somebody works with.
+    fn pick(&mut self, at: Vec2) {
         let window = self.shell.window_at(at);
         self.shell.pointer_moved(at);
         self.shell.point_out(at);
         if let Some(id) = window {
             self.shell.focus(id);
         }
-        self.shell.toggle_overview();
+    }
+
+    /// Keys are about the window with the focus, and that has to be the one that is marked. The
+    /// mouse may have marked another one.
+    pub(super) fn pick_marked(&mut self) {
+        if !self.shell.is_overview() || self.is_picture_carried() {
+            return;
+        }
+        if let Some(at) = self.viewing.pointed.take() {
+            self.pick(at);
+            self.settle();
+            self.apply();
+        }
     }
 
     /// Leaves it because nobody could use it any more, or because somebody holds a real window.

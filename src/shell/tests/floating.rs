@@ -223,3 +223,22 @@ fn a_floating_window_can_go_somewhere_by_itself() {
     desk.shell.float_at(tile, there);
     assert_eq!(desk.shell.window(tile).unwrap().slot(), slot);
 }
+
+#[test]
+fn it_becomes_a_tile_where_it_is_if_the_mouse_is_over_another_part() {
+    let mut desk = Desk::new(2);
+    let id = desk.open(Some(vec2(300.0, 200.0)));
+    let left = Rect::new(60.0, 300.0, 300.0, 200.0);
+    desk.shell.float_at(id, left);
+    let is_left = |desk: &Desk| {
+        let place = desk.slot(id.0);
+        place.center().x < SCREEN.center().x
+    };
+    desk.shell.toggle_overview();
+    // On the right of the last part, which says nothing about this one.
+    desk.shell.pointer_moved(SCREEN.max() - vec2(20.0, 20.0));
+    desk.shell.toggle_floating(id);
+    desk.shell.toggle_overview();
+    desk.wait(2.0);
+    assert!(is_left(&desk), "{:?}", desk.slots());
+}

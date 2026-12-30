@@ -149,7 +149,8 @@ Behind the overview the windows stay where they are. If somebody drags one to an
 get another size, and the pictures should show that. But Windows has no program draw what is on no
 screen. So those tiles wait on the screen, behind the overview, until it closes. While a picture is
 in the hand no window moves at all. Whoever takes a real window into the hand, or gives the focus to
-another one, leaves the overview.
+another one, leaves the overview. Keys that do something with a window mean the one with the frame,
+also if it is the mouse that points at that one (`Manager::pick_marked`).
 
 Two things that Windows does not say: a picture that it has to enlarge a lot vanishes far from the
 corner of its window, so a colour is as large as what it is for. And what is on a cloaked window and
