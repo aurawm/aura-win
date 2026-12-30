@@ -491,6 +491,21 @@ fn a_click_from_before_it_opened_takes_hold_of_nothing() {
     }
 }
 
+/// Nobody hears that the button comes up while the screen is locked.
+#[test]
+fn a_click_that_the_lock_has_interrupted_takes_nothing_along() {
+    let (mut room, windows) = open();
+    let at = room.shown_at(windows[0]).center();
+    room.touch(Touch::Move(at));
+    room.touch(Touch::Press(at));
+    let now = room.desktop().now;
+    room.manager.release(now);
+    room.touch(Touch::Move(at + vec2(300.0, 0.0)));
+    assert!(!room.manager.is_in_hand());
+    assert_eq!(room.overview().carried, None);
+    assert!(room.is_open());
+}
+
 #[test]
 fn whoever_holds_a_window_itself_leaves_the_overview() {
     let (mut room, [a, b, _]) = open();

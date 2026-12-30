@@ -247,6 +247,11 @@ impl<O: Os> Manager<O> {
         self.shell.end_drag(self.clock);
     }
 
+    /// The button may be up by now, and nobody has heard of that.
+    pub(super) fn forget_press(&mut self) {
+        self.viewing.press = None;
+    }
+
     /// Has the window in the hand go back to where it was.
     pub(super) fn put_back(&mut self) {
         let is_carried = self.is_picture_carried();

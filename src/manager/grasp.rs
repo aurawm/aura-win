@@ -121,6 +121,8 @@ impl<O: Os> Manager<O> {
             self.settle();
             return self.apply();
         }
+        // Otherwise the next movement of the mouse would take a picture along.
+        self.forget_press();
         if self.grasp.is_none() {
             return;
         }
