@@ -25,9 +25,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST,
     IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SW_MINIMIZE,
     SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-    SWP_NOSIZE, SWP_NOZORDER, SetCursorPos, SetWindowPos, ShowWindowAsync, WM_CLOSE, WS_CAPTION,
-    WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX,
-    WS_MINIMIZEBOX, WS_THICKFRAME, WindowFromPoint,
+    SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos, SetWindowPos, ShowWindowAsync,
+    WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME, WindowFromPoint,
 };
 use windows_sys::core::BOOL;
 
@@ -96,10 +96,35 @@ pub fn place(hwnd: HWND, outer: Rect) {
     set_position(hwnd, std::ptr::null_mut(), to_pixels(outer), flags);
 }
 
+/// The same for one that Windows has maximised. Browsers and all programs that are made like them
+/// put it back where it was if Windows asks them before it moves the window.
+pub fn place_maximised(hwnd: HWND, outer: Rect) {
+    let flags = SWP_NOZORDER | SWP_NOSENDCHANGING;
+    home::note_moved_maximised(hwnd);
+    set_position(hwnd, std::ptr::null_mut(), to_pixels(outer), flags);
+}
+
+/// One of both, depending on whether it is maximised now.
+pub fn place_as_it_is(hwnd: HWND, outer: Rect) {
+    match is_maximised(hwnd) {
+        true => place_maximised(hwnd, outer),
+        false => place(hwnd, outer),
+    }
+}
+
+fn is_maximised(hwnd: HWND) -> bool {
+    // SAFETY: Windows checks the handle.
+    unsafe { IsZoomed(hwnd) != 0 }
+}
+
 /// Asks a window to go somewhere as large as it is.
 pub fn move_to(hwnd: HWND, corner: Vec2) {
     let [x, y, ..] = to_pixels(Rect::from_min_size(corner, Vec2::ZERO));
-    let flags = SWP_NOZORDER | SWP_NOSIZE;
+    let mut flags = SWP_NOZORDER | SWP_NOSIZE;
+    if is_maximised(hwnd) {
+        home::note_moved_maximised(hwnd);
+        flags |= SWP_NOSENDCHANGING;
+    }
     set_position(hwnd, std::ptr::null_mut(), [x, y, 0, 0], flags);
 }
 
@@ -358,7 +383,11 @@ impl Os for Win32 {
     }
 
     fn place(&mut self, window: Handle, outer: Rect) {
-        self.glider.place(window, outer);
+        self.glider.place(window, outer, place);
+    }
+
+    fn place_maximised(&mut self, window: Handle, outer: Rect) {
+        self.glider.place(window, outer, place_maximised);
     }
 
     fn glide(&mut self, window: Handle, outer: Rect, time: f64) {

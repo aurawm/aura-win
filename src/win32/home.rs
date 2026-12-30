@@ -31,6 +31,9 @@ const NOTE: PCWSTR = w!("aura-win.home");
 const LEVEL: PCWSTR = w!("aura-win.on-top");
 const WAS_ON_TOP: usize = 1;
 const WAS_USUAL: usize = 2;
+/// Whether aura-win has moved a window while that was maximised. Windows remembers where it was
+/// then, and has it begin there whenever somebody maximises it.
+const IS_MOVED: PCWSTR = w!("aura-win.moved-maximised");
 /// Has Windows draw the border of a window as it usually does.
 const USUAL_BORDER: u32 = 0xFFFF_FFFF;
 /// How long to wait before looking whether a window has arrived.
@@ -105,6 +108,12 @@ pub fn claim(window: Handle, look: &Look) -> bool {
     }
 }
 
+/// Notes down that somebody has to have Windows forget where this window is while it is maximised.
+pub fn note_moved_maximised(hwnd: HWND) {
+    // SAFETY: Windows checks the handle, and the property is only a number to it.
+    unsafe { SetPropW(hwnd, IS_MOVED, 1 as _) };
+}
+
 /// Whether aura-win has noted down where this window is, as it does with all that it manages.
 pub fn is_claimed(hwnd: HWND) -> bool {
     note_of(hwnd).is_some()
@@ -136,14 +145,18 @@ fn beside_bars(hwnd: HWND) -> Option<crate::geom::Vec2> {
     Some(to_rect(info.rcWork).min() - to_rect(info.rcMonitor).min())
 }
 
+/// What Windows calls a place that it chooses itself.
+const ANYWHERE: POINT = POINT { x: -1, y: -1 };
+
 /// Where a window is once it is neither maximised nor minimised.
 fn normal_place(hwnd: HWND) -> Option<Rect> {
     let placement = placement(hwnd)?;
     Some(to_rect(placement.rcNormalPosition).translated(beside_bars(hwnd)?))
 }
 
-/// Changes where a window will be once it is not minimised any more.
-fn place_minimised(hwnd: HWND, home: Home) {
+/// Changes where a window is once it is neither maximised nor minimised, and has Windows forget
+/// where it was while it was maximised. `how` says whether it is shown then.
+fn settle(hwnd: HWND, home: Home, how: i32) {
     let (Some(mut placement), Some(bars)) = (placement(hwnd), beside_bars(hwnd)) else {
         return;
     };
@@ -155,8 +168,9 @@ fn place_minimised(hwnd: HWND, home: Home) {
         bottom: y + h,
     };
     placement.flags = WPF_ASYNCWINDOWPLACEMENT;
-    placement.showCmd = SW_SHOWMINNOACTIVE as u32;
-    placement.ptMinPosition = POINT { x: -1, y: -1 };
+    placement.showCmd = how as u32;
+    placement.ptMinPosition = ANYWHERE;
+    placement.ptMaxPosition = ANYWHERE;
     // SAFETY: the placement is complete, because Windows has filled it in above.
     unsafe { SetWindowPlacement(hwnd, &raw const placement) };
 }
@@ -207,6 +221,23 @@ fn within_reach(outer: Rect, monitors: &[Monitor]) -> Rect {
     })
 }
 
+/// Whether Windows still has to forget where a window was while it was maximised.
+fn is_moved_maximised(hwnd: HWND) -> bool {
+    // SAFETY: Windows checks the handle, and the property is only a number.
+    !unsafe { GetPropW(hwnd, IS_MOVED) }.is_null()
+}
+
+/// Has Windows forget that. This counts at once, and Windows notes it down once more when the
+/// program restores its window. So that has to be over.
+fn forget_maximised(hwnd: HWND, home: Home) {
+    settle(hwnd, home, SW_SHOWNOACTIVATE);
+    // SAFETY: as above.
+    unsafe { RemovePropW(hwnd, IS_MOVED) };
+    if home.is_maximised {
+        show(hwnd, SW_SHOWMAXIMIZED);
+    }
+}
+
 /// Asks a window to go back to where it was.
 fn send_home(hwnd: HWND, home: Home) {
     // SAFETY: Windows checks the handle.
@@ -219,13 +250,13 @@ fn send_home(hwnd: HWND, home: Home) {
         put_on_top(hwnd, before == WAS_ON_TOP);
     }
     if is_minimised {
-        return place_minimised(hwnd, home);
+        return settle(hwnd, home, SW_SHOWMINNOACTIVE);
     }
     if is_maximised {
         show(hwnd, SW_SHOWNOACTIVATE);
     }
     place(hwnd, home.outer);
-    if home.is_maximised {
+    if home.is_maximised && !is_moved_maximised(hwnd) {
         show(hwnd, SW_SHOWMAXIMIZED);
     }
 }
@@ -242,6 +273,9 @@ fn is_home(hwnd: HWND, home: Home) -> bool {
         GetWindowRect(hwnd, &raw mut outer);
         (outer, IsIconic(hwnd) != 0, IsZoomed(hwnd) != 0)
     };
+    if is_maximised && is_moved_maximised(hwnd) {
+        return false;
+    }
     let is_close = |place: Rect| (place.min() - home.outer.min()).length() < 3.0;
     match (is_minimised, home.is_maximised) {
         (true, _) => normal_place(hwnd).is_some_and(is_close),
@@ -289,12 +323,18 @@ fn has_arrived(hwnd: HWND, home: Home) -> bool {
     if unsafe { IsWindow(hwnd) } == 0 {
         return true;
     }
+    // SAFETY: as above.
+    let is_restored = unsafe { IsZoomed(hwnd) == 0 && IsIconic(hwnd) == 0 };
+    if is_moved_maximised(hwnd) && is_restored {
+        forget_maximised(hwnd, home);
+    }
     let is_there = is_home(hwnd, home);
     if is_there {
         // SAFETY: as above. The properties are only numbers, so there is nothing to free.
         unsafe {
             RemovePropW(hwnd, NOTE);
             RemovePropW(hwnd, LEVEL);
+            RemovePropW(hwnd, IS_MOVED);
         }
     }
     is_there

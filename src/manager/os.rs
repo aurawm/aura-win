@@ -101,7 +101,10 @@ pub trait Os {
     /// whether aura-win may move it at all.
     fn claim(&mut self, window: Handle, look: &Look) -> bool;
     fn place(&mut self, window: Handle, outer: Rect);
-    /// The same, but one can see how it gets there. `time` is how long that takes, in
+    /// The same for one that Windows has maximised, and that stays so. Its program would insist on
+    /// the place that Windows has chosen, so nobody asks it.
+    fn place_maximised(&mut self, window: Handle, outer: Rect);
+    /// The same as `place`, but one can see how it gets there. `time` is how long that takes, in
     /// seconds. The window itself is there before that, but only hears of it once nobody sees
     /// what it does.
     fn glide(&mut self, window: Handle, outer: Rect, time: f64);

@@ -59,14 +59,20 @@ impl<O: Os> Manager<O> {
         }
     }
 
-    /// Where a window is as long as Windows has maximised it and nobody minds.
+    /// Where a window belongs as long as Windows has maximised it and nobody minds: as if the
+    /// screen began below the bar. Windows does not know of that.
     fn maximised(&self, id: WindowId) -> Option<Rect> {
         let is_meant = self.shell.fullscreen_kind(id) == Some(FullscreenKind::Pseudo);
         match self.apps[&id].large {
-            Large::Maximised(outer) if is_meant => {
+            Large::Maximised([min, max]) if is_meant => {
                 let screen = self.shell.screen_of(id)?;
-                let area = self.shell.screens().get(screen)?.area;
-                Some(outer).filter(|outer| area.contains(outer.center()))
+                let screen = self.shell.screens().get(screen)?;
+                let usable = screen.usable;
+                // The edge at the top would hide some of the bar.
+                let has_bar = self.screens.usable(&screen.name)? != usable;
+                let min = if has_bar { vec2(min.x, 0.0) } else { min };
+                let size = usable.size() + max - min;
+                Some(Rect::from_min_size(usable.min() + min, size))
             }
             _ => None,
         }
@@ -171,7 +177,7 @@ impl<O: Os> Manager<O> {
         let rect = match (goal, maximised) {
             (Goal::At(_), Some(outer)) => {
                 if !self.slides(id, goal, outer) {
-                    self.os.place(handle, outer);
+                    self.os.place_maximised(handle, outer);
                 }
                 return;
             }

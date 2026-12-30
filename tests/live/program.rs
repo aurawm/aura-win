@@ -14,12 +14,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetKeyboardState, VK_ESCAP
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ClipCursor, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE,
     GWLP_USERDATA, GetClientRect, GetMessageW, GetPropW, GetWindowLongPtrW, GetWindowLongW,
-    GetWindowRect, HTCAPTION, HWND_TOPMOST, MINMAXINFO, MSG, PostMessageW, RegisterClassW, SC_MOVE,
-    SC_SIZE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetPropW, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowTextW,
-    ShowWindow, TranslateMessage, WINDOWPOS, WM_APP, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
-    WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONUP, WM_SYSCOMMAND, WM_WINDOWPOSCHANGING, WNDCLASSW,
-    WS_DLGFRAME, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    GetWindowRect, HTCAPTION, HWND_TOPMOST, IsZoomed, MINMAXINFO, MSG, PostMessageW,
+    RegisterClassW, SC_MOVE, SC_SIZE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetPropW, SetWindowLongPtrW, SetWindowLongW,
+    SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WINDOWPOS, WM_APP,
+    WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONUP, WM_SYSCOMMAND,
+    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_DLGFRAME, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows_sys::core::{PCWSTR, w};
 
@@ -71,6 +71,11 @@ pub const DAWDLE: u32 = WM_APP + 14;
 pub const UNFINISHED: u32 = 0x00ff_00ff;
 /// Puts the window in front of all usual ones for good.
 pub const ON_TOP: u32 = WM_APP + 15;
+/// From now on nobody who asks as usual can move the window as long as it is maximised. Browsers do
+/// that.
+pub const PROUD: u32 = WM_APP + 16;
+/// Windows says with this that a window gets maximised or restored, but only to programs.
+const STATE_CHANGES: u32 = 0x8000;
 /// What a window has once Windows has taken it out of the hand, although nobody has let go.
 pub const LOST: PCWSTR = w!("AuraWinTestLost");
 const COLOR: PCWSTR = w!("AuraWinTestColor");
@@ -83,6 +88,7 @@ thread_local! {
     static IS_HELD: Cell<bool> = const { Cell::new(false) };
     /// How long it takes to draw something, in milliseconds.
     static EFFORT: Cell<u64> = const { Cell::new(0) };
+    static IS_PROUD: Cell<bool> = const { Cell::new(false) };
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -203,6 +209,7 @@ unsafe extern "system" fn procedure(
         CLOSE => drop(unsafe { DestroyWindow(hwnd) }),
         BARE => take_off_title_bar(hwnd),
         ON_TOP => put_on_top(hwnd),
+        PROUD => IS_PROUD.set(true),
         // SAFETY: this is the thread that the window belongs to.
         LEAST => drop(unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, wparam as isize) }),
         TAKE => take(hwnd, wparam),
@@ -220,7 +227,11 @@ unsafe extern "system" fn procedure(
         FREE => drop(unsafe { ClipCursor(std::ptr::null()) }),
         // SAFETY: as above. For this message Windows passes on such a structure.
         WM_WINDOWPOSCHANGING => unsafe {
-            stay(&mut *(lparam as *mut WINDOWPOS));
+            let change = &mut *(lparam as *mut WINDOWPOS);
+            stay(change);
+            if IS_PROUD.get() && IsZoomed(hwnd) != 0 && change.flags & STATE_CHANGES == 0 {
+                change.flags |= SWP_NOMOVE | SWP_NOSIZE;
+            }
             // This is what makes sure of the least size.
             return DefWindowProcW(hwnd, message, wparam, lparam);
         },

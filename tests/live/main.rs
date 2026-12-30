@@ -277,11 +277,25 @@ fn windows_can_be_hidden_minimised_and_maximised() {
     }
     // It has to have been there for a while, or it only restores how it was last time.
     wait(2.5);
+    stage.tell("app 1", program::PROUD, 0);
     stage.tell("app 1", program::SHOW, SW_MAXIMIZE as usize);
     until("it is maximised", || stage.look("app 1").is_maximised);
     wait(1.5);
     let large = stage.look("app 1");
     assert!(large.is_maximised);
+    // Windows does not know of the bar at the top. The other edges are outside of what one sees.
+    let usable = stage.usable();
+    let (min, max) = (large.outer.min(), large.outer.max());
+    let edges = [
+        usable.x - min.x,
+        max.x - usable.max().x,
+        max.y - usable.max().y,
+    ];
+    assert!(
+        edges.iter().all(|edge| (1.0..=8.0).contains(edge)),
+        "{edges:?}"
+    );
+    assert_eq!(min.y, usable.y);
     stage.act("workspace 2");
     until("it is out of sight", || !stage.is_on_screen("app 1"));
     stage.act("workspace 1");
@@ -289,6 +303,95 @@ fn windows_can_be_hidden_minimised_and_maximised() {
     stage.tell("app 1", program::SHOW, SW_RESTORE as usize);
     until("they share the room again", || stage.is_settled(&both));
     assert!(!stage.look("app 1").is_maximised);
+}
+
+/// Windows makes one larger that was moved while it was maximised before.
+#[test]
+fn a_window_is_as_large_when_it_is_maximised_again() {
+    let mut stage = Stage::new("");
+    stage.open("app", 1);
+    stage.start();
+    until("it is a tile", || stage.is_settled(&["app 0"]));
+    wait(2.5);
+    let screen = stage.os.monitors()[0].usable;
+    for _ in 0..3 {
+        stage.tell("app 0", program::SHOW, SW_MAXIMIZE as usize);
+        until(
+            "it is below the bar, and not much larger than the screen",
+            || {
+                let look = stage.look("app 0");
+                let edge = look.outer.max() - screen.max();
+                let is_right = (0.0..=16.0).contains(&edge.x) && edge.x == edge.y;
+                look.is_maximised && is_right && look.outer.y == stage.usable().y
+            },
+        );
+        stage.tell("app 0", program::SHOW, SW_RESTORE as usize);
+        until("it is a tile again", || stage.is_settled(&["app 0"]));
+    }
+}
+
+/// While aura-win runs, a maximised window makes room for the bar. That is gone afterwards.
+#[test]
+fn a_maximised_window_has_the_whole_screen_again_once_it_has_stopped() {
+    let mut stage = Stage::new("");
+    stage.open("app", 1);
+    stage.tell("app 0", program::SHOW, SW_MAXIMIZE as usize);
+    let screen = stage.os.monitors()[0].usable;
+    until("it is maximised", || stage.look("app 0").outer.w > screen.w);
+    let before = stage.look("app 0").outer;
+    stage.start();
+    until("it is a tile", || stage.is_settled(&["app 0"]));
+    wait(2.5);
+    stage.tell("app 0", program::SHOW, SW_MAXIMIZE as usize);
+    until("it is below the bar", || {
+        let look = stage.look("app 0");
+        look.is_maximised && look.outer.y == stage.usable().y
+    });
+    stage.act("quit");
+    until("it is where it was", || {
+        let look = stage.look("app 0");
+        look.is_maximised && is_close(look.outer, before)
+    });
+}
+
+/// Windows remembers where a maximised window was moved, and has it begin there the next time.
+#[test]
+fn a_window_can_be_maximised_once_aura_win_has_stopped() {
+    for state in ["on the screen", "out of sight", "minimised"] {
+        let mut stage = Stage::new("");
+        stage.open("app", 1);
+        let before = stage.look("app 0").outer;
+        stage.start();
+        until("it is a tile", || stage.is_settled(&["app 0"]));
+        wait(2.5);
+        let maximise = || stage.tell("app 0", program::SHOW, SW_MAXIMIZE as usize);
+        maximise();
+        until("it is below the bar", || {
+            stage.look("app 0").outer.y == stage.usable().y
+        });
+        match state {
+            "out of sight" => stage.act("workspace 2"),
+            "minimised" => stage.act("minimise"),
+            _ => 0.0,
+        };
+        wait(0.5);
+        stage.act("quit");
+        wait(0.5);
+        if state == "minimised" {
+            stage.tell("app 0", program::SHOW, SW_RESTORE as usize);
+        }
+        until("it is where it was", || {
+            is_close(stage.look("app 0").outer, before)
+        });
+        wait(0.2);
+        maximise();
+        let screen = stage.os.monitors()[0].usable;
+        until(&format!("it fills the screen after it was {state}"), || {
+            let outer = stage.look("app 0").outer;
+            let off = (outer.center() - screen.center()).length();
+            outer.x < screen.x && outer.w > screen.w && off < 2.0
+        });
+    }
 }
 
 #[test]

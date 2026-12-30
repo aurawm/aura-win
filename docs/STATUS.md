@@ -33,6 +33,9 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   Tabs come along. After going back and forth 40 times, as fast as possible and slower, everything
   was in place and as large as before. A program that hangs for 250 ms does not hold it up. The same
   goes for another workspace, which comes from the left or the right.
+- A window that Windows has maximised begins where the bar at the top ends, also if its program
+  insists on the place that Windows has chosen, as browsers do. It stays maximised. The same goes
+  for the next times, and once aura-win has stopped it fills the whole screen again.
 - A window that hangs for 7 s: no action took longer than 100 ms to be answered.
 - With four threads as urgent as those of games on the only processor core that aura-win may use,
   the longest answer took 7 ms. With normal priority it was 1.3 s.
@@ -76,6 +79,10 @@ On a real desktop:
   changing the layout, tabs, floating, filling the screen, minimising, opening and closing, going to
   other screens and workspaces. Every window was where aura-win said afterwards,
   and no curtain was left. That was also so with windows of programs with more rights on top.
+- The same three, maximised with the button in their title bar: the bar stays in sight, also after
+  going to another workspace and back and after giving the focus to another window. One that another
+  program maximises without giving it the focus goes back to its tile. Once aura-win had stopped,
+  all three filled the whole screen when they were maximised.
 - Windows that somebody takes with alt and a button, with a mouse that a script moved: they stay in
   front of everything that glides, the others make room, and they land there.
 - `aura windows` recognises Alacritty, Apple Music, Discord, LM Studio, Thunderbird, Waterfox
@@ -106,9 +113,8 @@ With a desktop that only exists in tests:
 
 ## Partial or Missing
 
-- A window that Windows itself has maximised covers the bar at the top of the screen, and so does a
-  floating one that somebody puts there. The bar does not show which part of a workspace one sees,
-  and has no place for what other programs have to say.
+- A floating window that somebody puts there covers the bar at the top of the screen. The bar does
+  not show which part of a workspace one sees, and has no place for what other programs have to say.
 - Windows that aura-win leaves alone do not know of the bar, because it is not registered with
   Windows. They may open on top of it.
 - A tab gets the new title of its window up to a second later, does not say that a window wants to

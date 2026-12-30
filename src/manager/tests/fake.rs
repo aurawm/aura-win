@@ -41,6 +41,7 @@ pub enum Mood {
 #[derive(Debug, Clone, Copy)]
 enum Order {
     Place(Rect),
+    PlaceMaximised(Rect),
     Glide(Rect),
     Slide(Rect),
     MoveTo(Vec2),
@@ -59,6 +60,8 @@ pub struct FakeWindow {
     pub has_border: bool,
     /// Where it was when aura-win has found it.
     pub home: Option<Rect>,
+    /// Where it was moved while it was maximised. Windows has it begin there the next time.
+    maximised_at: Option<Vec2>,
     queue: Vec<(f64, Order)>,
     /// When it hears of the last order.
     heard_at: f64,
@@ -95,8 +98,23 @@ impl FakeWindow {
     }
 
     fn obey(&mut self, order: Order) {
+        self.follow(order);
+        let is_moved = matches!(
+            order,
+            Order::PlaceMaximised(_) | Order::Slide(_) | Order::MoveTo(_)
+        );
+        if is_moved && self.look.is_maximised {
+            self.maximised_at = Some(self.look.outer.min());
+        }
+    }
+
+    fn follow(&mut self, order: Order) {
         match order {
-            Order::Place(to) | Order::Glide(to) | Order::Slide(to) => self.set_outer(to),
+            // Browsers do not let anybody move them then who asks as usual.
+            Order::Place(_) if self.look.is_maximised => {}
+            Order::Place(to) | Order::PlaceMaximised(to) | Order::Glide(to) | Order::Slide(to) => {
+                self.set_outer(to)
+            }
             Order::MoveTo(corner) => {
                 self.set_outer(Rect::from_min_size(corner, self.look.outer.size()));
             }
@@ -182,6 +200,7 @@ impl Desktop {
             is_elevated: false,
             has_border: false,
             home: None,
+            maximised_at: None,
             queue: Vec::new(),
             heard_at: 0.0,
             arrives_at: 0.0,
@@ -238,6 +257,12 @@ impl Desktop {
         let window = self.window(handle);
         window.look.is_maximised = true;
         window.set_frame(usable);
+        if let Some(corner) = window.maximised_at {
+            // It gets larger by as much as it was moved, whyever.
+            let outer = window.look.outer;
+            let more = (corner - outer.min()).max(Vec2::ZERO);
+            window.set_outer(Rect::from_min_size(corner, outer.size() + more));
+        }
     }
 
     pub fn frame(&mut self, handle: Handle) -> Rect {
@@ -400,6 +425,10 @@ impl Os for FakeOs {
 
     fn place(&mut self, window: Handle, outer: Rect) {
         self.0.borrow_mut().enqueue(window, Order::Place(outer));
+    }
+
+    fn place_maximised(&mut self, window: Handle, outer: Rect) {
+        (self.0.borrow_mut()).enqueue(window, Order::PlaceMaximised(outer));
     }
 
     fn glide(&mut self, window: Handle, outer: Rect, time: f64) {

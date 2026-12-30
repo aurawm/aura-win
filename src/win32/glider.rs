@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::Result;
 use tracing::{debug, error};
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
@@ -27,7 +28,7 @@ use windows_sys::core::BOOL;
 use super::bars::tabs_of;
 use super::clock::{clock, wait_for_beat, wait_until_seen};
 use super::curtain::{self, CURTAIN, Curtain, FADE, Moved, outer_of};
-use super::desktop::{is_in_hand, move_to, place};
+use super::desktop::{is_in_hand, move_to, place_as_it_is};
 use super::panel;
 use super::still::{STILL, Still};
 use super::trips::{Order, Trip, Trips};
@@ -38,8 +39,9 @@ use crate::manager::{Handle, Slide, Way};
 const GO: u32 = WM_APP + 1;
 
 fn obey(orders: impl IntoIterator<Item = Order>) {
+    // Nobody restores a window that is on its way, so one that is maximised stays so.
     for (window, to) in orders {
-        place(window.hwnd(), to);
+        place_as_it_is(window.hwnd(), to);
     }
 }
 
@@ -265,7 +267,7 @@ impl Glider {
         let from = self.start_of(window);
         if !from.is_some_and(|from| trips.send(window, from, to, now, time)) {
             trips.all.remove(&window);
-            place(window.hwnd(), to);
+            place_as_it_is(window.hwnd(), to);
         }
     }
 
@@ -287,7 +289,7 @@ impl Glider {
         let mut trips = self.shared.lock();
         let Some(from) = self.start_of(window) else {
             drop(trips);
-            return self.instead(window, || place(window.hwnd(), to));
+            return self.instead(window, || place_as_it_is(window.hwnd(), to));
         };
         let now = clock().max(trips.last);
         trips.slide(window, from, Way { to, ..way }, slide, now);
@@ -319,16 +321,17 @@ impl Glider {
         trip.is_none_or(Trip::has_been_asked)
     }
 
-    /// Has a window be somewhere at once. If its picture is on its way there, it goes on.
-    pub fn place(&self, window: Handle, to: Rect) {
+    /// Has a window be somewhere at once, as `act` does that. If its picture is on its way there,
+    /// it goes on.
+    pub fn place(&self, window: Handle, to: Rect, act: fn(HWND, Rect)) {
         let trips = self.shared.lock();
         let is_on_its_way = |trip: &Trip| trip.goal() == to.round();
         match trips.all.get(&window).filter(|trip| is_on_its_way(trip)) {
             Some(trip) if !trip.has_been_asked() => {}
-            Some(_) => place(window.hwnd(), to),
+            Some(_) => act(window.hwnd(), to),
             None => {
                 drop(trips);
-                self.instead(window, || place(window.hwnd(), to));
+                self.instead(window, || act(window.hwnd(), to));
             }
         }
     }

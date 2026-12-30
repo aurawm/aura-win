@@ -211,7 +211,11 @@ a message, like a key does. No bar ever has the focus.
 
 The bar at the top of a screen lies behind all windows, so whatever fills the screen covers it. The
 room for it comes from what Windows says is usable, before the shell hears of that. It is not
-registered with Windows, which could leave a gap after a crash.
+registered with Windows, which could leave a gap after a crash. So Windows makes a window that
+somebody maximises too large, and the manager has it begin below the bar (`Os::place_maximised`).
+Browsers would put it back if Windows asked them first, so it does not. Windows remembers where such
+a window was moved, and has it begin there the next time, larger by as much. So the manager only
+trusts the width of its edges, and `win32::home` has Windows forget the place when aura-win ends.
 
 A bar with tabs comes right behind the window that it belongs to, so whatever covers that covers the
 bar as well. Windows puts a window on top when somebody clicks it, but not its bar, so that thread

@@ -109,6 +109,55 @@ fn a_bar_makes_way_for_the_taskbar() {
     assert_eq!(room.frame(a).y, 40.0 + HEIGHT + 10.0);
 }
 
+/// Windows makes it as large as if there were no bar.
+#[test]
+fn a_window_that_somebody_maximises_leaves_the_bar_in_sight() {
+    let mut room = Room::with_bar("", |_| {});
+    let a = room.open("a");
+    room.wait(3.0);
+    let is_there = |room: &Room, usable: Rect| {
+        let look = room.desktop().window(a).look.clone();
+        // Nobody sees its edges at the sides and at the bottom. That at the top would hide some of
+        // the bar.
+        let (min, max) = (look.outer.min(), look.outer.max());
+        let edges = [
+            usable.x - min.x,
+            max.x - usable.max().x,
+            max.y - usable.max().y,
+        ];
+        let is_right = edges.iter().all(|edge| (1.0..=8.0).contains(edge));
+        look.is_maximised && is_right && min.y == usable.y + HEIGHT
+    };
+    let usable = room.desktop().monitors[0].usable;
+    room.desktop().maximise(a);
+    room.wait(0.5);
+    assert!(is_there(&room, usable), "{:?}", room.frame(a));
+    assert!(room.requests_in(5.0).is_empty());
+    room.act("workspace 2");
+    room.act("workspace 1");
+    assert!(is_there(&room, usable), "{:?}", room.frame(a));
+
+    // The same again.
+    room.desktop().window(a).look.is_maximised = false;
+    room.wait(0.5);
+    assert_eq!(room.frame(a), BELOW_BAR);
+    room.desktop().maximise(a);
+    room.wait(0.5);
+    assert!(is_there(&room, usable), "{:?}", room.frame(a));
+
+    // The screen gets smaller, and Windows has it fill that.
+    let small = Rect::new(0.0, 0.0, 1280.0, 680.0);
+    room.desktop().monitors[0].area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+    room.desktop().monitors[0].usable = small;
+    room.desktop().maximise(a);
+    room.wait(6.0);
+    assert!(is_there(&room, small), "{:?}", room.frame(a));
+
+    room.manager.reconfigure(without_bar(""));
+    room.wait(0.5);
+    assert_eq!(room.frame(a), small);
+}
+
 #[test]
 fn whoever_wants_no_bar_gets_none() {
     let none = "[layout]\nbar-height = 0";

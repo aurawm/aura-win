@@ -307,6 +307,26 @@ fn a_window_that_fills_the_screen_is_not_cut_off() {
     assert!(slides.iter().all(|it| it.2.part == SCREEN), "{slides:?}");
 }
 
+/// One that Windows has maximised is below the bar, so that stays where it is.
+#[test]
+fn a_maximised_window_slides_below_the_bar() {
+    let mut config = Config::parse("").unwrap();
+    config.layout.glide_time = 150;
+    let mut room = Room::with_config(config, |_| {});
+    let a = room.open("a");
+    room.wait(3.0);
+    room.desktop().maximise(a);
+    room.wait(1.0);
+    let outer = room.outer(a);
+    let below = room.manager.usable_area().unwrap();
+    for action in ["workspace 2", "workspace 1"] {
+        let slides = room.slides_after(action);
+        assert_eq!(slides.len(), 1, "{action}");
+        assert_eq!(slides[0].2.part, below, "{action}");
+    }
+    assert!(room.desktop().window(a).look.is_maximised && room.outer(a) == outer);
+}
+
 #[test]
 fn nothing_slides_if_nobody_wants_or_expects_that() {
     let (mut room, [a, ..]) = three();

@@ -144,10 +144,25 @@ fn is_same_size(a: Rect, b: Rect) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Large {
     No,
-    /// With what Windows called its rectangle then.
-    Maximised(Rect),
+    /// With how far its corners were from those of the part of the screen that Windows leaves to
+    /// windows. Their edges are outside of it.
+    Maximised([Vec2; 2]),
     /// The program fills the screen.
     Covering,
+}
+
+/// How far the corners of a window belong from those of `usable`, which it fills. Only its size
+/// says that: Windows has it begin where somebody has moved it the last time that it was maximised,
+/// and makes it larger by as much. But only in that direction, and its edges are equally wide
+/// everywhere.
+fn edges_of(outer: Rect, usable: Rect) -> [Vec2; 2] {
+    let more = outer.size() - usable.size();
+    let edge = more.x.min(more.y) / 2.0;
+    if edge < 0.0 {
+        // It does not get that large.
+        return [Vec2::ZERO, more];
+    }
+    [vec2(-edge, -edge), vec2(edge, edge)]
 }
 
 /// What somebody did with a window in the hand.
@@ -285,7 +300,9 @@ impl<O: Os> Manager<O> {
     fn look_at_size(&mut self, id: WindowId) {
         let is_seen = self.is_seen(id);
         let screen = self.shell.screen_of(id);
-        let area = screen.and_then(|index| Some(self.shell.screens().get(index)?.area));
+        let screen = screen.and_then(|index| self.shell.screens().get(index));
+        let area = screen.map(|screen| screen.area);
+        let usable = screen.and_then(|screen| self.screens.usable(&screen.name));
         let kind = self.shell.fullscreen_kind(id);
         let (now, Some(app)) = (self.now, self.apps.get_mut(&id)) else {
             return;
@@ -294,8 +311,8 @@ impl<O: Os> Manager<O> {
         match *large {
             Large::No if !is_seen || !app.errand.is_done() => {}
             Large::No if look.is_maximised => {
-                if now - app.since > STARTING_TIME {
-                    *large = Large::Maximised(look.outer);
+                if let Some(usable) = usable.filter(|_| now - app.since > STARTING_TIME) {
+                    *large = Large::Maximised(edges_of(look.outer, usable));
                     self.shell.set_fullscreen(id, Some(FullscreenKind::Pseudo));
                 }
             }

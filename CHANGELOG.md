@@ -40,6 +40,7 @@ headings that have no entries for a release.
   you to another window or screen. `focus-follows-mouse` and `cursor-follows-focus` turn that off.
 - A bar at the top of each screen shows the workspaces that have windows, which one you are on, the
   title of the focused window, the date and the time. A click on a number goes to that workspace.
+  It stays in sight when you maximise a window.
   `bar-height` in the configuration says how high it is, and 0 turns it off.
 - The bar can show the last line that a command of yours has written, next to the time.
   `status-command` in the configuration says which command. It ends together with aura-win, and
