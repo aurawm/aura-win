@@ -148,11 +148,16 @@ pub fn quit() {
     }
 }
 
-/// Somebody has pressed ctrl+c or closed the console. Windows ends the program as soon as
-/// this returns.
-unsafe extern "system" fn on_console(_: u32) -> BOOL {
+/// The same for whoever has to be the last one to do anything: Windows ends the program as soon as
+/// this returns, or it ends by itself before that. All windows are back by then.
+pub fn quit_for_good() {
     quit();
     thread::sleep(FAREWELL * 2);
+}
+
+/// Somebody has pressed ctrl+c or closed the console.
+unsafe extern "system" fn on_console(_: u32) -> BOOL {
+    quit_for_good();
     1
 }
 
@@ -173,6 +178,7 @@ pub struct Options {
 pub fn run(options: Options) -> Result<()> {
     start_log(options.is_in_background)?;
     process::go_first();
+    process::leave_first();
     let watchdog = Watchdog::new(options.clone());
     let config_path = options.config.clone();
     let config_path = config_path.unwrap_or_else(Config::default_path);

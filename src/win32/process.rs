@@ -16,6 +16,7 @@ use windows_sys::Win32::System::Console::{
 use windows_sys::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS, GetCurrentProcess,
     GetCurrentThread, GetThreadTimes, HIGH_PRIORITY_CLASS, SetPriorityClass,
+    SetProcessShutdownParameters,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
@@ -25,6 +26,9 @@ use super::run::Options;
 /// How long aura-win may take to start.
 const STARTING_TIME: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(50);
+/// Windows begins with the programs that have the highest number if somebody signs out. No program
+/// may have a higher one than this.
+const FIRST_TO_LEAVE: u32 = 0x3FF;
 
 /// Runs a command as the start menu would. That can take a while, for example because a virus
 /// scanner looks at the program first.
@@ -70,6 +74,16 @@ pub fn go_first() {
     if unsafe { SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS) } == 0 {
         let err = std::io::Error::last_os_error();
         warn!("aura-win may be slow while other programs are busy: {err}");
+    }
+}
+
+/// Has Windows end aura-win before all others if its user signs out, so that they still find their
+/// windows where these were. Many programs write that down at the end.
+pub fn leave_first() {
+    // SAFETY: this only takes numbers.
+    if unsafe { SetProcessShutdownParameters(FIRST_TO_LEAVE, 0) } == 0 {
+        let err = std::io::Error::last_os_error();
+        warn!("other programs may end before aura-win: {err}");
     }
 }
 
@@ -134,7 +148,18 @@ pub fn start(options: &Options) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use windows_sys::Win32::System::Threading::GetProcessShutdownParameters;
+
     use super::*;
+
+    #[test]
+    fn it_ends_before_all_others() {
+        leave_first();
+        let (mut level, mut flags) = (0, 0);
+        // SAFETY: Windows writes to numbers that are ours.
+        unsafe { GetProcessShutdownParameters(&raw mut level, &raw mut flags) };
+        assert_eq!((level, flags), (FIRST_TO_LEAVE, 0));
+    }
 
     #[test]
     fn only_work_counts_as_work() {

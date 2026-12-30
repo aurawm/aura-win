@@ -4,7 +4,8 @@ use aura_win::win32::ask;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+    FindWindowW, GetWindowThreadProcessId, PostMessageW, SMTO_NORMAL, SendMessageTimeoutW,
+    WM_CLOSE, WM_ENDSESSION, WM_QUERYENDSESSION,
 };
 use windows_sys::core::w;
 
@@ -153,6 +154,47 @@ fn it_ends_as_usual_if_somebody_closes_its_windows() {
             ["app 0", "app 1"].iter().all(is_there) && stage.background().is_none()
         });
     }
+}
+
+/// Windows ends a program as soon as that has answered, so all of it has to be over by then.
+#[test]
+fn windows_are_back_before_the_user_has_signed_out() {
+    let mut stage = Stage::new("");
+    stage.open("app", 2);
+    let before = ["app 0", "app 1"].map(|title| stage.look(title).outer);
+    stage.start();
+    until("they are tiles", || stage.is_settled(&["app 0", "app 1"]));
+    stage.act("workspace 2");
+    until("nobody sees them", || !stage.is_on_screen("app 0"));
+    // SAFETY: the name ends with a zero. Windows checks the handle, and writes to a number that is
+    // ours.
+    let tell = |message, is_over: usize| unsafe {
+        let window = FindWindowW(w!("aura-win bar"), std::ptr::null());
+        assert!(!window.is_null());
+        let mut answer = 0;
+        SendMessageTimeoutW(
+            window,
+            message,
+            is_over,
+            0,
+            SMTO_NORMAL,
+            10_000,
+            &raw mut answer,
+        );
+        answer
+    };
+    // Another program may still have Windows stay.
+    assert_eq!(tell(WM_QUERYENDSESSION, 0), 1);
+    tell(WM_ENDSESSION, 0);
+    wait(0.5);
+    assert!(ask("state").is_ok() && !stage.is_on_screen("app 0"));
+    tell(WM_ENDSESSION, 1);
+    let now = ["app 0", "app 1"].map(|title| stage.look(title).outer);
+    assert!(
+        is_close(now[0], before[0]) && is_close(now[1], before[1]),
+        "{now:?}"
+    );
+    assert!(ask("state").is_err());
 }
 
 /// The watchdog of the last one does the same after a crash.
