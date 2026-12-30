@@ -342,6 +342,17 @@ fn windows_that_went_to_another_virtual_desktop_come_back_to_their_workspace() {
     assert_eq!(room.window(b).cell().workspace, 1);
 }
 
+#[test]
+fn a_margin_that_is_much_too_large_leaves_room_for_windows() {
+    let mut room = Room::with("[layout]\nmargin = 60000\ngap = 60000", |_| {});
+    let (a, b) = (room.open("a"), room.open("b"));
+    room.wait(1.0);
+    for window in [a, b] {
+        let size = room.frame(window).size();
+        assert!(size.x > 200.0 && size.y > 200.0, "{size:?}");
+    }
+}
+
 /// Windows would show the old one again to give the focus to a window there.
 #[test]
 fn nobody_is_taken_back_from_another_virtual_desktop() {

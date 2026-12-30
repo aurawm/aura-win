@@ -60,7 +60,7 @@ impl Shell {
         let id = WindowId(self.last_id);
         let screen = self.workspaces[index.workspace].screen;
         let usable = self.screens.get(screen).map_or(self.dark, |s| s.usable);
-        let area = usable.inset(self.margin);
+        let area = self.without_margin(usable);
         let owner = floating.and_then(|floating| self.owner_at(floating.spot));
         let from_scratchpad = owner.is_some_and(|owner| owner.from_scratchpad);
         let floating = floating.map(|floating| {

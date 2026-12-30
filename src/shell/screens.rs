@@ -6,6 +6,9 @@ use super::{CellId, Home, SCRATCHPAD, Screen, Shell, WindowId};
 use crate::config::WORKSPACES;
 use crate::geom::{Rect, Vec2};
 
+/// How much of the shorter side of a screen the margin takes at most, on each side.
+const MOST_MARGIN: f64 = 0.2;
+
 impl Shell {
     pub fn screens(&self) -> &[Screen] {
         &self.screens
@@ -163,7 +166,14 @@ impl Shell {
 
     /// The part of a screen that tiles share.
     pub fn tiling_area(&self, screen: usize) -> Rect {
-        self.screens[screen].usable.inset(self.margin)
+        self.without_margin(self.screens[screen].usable)
+    }
+
+    /// What the margin leaves of a screen, however large somebody wants it to be.
+    pub(super) fn without_margin(&self, usable: Rect) -> Rect {
+        let shorter = usable.w.min(usable.h);
+        let margin = self.margin.min((shorter * MOST_MARGIN).floor());
+        usable.inset(margin)
     }
 
     /// What the tiles of a workspace share while it is on screen. Nothing if every screen
