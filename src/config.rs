@@ -4,6 +4,8 @@
 //! bindings are written down. All other defaults live next to the fields they belong to; a
 //! test keeps the file and the code in agreement.
 
+mod bar;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write;
@@ -17,6 +19,8 @@ use crate::keys::{self, Key, Modifiers};
 use crate::layout::Side;
 use crate::rules::{self, Rule};
 use crate::shell::Settings;
+
+pub use bar::{Bar, Block, Clock, Item, Mark, Position, Sign};
 
 pub const DEFAULT_CONFIG: &str = include_str!("../resources/config.toml");
 
@@ -40,6 +44,7 @@ pub struct Config {
     /// Whether to show the wallpaper of Windows while Explorer does not.
     pub wallpaper: bool,
     pub layout: Layout,
+    pub bar: Bar,
     #[serde(deserialize_with = "rules::deserialize")]
     pub rule: Vec<Rule>,
     pub binds: Binds,
@@ -58,6 +63,7 @@ impl Default for Config {
             title_bars: false,
             wallpaper: true,
             layout: Layout::default(),
+            bar: Bar::default(),
             rule: rules::built_in(),
             binds: Binds::default(),
         }
@@ -133,6 +139,13 @@ impl FromStr for Color {
             }
             _ => bail!("\"{s}\" is not a colour like \"#7dcfff\""),
         }
+    }
+}
+
+impl<'de> Deserialize<'de> for Color {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(de::Error::custom)
     }
 }
 

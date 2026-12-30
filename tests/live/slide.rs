@@ -18,7 +18,7 @@ const RIGHT: [&str; 2] = ["look right", "look left"];
 const DOWN: [&str; 2] = ["look down", "look up"];
 const NEXT: [&str; 2] = ["workspace 2", "workspace 1"];
 /// The tab that is shown.
-const TAB: u32 = 0x0048_332f;
+const TAB: u32 = 0x0043_3431;
 
 /// "a 0" is alone where one is at first, and "b 1" is alone where the first of these actions leads.
 /// The other one leads back.

@@ -167,6 +167,127 @@ fn leaves_the_bar_in_sight(config: &str, hidden: RangeInclusive<f64>) {
 }
 
 #[test]
+fn a_bar_can_be_at_the_bottom() {
+    let config = "[bar]\nposition = \"bottom\"";
+    let mut room = Room::with_bar(config, |_| {});
+    let a = room.open("a");
+    let usable = room.desktop().monitors[0].usable;
+    let place = |room: &Room| room.desktop().bars.of_screens[0].place;
+    let bottom = Rect::new(0.0, usable.h - HEIGHT, 1920.0, HEIGHT);
+    assert_eq!(place(&room), bottom);
+    let above = BELOW_BAR.translated(vec2(0.0, -HEIGHT));
+    assert_eq!(room.frame(a), above);
+
+    // Until then aura-win takes that back, because programs do it by themselves.
+    room.wait(3.0);
+    room.desktop().maximise(a);
+    room.wait(1.0);
+    let look = room.desktop().window(a).look.clone();
+    assert!(look.is_maximised);
+    assert_eq!(look.outer.max().y, bottom.y);
+    assert!(room.requests_in(5.0).is_empty());
+
+    room.manager.reconfigure(Config::default());
+    room.wait(0.5);
+    assert_eq!(place(&room).y, 0.0);
+}
+
+impl Room {
+    /// The windows that each bar has an icon for.
+    fn icons(&self) -> Vec<Vec<Handle>> {
+        let bars = self.desktop().bars.of_screens.clone();
+        bars.into_iter().map(|bar| bar.windows).collect()
+    }
+
+    fn click_icon(&mut self, window: Handle) {
+        let now = self.desktop().now;
+        self.manager.click_icon(window, now);
+        self.wait(0.5);
+    }
+}
+
+#[test]
+fn every_window_has_an_icon_on_its_screen() {
+    let mut room = with_two_screens();
+    let (a, b) = (room.open("a"), room.open("b"));
+    assert_eq!(room.icons(), [vec![a, b], vec![]]);
+    room.act("workspace 2");
+    let c = room.open("c");
+    room.wait(1.1);
+    assert_eq!(room.icons(), [vec![a, b], vec![c]]);
+    let focused = |room: &Room| {
+        let bars = room.desktop().bars.of_screens.clone();
+        bars.into_iter().map(|bar| bar.window).collect::<Vec<_>>()
+    };
+    assert_eq!(focused(&room), [Some(b), Some(c)]);
+    // One does not see those of another workspace, and that is what icons are for.
+    room.act("workspace 5");
+    room.wait(1.1);
+    assert_eq!(room.icons(), [vec![a, b], vec![c]]);
+    assert_eq!(focused(&room), [Some(b), None]);
+    // What somebody has put away is not on the way.
+    room.act("workspace 2");
+    room.act("send-to scratchpad");
+    room.wait(1.1);
+    assert_eq!(room.icons(), [vec![a, b], vec![]]);
+    room.desktop().close(a);
+    room.wait(1.1);
+    assert_eq!(room.icons(), [vec![b], vec![]]);
+}
+
+#[test]
+fn a_click_on_an_icon_goes_to_its_window_or_minimises_it() {
+    let mut room = with_two_screens();
+    let (a, b) = (room.open("a"), room.open("b"));
+    room.act("workspace 3");
+    room.click_icon(a);
+    assert!(room.is_on_screen(a));
+    assert_eq!(room.desktop().foreground, Some(a));
+    // It has the focus already.
+    room.click_icon(a);
+    assert!(room.desktop().window(a).look.is_minimised);
+    assert_eq!(room.desktop().foreground, Some(b));
+    // It is gone from the layout, but not from the bar.
+    assert_eq!(room.icons(), [vec![b, a], vec![]]);
+    room.click_icon(a);
+    assert!(!room.desktop().window(a).look.is_minimised);
+    assert_eq!(room.desktop().foreground, Some(a));
+    assert_eq!(room.icons(), [vec![b, a], vec![]]);
+    // Nobody has looked since it has closed.
+    room.desktop().close(a);
+    let now = room.desktop().now;
+    room.manager.click_icon(a, now);
+    room.wait(1.1);
+    assert_eq!(room.icons(), [vec![b], vec![]]);
+}
+
+#[test]
+fn a_window_that_cannot_be_minimised_stays_after_a_click_on_its_icon() {
+    let mut room = Room::with_bar("", |_| {});
+    let a = room.open("a");
+    room.desktop().window(a).look.has_buttons = false;
+    room.wait(1.1);
+    room.click_icon(a);
+    assert!(!room.desktop().window(a).look.is_minimised);
+    assert_eq!(room.desktop().foreground, Some(a));
+}
+
+#[test]
+fn a_minimised_window_has_its_icon_where_it_was() {
+    let mut room = with_two_screens();
+    room.act("workspace 2");
+    let a = room.open("a");
+    room.act("minimise");
+    room.act("workspace 1");
+    room.wait(1.1);
+    assert_eq!(room.icons(), [vec![], vec![a]]);
+    // Its program has hidden it, and has an icon of its own for that.
+    room.desktop().window(a).look.is_shown = false;
+    room.wait(1.1);
+    assert_eq!(room.icons(), [vec![], vec![]]);
+}
+
+#[test]
 fn whoever_wants_no_bar_gets_none() {
     let none = "[layout]\nbar-height = 0";
     let mut room = Room::with_bar(none, |_| {});
@@ -195,8 +316,8 @@ fn every_bar_shows_what_the_command_says() {
     assert_eq!(status(&room), ["CPU 5 %"; 2]);
     let report: serde_json::Value = serde_json::from_str(&room.manager.report().unwrap()).unwrap();
     assert_eq!(report["status"], "CPU 5 %");
-    room.manager.set_status(String::new());
-    room.wait(1.1);
+    // That comes several times a second, so nobody looks at all windows for it.
+    room.manager.show_status(String::new());
     assert_eq!(status(&room), ["", ""]);
 }
 

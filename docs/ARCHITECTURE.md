@@ -271,17 +271,17 @@ the focus, so that does not have to go back anywhere. It closes with any key and
 while it is open, and only then, that thread asks Windows every 15 ms what is held down. Escape is
 registered meanwhile, so that the window with the focus does not hear it.
 
-**Bars.** After every look `manager::bars` says which bars there are to be: one at the top of each
+**Bars.** After every look `manager::bars` says which bars there are to be: one at the edge of each
 screen, and one above every slot with several windows, which comes from `manager::tabs`. Slots that
 nobody sees have one as well, below the screens with their window. Each says where it is and what is
 in it. `win32::bars` shows them, on a thread of its own, and only does something about what has
 changed. `win32::status` and `win32::tabs` draw them, and know what a click is for. That arrives as
 a message, like a key does. No bar ever has the focus.
 
-The bar at the top of a screen lies behind all windows, so whatever fills the screen covers it. The
+The bar of a screen lies behind all windows, so whatever fills the screen covers it. The
 room for it comes from what Windows says is usable, before the shell hears of that. It is not
 registered with Windows, which could leave a gap after a crash. So Windows makes a window that
-somebody maximises too large, and the manager has it begin below the bar (`Os::place_maximised`).
+somebody maximises too large, and the manager has it end at the bar (`Os::place_maximised`).
 Browsers would put it back if Windows asked them first, so it does not. Windows remembers where such
 a window was moved, and has it begin there the next time, larger by as much. So the manager only
 trusts the width of its edges, and `win32::home` has Windows forget the place when aura-win ends.
@@ -291,9 +291,25 @@ bar as well. Windows puts a window on top when somebody clicks it, but not its b
 also compares the order each time. Pointing at such a bar counts as pointing at its window.
 `win32::panel` is what the bars and the page about the keys have in common.
 
+`config::bar` says what is in the bar of a screen and what it looks like, and the manager only hands
+that on. `win32::status` finds a place for everything, and does so again for a click, so both always
+agree. `win32::lettering` writes texts with colours, icons and columns. If the clock has seconds,
+the thread of the bars has a timer of its own, and the main thread does nothing for that.
+
+GDI knows nothing of transparency. So `win32::sheet` has a bar that one can see through drawn twice,
+on black and on white: what differs is how much comes through. The compositor would also blur what
+is behind such a bar, but the live pictures of a gliding window would not, so nobody asks for that.
+
+Whoever asks a window for its icon waits for its program. So `win32::icons` has a thread for that,
+and a place stays empty until there is something to show in it. Programs change their icon and
+nobody hears of it, so that thread asks again every 2 s. `win32::emblem` knows where icons come
+from. If neither the window nor its class has one, the shell has a picture of the program, also
+without Explorer. That takes some milliseconds and always stays the same, so it only happens once.
+
 **The command for the bar.** `win32::feed` runs it and keeps the last line that it has written. A
-new one only rings the bell, and `run` reads the line before the next look. So the main thread never
-waits for the command, and one that writes all the time is read at most 20 times a second. The
+new one only sends a message, and `run` reads the line then. The bars show it without a look at all
+windows, so one can also see the music move. The main thread never waits for the command, and one
+that writes all the time is read at most 20 times a second. The
 command belongs to a job of Windows with all that it starts. It begins suspended and is in there
 before it does anything, and Windows ends the job once aura-win is gone, however that happens.
 

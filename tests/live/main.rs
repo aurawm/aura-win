@@ -14,6 +14,7 @@ mod crash;
 mod floating;
 mod glide;
 mod guide;
+mod looks;
 mod minimise;
 mod mouse;
 mod overview;

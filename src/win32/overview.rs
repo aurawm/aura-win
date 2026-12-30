@@ -444,7 +444,7 @@ fn move_to(at: Vec2) {
     }
 }
 
-/// The bar at the top of a screen is only a picture as well, but it hears of clicks all the same.
+/// The bar of a screen is only a picture as well, but it hears of clicks all the same.
 /// Says whether there is one.
 fn pass_on(click: u32, at: Vec2) -> bool {
     let Some((bar, place)) = bars::status_at(at) else {

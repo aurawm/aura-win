@@ -6,7 +6,7 @@ use super::errand::{Errand, Goal, Step};
 use super::hand::Large;
 use super::os::is_same;
 use super::{App, Manager, Os};
-use crate::config::FullscreenKind;
+use crate::config::{FullscreenKind, Position};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::shell::WindowId;
 
@@ -65,7 +65,7 @@ impl<O: Os> Manager<O> {
     }
 
     /// Where a window belongs as long as Windows has maximised it and nobody minds: as if the
-    /// screen began below the bar. Windows does not know of that.
+    /// screen ended at the bar. Windows does not know of that.
     fn maximised(&self, id: WindowId) -> Option<Rect> {
         let is_meant = self.shell.fullscreen_kind(id) == Some(FullscreenKind::Pseudo);
         match self.apps[&id].large {
@@ -73,9 +73,13 @@ impl<O: Os> Manager<O> {
                 let screen = self.shell.screen_of(id)?;
                 let screen = self.shell.screens().get(screen)?;
                 let usable = screen.usable;
-                // The edge at the top would hide some of the bar.
+                // The edge at that side would hide some of the bar.
                 let has_bar = self.screens.usable(&screen.name)? != usable;
-                let min = if has_bar { vec2(min.x, 0.0) } else { min };
+                let (min, max) = match self.config.bar.position {
+                    Position::Top if has_bar => (vec2(min.x, 0.0), max),
+                    Position::Bottom if has_bar => (min, vec2(max.x, 0.0)),
+                    _ => (min, max),
+                };
                 let size = usable.size() + max - min;
                 Some(Rect::from_min_size(usable.min() + min, size))
             }

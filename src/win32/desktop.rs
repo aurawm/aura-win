@@ -322,8 +322,16 @@ fn title_of(hwnd: HWND) -> String {
     narrow(&buffer)
 }
 
-/// The file name of a program, without ".exe". Empty if Windows does not say.
-fn program_of(process: u32) -> String {
+/// The process that a window belongs to. 0 if it is gone.
+pub fn process_of(hwnd: HWND) -> u32 {
+    let mut process = 0;
+    // SAFETY: Windows checks the handle, and writes to a number that is ours.
+    unsafe { GetWindowThreadProcessId(hwnd, &raw mut process) };
+    process
+}
+
+/// The file of a program. Empty if Windows does not say.
+pub fn path_of_program(process: u32) -> String {
     let mut buffer = [0; 1024];
     let mut length = buffer.len() as u32;
     // SAFETY: the process is closed again, and Windows gets the length of the buffer.
@@ -336,7 +344,12 @@ fn program_of(process: u32) -> String {
         QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, to, &raw mut length);
         CloseHandle(handle);
     }
-    let path = narrow(&buffer);
+    narrow(&buffer)
+}
+
+/// The same, but only its name without ".exe".
+fn program_of(process: u32) -> String {
+    let path = path_of_program(process);
     let file = path.rsplit('\\').next().unwrap_or_default();
     let is_exe = file.to_ascii_lowercase().ends_with(".exe");
     file[..file.len() - if is_exe { 4 } else { 0 }].to_owned()

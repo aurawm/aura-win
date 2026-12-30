@@ -20,7 +20,7 @@ toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-# Only for what windows-sys does not have: the objects of the compositor.
+# Only for what windows-sys does not have: the objects of the compositor and of the shell.
 [dependencies.windows]
 version = "0.62"
 default-features = false
@@ -29,6 +29,11 @@ features = [
     "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectComposition",
     "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_EnhancedStorage",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
 ]
 
 [dependencies.windows-sys]
@@ -42,6 +47,7 @@ features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
+    "Win32_System_Com",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",

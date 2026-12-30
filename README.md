@@ -83,6 +83,22 @@ workspace, all windows slide past until you are there.
 The bar at the top of each screen shows the workspaces with windows, the title of the focused
 window and the time. A click on a number goes to that workspace. `bar-height = 0` turns it off.
 
+What is in it and what it looks like is up to you. It can be at the bottom, show the wallpaper
+behind it, have a box around each block, and show the icons of all windows. A click on one of those
+goes to its window, minimises it, or brings it back:
+
+```toml
+[bar]
+position = "bottom"
+left = ["workspaces", "windows"]
+middle = ["icon + title"]
+clock = "%a %d %b %H:%M:%S"
+font = "JetBrainsMono NFP"
+opacity = 0.0
+block = "#232831"
+margin = 4
+```
+
 Next to the time it can show whatever a command of yours writes, always the last line:
 
 ```toml
@@ -99,6 +115,7 @@ while ($true) {
 
 Tabs divide the line into parts. The command can read what the mouse does with them, one line each:
 `2 left` and `2 right` are clicks on the second part, and `2 up` and `2 down` come from the wheel.
+Each part can have a place of its own in the bar, such as `"status 2"`, and colours as in a terminal.
 
 aura-win has an icon on the taskbar. A click opens a menu with the overview, the page about the
 keys, the configuration, the log, starting at sign-in, and quitting. Windows may first put the icon

@@ -15,7 +15,7 @@ use crate::stage::{Photo, Stage, click, colors, is_behind, is_close, until, wait
 
 const HEIGHT: f64 = 26.0;
 /// The background, the tab that is shown, and its title.
-const COLORS: [u32; 3] = [0x001f_1514, 0x0048_332f, 0x00f5_cac0];
+const COLORS: [u32; 3] = [0x001f_1514, 0x0043_3431, 0x00f5_cac0];
 
 fn place_of(stage: &Stage, bar: Handle) -> Rect {
     stage.os.look(bar).unwrap().outer

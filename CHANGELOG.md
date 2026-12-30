@@ -51,7 +51,13 @@ headings that have no entries for a release.
   `bar-height` in the configuration says how high it is, and 0 turns it off.
 - The bar can show the last line that a command of yours has written, next to the time.
   `status-command` in the configuration says which command. It ends together with aura-win, and
-  hears of clicks and of the wheel on its text.
+  hears of clicks and of the wheel on its text. The text can have colours, columns that show how loud
+  something is, and larger icons.
+- `[bar]` in the configuration says what is in the bar and what it looks like: at the top or at the
+  bottom, in which order, with which font and colours, how much of the wallpaper one sees behind it,
+  whether there is a box around each block, and how the clock writes the time, also with seconds.
+- The bar can show the icons of all windows on its screen. A click goes to a window, minimises it if
+  it has the focus already, and brings it back if somebody has minimised it.
 - Without Explorer aura-win shows the wallpaper itself, as it is set in Windows, and an empty
   workspace can have the focus there. It makes way as soon as Explorer is back. `wallpaper = false`
   turns that off.

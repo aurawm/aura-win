@@ -51,6 +51,10 @@ pub enum Message {
     Tab(Handle),
     /// Somebody has clicked the number of this workspace.
     Workspace(usize),
+    /// Somebody has clicked the icon of this window.
+    Icon(Handle),
+    /// The command for the bars has said something new.
+    Said,
     /// Somebody has done something with the overview.
     Touch(Touch),
     /// The mouse has moved over it. Somebody else knows where it is now.
@@ -76,6 +80,7 @@ impl Message {
                 | Self::Grasp { .. }
                 | Self::Tab(_)
                 | Self::Workspace(_)
+                | Self::Icon(_)
                 | Self::Touch(_)
                 | Self::Status(..)
         )
@@ -228,6 +233,8 @@ struct State {
     buttons: Option<Buttons>,
     mouse: Mouse,
     bell: Bell,
+    /// Whoever has something to say gets a copy of this.
+    sender: Sender<Message>,
     watchdog: Watchdog,
     start: Instant,
     /// When the manager has looked last, in seconds since the start.
@@ -277,13 +284,14 @@ impl State {
         let tray = Tray::new(sender.clone(), options.is_in_background)
             .inspect_err(|err| warn!("there is no icon on the taskbar: {err:#}"));
         Ok(Self {
-            manager: Manager::new(Win32::with_bars(sender), config),
+            manager: Manager::new(Win32::with_bars(sender.clone()), config),
             options,
             config_path,
             keyboard,
             buttons,
             mouse,
             bell,
+            sender,
             watchdog,
             start: Instant::now(),
             looked_at: f64::NEG_INFINITY,
@@ -396,14 +404,12 @@ impl State {
                 self.manager.release(self.now());
                 self.follow_up();
             }
-            Message::Tab(window) => {
-                self.manager.show_tab(window, self.now());
-                self.follow_up();
-            }
+            Message::Tab(window) => self.click(|manager, now| manager.show_tab(window, now)),
             Message::Workspace(number) => {
-                self.manager.show_workspace(number, self.now());
-                self.follow_up();
+                self.click(|manager, now| manager.show_workspace(number, now));
             }
+            Message::Icon(window) => self.click(|manager, now| manager.click_icon(window, now)),
+            Message::Said => self.show_status(),
             Message::Touch(touch) => {
                 self.manager.touch(touch, self.now());
                 self.follow_up();
@@ -422,6 +428,21 @@ impl State {
             Message::Ask { request, answer } => return self.reply(&request, &answer),
         }
         true
+    }
+
+    /// What comes of a click on a bar.
+    fn click(&mut self, work: impl FnOnce(&mut Manager<Win32>, f64)) {
+        let now = self.now();
+        work(&mut self.manager, now);
+        self.follow_up();
+    }
+
+    /// Has the bars show what the command has just said. Before the first look there are none.
+    fn show_status(&mut self) {
+        if !self.is_locked && self.looked_at > 0.0 {
+            let status = self.feed.as_ref().map(Feed::text);
+            self.manager.show_status(status.unwrap_or_default());
+        }
     }
 
     /// Does what a key is for, and says whether to go on.
@@ -543,8 +564,12 @@ impl State {
         if command.is_empty() || config.layout.bar_height == 0 {
             return;
         }
-        let bell = self.bell.clone();
-        self.feed = Feed::new(command, move || bell.ring())
+        let sender = self.sender.clone();
+        let ring = move || {
+            // If nobody listens any more, aura-win is about to end.
+            let _ = sender.send(Message::Said);
+        };
+        self.feed = Feed::new(command, ring)
             .inspect_err(|err| warn!("the status-command does not run: {err:#}"))
             .ok();
     }

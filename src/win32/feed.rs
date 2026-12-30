@@ -34,6 +34,8 @@ use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
 };
 
+use super::lettering::ESCAPE;
+
 /// How long to wait before a command that has ended runs again.
 const PAUSE: Duration = Duration::from_secs(10);
 /// The least time between two times of listening. Whoever has more to say has to wait.
@@ -354,7 +356,7 @@ impl Lines {
     }
 }
 
-/// The text of a line, without anything that no bar can show.
+/// The text of a line, without anything that no bar can show. Its colours stay.
 fn readable(line: &[u8]) -> String {
     let text = match std::str::from_utf8(line) {
         Ok(text) => text.into(),
@@ -364,7 +366,8 @@ fn readable(line: &[u8]) -> String {
         .trim_start_matches('\u{feff}')
         .trim_matches(['\r', ' ']);
     let parts = text.split('\t').map(|part| {
-        let letters = part.trim().chars().filter(|letter| !letter.is_control());
+        let is_readable = |letter: &char| !letter.is_control() || *letter == ESCAPE;
+        let letters = part.trim().chars().filter(is_readable);
         letters
             .take(LONGEST)
             .collect::<String>()
@@ -445,7 +448,9 @@ mod tests {
     fn a_line_is_only_text() {
         assert_eq!(readable(b"  CPU 5 %\x07 \r"), "CPU 5 %");
         // Tabs are between parts, and one may be empty.
-        assert_eq!(readable(b"\ta song \t vol\x1b 5\t\r"), "\ta song\tvol 5\t");
+        assert_eq!(readable(b"\ta song \t vol\x07 5\t\r"), "\ta song\tvol 5\t");
+        let red = "\u{1b}[38;2;255;0;0mred";
+        assert_eq!(readable(red.as_bytes()), red);
         assert_eq!(readable("\u{feff}音楽 ♪".as_bytes()), "音楽 ♪");
         // Not every program knows UTF-8.
         assert!(readable(b"caf\xe9 5").ends_with('5'));

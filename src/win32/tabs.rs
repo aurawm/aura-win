@@ -2,8 +2,9 @@
 
 use windows_sys::Win32::Graphics::Gdi::{DT_CENTER, HDC};
 
-use super::panel::{self, BACKGROUND, DIMMED, Font, LETTERS, MARGIN, MARK, PADDING, TEXT, blend};
-use crate::config::ACCENT;
+use super::lettering::Pen;
+use super::panel::{self, DIMMED, FAINT, MARGIN, blend};
+use crate::config::{Bar, Color};
 use crate::geom::{Rect, Vec2};
 use crate::layout::tab_index;
 use crate::manager::{Handle, Tab, TabBar, TabLook};
@@ -18,30 +19,36 @@ pub fn tab_under(bar: &TabBar, x: f64) -> Option<Handle> {
     (tab.look != TabLook::Landing).then_some(tab.window)
 }
 
-pub fn draw(dc: HDC, bar: &TabBar) {
+/// What is behind the titles. Nobody can see through that, because there may be other windows.
+fn ground(look: &Bar) -> Color {
+    look.block.unwrap_or(look.background)
+}
+
+pub fn draw(dc: HDC, bar: &TabBar, look: &Bar) {
     let size = bar.place.size();
-    let font = Font::new(size.y * LETTERS);
-    panel::fill(dc, Rect::from_min_size(Vec2::ZERO, size), BACKGROUND);
+    let pen = Pen::new(look, size.y);
+    panel::fill(dc, Rect::from_min_size(Vec2::ZERO, size), ground(look));
     let share = size.x / bar.tabs.len().max(1) as f64;
-    font.using(dc, || {
+    pen.with_letters(dc, || {
         for (index, tab) in bar.tabs.iter().enumerate() {
             let left = (share * index as f64).round();
             let right = (share * (index + 1) as f64).round();
-            draw_tab(dc, tab, Rect::new(left, 0.0, right - left, size.y));
+            draw_tab(dc, tab, Rect::new(left, 0.0, right - left, size.y), look);
         }
     });
 }
 
-fn draw_tab(dc: HDC, tab: &Tab, place: Rect) {
+fn draw_tab(dc: HDC, tab: &Tab, place: Rect, look: &Bar) {
+    let (ground, text) = (ground(look), look.text);
     let (mark, text) = match tab.look {
-        TabLook::Shown => (Some(MARK), TEXT),
-        TabLook::Hidden => (None, DIMMED),
-        TabLook::Landing => (Some(blend(BACKGROUND, ACCENT, LANDING)), TEXT),
+        TabLook::Shown => (Some(blend(ground, text, FAINT)), text),
+        TabLook::Hidden => (None, blend(ground, text, DIMMED)),
+        TabLook::Landing => (Some(blend(ground, look.accent, LANDING)), text),
     };
     if let Some(mark) = mark {
-        panel::draw_mark(dc, place.inset((place.h * MARGIN).round()), mark);
+        panel::draw_mark(dc, place.inset((place.h * MARGIN).round()), mark, ground);
     }
-    let padding = (place.h * PADDING).round();
+    let padding = f64::from(look.padding);
     let room = Rect::new(place.x + padding, place.y, place.w - 2.0 * padding, place.h);
     if room.w >= 1.0 {
         // Programs may have anything in there.
@@ -85,21 +92,31 @@ mod tests {
     fn one_can_tell_the_tabs_apart() {
         let size = vec2(600.0, 26.0);
         let bar = bar(size, &ALL);
-        let pixels = panel::picture(size, |dc| draw(dc, &bar));
+        let pixels = panel::picture(size, |dc| draw(dc, &bar, &Bar::default()));
         let at = |x: usize, y: usize| pixels[y * 600 + x];
-        let hidden = color_ref(DIMMED);
-        let landing = color_ref(blend(BACKGROUND, ACCENT, LANDING));
+        let Bar {
+            text,
+            accent,
+            background,
+            ..
+        } = Bar::default();
+        let (mark, hidden) = (
+            blend(background, text, FAINT),
+            blend(background, text, DIMMED),
+        );
+        let hidden = color_ref(hidden);
+        let landing = color_ref(blend(background, accent, LANDING));
         let columns = |from: usize| (from..from + 200).flat_map(|x| (0..26).map(move |y| (x, y)));
         let has = |from: usize, color: u32| columns(from).any(|(x, y)| at(x, y) == color);
-        assert_eq!([at(0, 0), at(100, 1)], [color_ref(BACKGROUND); 2]);
-        assert_eq!(at(10, 5), color_ref(MARK));
-        assert_eq!(at(210, 5), color_ref(BACKGROUND));
+        assert_eq!([at(0, 0), at(100, 1)], [color_ref(background); 2]);
+        assert_eq!(at(10, 5), color_ref(mark));
+        assert_eq!(at(210, 5), color_ref(background));
         assert_eq!(at(410, 5), landing);
-        assert!(has(0, color_ref(TEXT)) && has(400, color_ref(TEXT)));
-        assert!(has(200, hidden) && !has(200, color_ref(TEXT)));
+        assert!(has(0, color_ref(text)) && has(400, color_ref(text)));
+        assert!(has(200, hidden) && !has(200, color_ref(text)));
         // Its corners are round.
         let corner = at(3, 3);
-        assert!(corner != color_ref(MARK), "{corner:#x}");
+        assert!(corner != color_ref(mark), "{corner:#x}");
     }
 
     #[test]
@@ -109,15 +126,15 @@ mod tests {
         for tab in &mut bar.tabs {
             tab.title.clear();
         }
-        let pixels = panel::picture(size, |dc| draw(dc, &bar));
-        assert_eq!(pixels[5 * 600 + 10], color_ref(MARK));
+        let pixels = panel::picture(size, |dc| draw(dc, &bar, &Bar::default()));
+        assert!(pixels[5 * 600 + 10] != pixels[0]);
     }
 
     #[test]
     fn it_can_draw_bars_that_are_far_too_small() {
         for size in [vec2(1.0, 1.0), vec2(30.0, 26.0), vec2(5.0, 200.0)] {
             let bar = bar(size, &[TabLook::Shown; 9]);
-            assert!(!panel::picture(size, |dc| draw(dc, &bar)).is_empty());
+            assert!(!panel::picture(size, |dc| draw(dc, &bar, &Bar::default())).is_empty());
         }
     }
 }

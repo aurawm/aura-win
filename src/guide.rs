@@ -1,7 +1,7 @@
 //! What all the keys do, on one page. It is made from the configuration, so it is right
 //! whatever somebody has changed there.
 
-use crate::config::{Action, Binding, Config, FullscreenKind};
+use crate::config::{Action, Binding, Config, FullscreenKind, Item};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::keys::Modifiers;
 
@@ -51,8 +51,19 @@ const ANYWHERE: [(&str, &str); 2] = [
     ("left drag", "move the window, wherever you hold it"),
     ("right drag", "resize it at the closest corner"),
 ];
-/// Only if there is a bar.
-const BAR: [(&str, &str); 1] = [("click a number in the bar", "go to that workspace")];
+/// Only if a bar shows this.
+const BAR: [(Item, &str, &str); 2] = [
+    (
+        Item::Workspaces,
+        "click a number in the bar",
+        "go to that workspace",
+    ),
+    (
+        Item::Windows,
+        "click an icon in the bar",
+        "go to that window, or minimise it",
+    ),
+];
 /// Only if there are tabs.
 const TABS: [(&str, &str); 2] = [
     ("click a tab", "show its window"),
@@ -61,12 +72,15 @@ const TABS: [(&str, &str); 2] = [
 
 pub fn entries(config: &Config) -> Vec<Entry> {
     let (has_bar, has_tabs) = (config.layout.bar_height > 0, config.layout.tab_height > 0);
-    let bar = BAR.iter().filter(|_| has_bar);
-    let mouse = MOUSE.iter().chain(bar);
-    let mouse = mouse.chain(TABS.iter().filter(|_| has_tabs));
+    let shows = |item: Item| has_bar && config.bar.items().any(|other| other == item);
+    let bar = BAR.into_iter().filter(|(item, ..)| shows(*item));
+    let mouse = MOUSE
+        .into_iter()
+        .chain(bar.map(|(_, hand, purpose)| (hand, purpose)));
+    let mouse = mouse.chain(TABS.into_iter().filter(|_| has_tabs));
     let mouse = mouse.map(|(hand, purpose)| Entry {
-        keys: (*hand).into(),
-        purpose: (*purpose).into(),
+        keys: hand.into(),
+        purpose: purpose.into(),
     });
     let held = config.modifier.with(Modifiers::default());
     let anywhere = ANYWHERE.iter().filter(|_| config.drag_with_modifier);
@@ -391,5 +405,10 @@ mod tests {
         assert!(has(tab, "") && has(number, ""));
         assert!(!has(tab, "[layout]\ntab-height = 0"));
         assert!(!has(number, "[layout]\nbar-height = 0"));
+        let icon = "click an icon in the bar";
+        let windows = "[bar]\nleft = [\"windows\"]";
+        assert!(has(icon, windows) && !has(icon, ""));
+        assert!(!has(number, windows));
+        assert!(!has(icon, &format!("[layout]\nbar-height = 0\n{windows}")));
     }
 }

@@ -12,10 +12,11 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush,
-    DRAW_TEXT_FORMAT, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC,
-    DeleteObject, DrawTextW, FW_NORMAL, FillRect, GetDC, GetTextExtentPoint32W, HDC, HFONT,
-    ReleaseDC, SelectObject, SetBkMode, SetPixel, SetTextColor, TRANSPARENT,
+    ANTIALIASED_QUALITY, CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC,
+    CreateFontW, CreateSolidBrush, DRAW_TEXT_FORMAT, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE,
+    DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FW_NORMAL, FillRect, GetDC,
+    GetTextExtentPoint32W, HDC, HFONT, ReleaseDC, SelectObject, SetBkMode, SetPixel, SetTextColor,
+    TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -32,17 +33,16 @@ use crate::geom::{Rect, Vec2, vec2};
 
 pub const BACKGROUND: Color = Color([0x14, 0x15, 0x1f]);
 pub const TEXT: Color = Color([0xc0, 0xca, 0xf5]);
-/// The text of what is not shown.
-pub const DIMMED: Color = Color([0x7b, 0x82, 0x9f]);
-/// Behind the text of what is.
+/// Behind what is there but empty.
 pub const MARK: Color = Color([0x2f, 0x33, 0x48]);
 const FONT: &str = "Segoe UI";
 
-/// In a bar: space around a mark and beside texts, and how large the letters are, all of that as
-/// parts of its height.
+/// In a bar: space around a mark, and how large the letters are, both as parts of its height.
 pub const MARGIN: f64 = 0.12;
-pub const PADDING: f64 = 0.4;
 pub const LETTERS: f64 = 0.54;
+/// How much of its colour the text has of what is not shown, and what is behind that of what is.
+pub const DIMMED: f64 = 0.6;
+pub const FAINT: f64 = 0.17;
 /// How round a mark is, as a part of its own height.
 const RADIUS: f64 = 0.25;
 
@@ -153,8 +153,18 @@ pub struct Font(HFONT);
 impl Font {
     /// With letters of this size, in px.
     pub fn new(size: f64) -> Self {
-        let (name, height) = (wide(FONT), -size.round() as i32);
-        let (weight, quality) = (FW_NORMAL as i32, CLEARTYPE_QUALITY.into());
+        Self::named(FONT, size, true)
+    }
+
+    /// `is_opaque` says whether everything behind it is.
+    pub fn named(name: &str, size: f64, is_opaque: bool) -> Self {
+        let (name, height) = (wide(name), -size.round() as i32);
+        let quality = if is_opaque {
+            CLEARTYPE_QUALITY
+        } else {
+            ANTIALIASED_QUALITY
+        };
+        let (weight, quality) = (FW_NORMAL as i32, quality.into());
         // SAFETY: the name ends with a zero. If there is no such font, Windows takes another.
         Self(unsafe {
             CreateFontW(
@@ -259,8 +269,8 @@ pub fn width_of(dc: HDC, text: &str) -> f64 {
     }
 }
 
-/// Windows would only draw round corners with steps.
-pub fn draw_mark(dc: HDC, place: Rect, color: Color) {
+/// Something with round corners in front of this ground. Windows would only draw those with steps.
+pub fn draw_mark(dc: HDC, place: Rect, color: Color, ground: Color) {
     let radius = (place.h * RADIUS).round();
     if place.w < 2.0 * radius || place.h < 2.0 * radius {
         return;
@@ -270,7 +280,7 @@ pub fn draw_mark(dc: HDC, place: Rect, color: Color) {
     for (x, y) in (0..steps).flat_map(|y| (0..steps).map(move |x| (x, y))) {
         let at = vec2(f64::from(x) + 0.5, f64::from(y) + 0.5);
         let covered = radius - (vec2(radius, radius) - at).length() + 0.5;
-        let color = color_ref(blend(BACKGROUND, color, covered));
+        let color = color_ref(blend(ground, color, covered));
         let [left, top] = [place.x as i32 + x, place.y as i32 + y];
         let [right, bottom] = [place.max().x as i32 - 1 - x, place.max().y as i32 - 1 - y];
         for (x, y) in [(left, top), (right, top), (left, bottom), (right, bottom)] {
@@ -299,7 +309,7 @@ pub fn in_memory<T>(dc: HDC, size: Vec2, work: impl FnOnce(HDC) -> T) -> T {
 #[cfg(test)]
 pub fn picture(size: Vec2, draw: impl FnOnce(HDC)) -> Vec<u32> {
     use windows_sys::Win32::Graphics::Gdi::{
-        BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetCurrentObject, GetDIBits, OBJ_BITMAP,
+        DIB_RGB_COLORS, GetCurrentObject, GetDIBits, OBJ_BITMAP,
     };
 
     let [.., w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));
@@ -307,10 +317,7 @@ pub fn picture(size: Vec2, draw: impl FnOnce(HDC)) -> Vec<u32> {
     // SAFETY: the device context of the screen is given back. The buffer has room for as many
     // pixels as the structure says, and a negative height puts the first line at the top.
     unsafe {
-        let mut info: BITMAPINFO = zeroed();
-        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-        (info.bmiHeader.biWidth, info.bmiHeader.biHeight) = (w, -h);
-        (info.bmiHeader.biPlanes, info.bmiHeader.biBitCount) = (1, 32);
+        let mut info = super::sheet::info(w, h);
         let screen = GetDC(null_mut());
         in_memory(screen, size, |dc| {
             draw(dc);

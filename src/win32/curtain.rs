@@ -118,7 +118,7 @@ fn behind(curtain: HWND) -> impl Iterator<Item = HWND> {
     all.skip_while(move |window| *window != curtain).skip(1)
 }
 
-/// What is behind all windows: the desktop, and the bars at the top of the screens.
+/// What is behind all windows: the desktop, and the bars of the screens.
 pub fn backdrop(region: Rect) -> Vec<Piece> {
     let bars = status_bars();
     let is_behind = |window: &HWND| is_desktop(*window) || bars.contains(window);

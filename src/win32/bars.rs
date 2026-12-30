@@ -1,39 +1,47 @@
 //! The windows of all bars, on a thread of their own, and the clicks on them.
 //!
 //! A bar above windows that share a slot comes right behind the one that it belongs to, so
-//! whatever covers that covers the bar as well. The one at the top of a screen comes behind all
-//! windows. All of them go away together with aura-win, even if that crashes.
+//! whatever covers that covers the bar as well. The one of a screen comes behind all windows. All of
+//! them go away together with aura-win, even if that crashes.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem::zeroed;
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use anyhow::Result;
 use tracing::error;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
-    DWMWCP_ROUNDSMALL,
+    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUNDSMALL,
+    DwmEnableBlurBehindWindow,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, EndPaint, HDC, InvalidateRect, SRCCOPY,
+    BeginPaint, BitBlt, CreateRectRgn, DeleteObject, EndPaint, HDC, InvalidateRect, SRCCOPY,
 };
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, DispatchMessageW, GW_HWNDNEXT, GWLP_USERDATA, GetMessageW, GetWindow,
-    GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, IsWindowVisible, MA_NOACTIVATE, MSG,
-    PostThreadMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
+    GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, IsWindowVisible, KillTimer, MA_NOACTIVATE, MSG,
+    PostThreadMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowLongPtrW, SetWindowPos,
     WHEEL_DELTA, WM_APP, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
-    WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SIZE,
+    WM_MOUSEWHEEL, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SIZE, WM_TIMER,
 };
 
 use super::background;
 use super::desktop::{class_of, shown_windows};
 use super::feed::Click;
 use super::glider::Escort;
+use super::icons::{Icons, Wanted};
+use super::lettering::size_of_icons;
 use super::run::Message;
-use super::{panel, status, tabs, to_pixels, to_rect};
+use super::sheet::paint_glass;
+use super::status::{self, Drawing, Thing};
+use super::{panel, tabs, to_pixels, to_rect};
+use crate::config::{Bar, Color, Item};
 use crate::geom::{Rect, Vec2};
 use crate::manager::{Bars, Handle, ScreenBar, TabBar};
 
@@ -42,6 +50,8 @@ pub const TABS: &str = "aura-win tabs";
 const STATUS: &str = "aura-win bar";
 /// There are new bars to show.
 const SHOW: u32 = WM_APP + 1;
+/// There are new icons.
+const ICONS: u32 = WM_APP + 2;
 /// How many windows to go through at most. Their order may change meanwhile.
 const MOST_WINDOWS: usize = 5000;
 
@@ -67,7 +77,7 @@ impl BarWindows {
     /// It also has to hear what it knows already, because the order of the windows and the time
     /// may be others by now.
     pub fn show(&mut self, bars: Bars) {
-        let are_any = bars != Bars::default();
+        let are_any = !bars.of_screens.is_empty() || !bars.of_windows.is_empty();
         let were_any = std::mem::replace(&mut self.are_any, are_any);
         if !were_any && !are_any {
             return;
@@ -79,9 +89,14 @@ impl BarWindows {
     }
 
     fn post(&self, message: u32) -> bool {
-        // SAFETY: this only takes numbers. The thread has a queue since it is ready.
-        unsafe { PostThreadMessageW(self.thread, message, 0, 0) != 0 }
+        post(self.thread, message)
     }
+}
+
+/// Says whether it will get there. The thread has a queue since it is ready.
+fn post(thread: u32, message: u32) -> bool {
+    // SAFETY: this only takes numbers.
+    unsafe { PostThreadMessageW(thread, message, 0, 0) != 0 }
 }
 
 impl Drop for BarWindows {
@@ -104,55 +119,65 @@ pub fn tabs_of(window: Handle) -> Option<(Handle, Rect)> {
     Some((bar.into(), place_of(bar)))
 }
 
-/// The bar at the top of a screen that is at `point`, and where it is.
+/// The bar of a screen that is at `point`, and where it is.
 pub fn status_at(point: Vec2) -> Option<(HWND, Rect)> {
     let all = status_bars().into_iter().map(|bar| (bar, place_of(bar)));
     { all }.find(|(_, place)| place.contains(point))
 }
 
-/// All bars at the top of screens.
+/// The bars of all screens.
 pub fn status_bars() -> Vec<HWND> {
     let all = shown_windows().into_iter();
     all.filter(|window| class_of(*window) == STATUS).collect()
 }
 
-/// What one of the windows shows.
+/// What one of the windows shows, and what it looks like.
 #[derive(Clone, PartialEq)]
 enum Picture {
-    Tabs(TabBar),
+    Tabs(TabBar, Rc<Bar>),
     /// With the time.
-    Status(ScreenBar, String),
+    Status(ScreenBar, Rc<Bar>, String),
 }
 
 impl Picture {
     fn all(bars: Bars) -> impl Iterator<Item = Self> {
-        let clock = status::clock();
+        let clock = status::clock(&bars.look.clock);
+        let look = Rc::new(bars.look);
+        let same = Rc::clone(&look);
         let of_screens = bars.of_screens.into_iter();
-        let of_screens = of_screens.map(move |bar| Self::Status(bar, clock.clone()));
-        of_screens.chain(bars.of_windows.into_iter().map(Self::Tabs))
+        let of_screens =
+            of_screens.map(move |bar| Self::Status(bar, Rc::clone(&same), clock.clone()));
+        let of_windows = bars.of_windows.into_iter();
+        of_screens.chain(of_windows.map(move |bar| Self::Tabs(bar, Rc::clone(&look))))
+    }
+
+    /// Whether one can see what is behind it.
+    fn is_glass(&self) -> bool {
+        matches!(self, Self::Status(_, look, _) if look.opacity < 1.0)
     }
 
     fn class(&self) -> &'static str {
         match self {
-            Self::Tabs(_) => TABS,
+            Self::Tabs(..) => TABS,
             Self::Status(..) => STATUS,
         }
     }
 
     fn place(&self) -> Rect {
         match self {
-            Self::Tabs(bar) => bar.place,
-            Self::Status(bar, _) => bar.place,
+            Self::Tabs(bar, _) => bar.place,
+            Self::Status(bar, ..) => bar.place,
         }
     }
 
     /// The same for a window of this size. One that glides is not yet as large as it will be.
     fn as_large_as(&self, size: Vec2) -> Self {
         match self {
-            Self::Tabs(bar) => Self::Tabs(TabBar {
-                place: Rect::from_min_size(bar.place.min(), size),
-                ..bar.clone()
-            }),
+            Self::Tabs(bar, look) => {
+                let place = Rect::from_min_size(bar.place.min(), size);
+                let bar = bar.clone();
+                Self::Tabs(TabBar { place, ..bar }, Rc::clone(look))
+            }
             Self::Status(..) => self.clone(),
         }
     }
@@ -160,7 +185,7 @@ impl Picture {
     /// The window that this comes right behind, if it is not behind all of them.
     fn front(&self) -> Option<Handle> {
         match self {
-            Self::Tabs(bar) => Some(bar.window),
+            Self::Tabs(bar, _) => Some(bar.window),
             Self::Status(..) => None,
         }
     }
@@ -169,19 +194,19 @@ impl Picture {
     /// as any of its windows is still there.
     fn continues(&self, before: &Self) -> bool {
         match (self, before) {
-            (Self::Tabs(now), Self::Tabs(before)) => {
+            (Self::Tabs(now, _), Self::Tabs(before, _)) => {
                 let is_in = |bar: &TabBar, window| bar.tabs.iter().any(|tab| tab.window == window);
                 now.tabs.iter().any(|tab| is_in(before, tab.window))
             }
-            (Self::Status(now, _), Self::Status(before, _)) => now.place == before.place,
+            (Self::Status(now, ..), Self::Status(before, ..)) => now.place == before.place,
             _ => false,
         }
     }
 
-    fn draw(&self, dc: HDC) {
+    fn draw(&self, dc: HDC, behind: Color) {
         match self {
-            Self::Tabs(bar) => tabs::draw(dc, bar),
-            Self::Status(bar, clock) => status::draw(dc, bar, clock),
+            Self::Tabs(bar, look) => tabs::draw(dc, bar, look),
+            Self::Status(bar, look, clock) => Drawing::new(bar, look, clock).draw(dc, behind),
         }
     }
 
@@ -189,14 +214,18 @@ impl Picture {
     fn click(&self, window: HWND, x: f64, click: Click) -> Option<Message> {
         let is_left = click == Click::Left;
         match self {
-            Self::Tabs(bar) => tabs::tab_under(bar, x)
+            Self::Tabs(bar, _) => tabs::tab_under(bar, x)
                 .filter(|_| is_left)
                 .map(Message::Tab),
-            Self::Status(bar, clock) => match status::workspace_at(bar, x) {
-                Some(number) => is_left.then_some(Message::Workspace(number)),
-                None => panel::with_dc_of(window, |dc| status::part_at(dc, bar, clock, x))
-                    .map(|part| Message::Status(part, click)),
-            },
+            Self::Status(bar, look, clock) => {
+                let drawing = Drawing::new(bar, look, clock);
+                match panel::with_dc_of(window, |dc| drawing.thing_at(dc, x))? {
+                    Thing::Workspace(mark) => is_left.then_some(Message::Workspace(mark.number)),
+                    Thing::Window(window) => is_left.then_some(Message::Icon(window)),
+                    Thing::Status(part, _) => Some(Message::Status(part, click)),
+                    Thing::Icon(_) | Thing::Title(_) | Thing::Clock(_) => None,
+                }
+            }
         }
     }
 }
@@ -211,19 +240,97 @@ thread_local! {
 
 fn work(new_bars: &Receiver<Bars>, clicks: Sender<Message>, escort: &Escort) {
     CLICKS.set(Some(clicks));
-    let mut strips = Vec::new();
+    let mut show = Show::default();
     // SAFETY: the message is ours, and Windows fills it in before anybody uses it.
     unsafe {
         let mut message: MSG = zeroed();
         while GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
-            if message.message == SHOW {
-                // Only the last ones still matter.
-                if let Some(bars) = new_bars.try_iter().last() {
-                    strips = show_all(strips, bars, escort);
+            match message.message {
+                SHOW => {
+                    // Only the last ones still matter.
+                    if let Some(bars) = new_bars.try_iter().last() {
+                        show.begin(bars, escort);
+                    }
                 }
-            } else {
-                DispatchMessageW(&raw const message);
+                ICONS => show.take_icons(),
+                // Those of windows come with one.
+                WM_TIMER if message.hwnd.is_null() => show.tick(escort),
+                _ => {
+                    DispatchMessageW(&raw const message);
+                }
             }
+        }
+    }
+}
+
+/// All that is there, and what it takes to keep it as it should be.
+#[derive(Default)]
+struct Show {
+    bars: Bars,
+    strips: Vec<Strip>,
+    /// Only there once somebody has wanted icons.
+    icons: Option<Icons>,
+    /// Goes off as soon as the clock is to say something else. 0 if there is none.
+    timer: usize,
+}
+
+impl Show {
+    fn begin(&mut self, bars: Bars, escort: &Escort) {
+        self.want_icons(&bars);
+        self.bars = bars;
+        self.strips = show_all(std::mem::take(&mut self.strips), self.bars.clone(), escort);
+        self.wait_for_clock();
+    }
+
+    fn tick(&mut self, escort: &Escort) {
+        // SAFETY: the timer belongs to this thread, and Windows checks its number.
+        unsafe { KillTimer(null_mut(), self.timer) };
+        self.timer = 0;
+        self.strips = show_all(std::mem::take(&mut self.strips), self.bars.clone(), escort);
+        self.wait_for_clock();
+    }
+
+    /// Whoever does not want to see seconds hears of new bars often enough.
+    fn wait_for_clock(&mut self) {
+        let is_wanted = self.bars.look.clock.has_seconds() && !self.bars.of_screens.is_empty();
+        if is_wanted && self.timer == 0 {
+            // SAFETY: this only takes numbers, and there is nothing to call.
+            self.timer = unsafe { SetTimer(null_mut(), 0, status::until_next_second(), None) };
+        }
+    }
+
+    fn want_icons(&mut self, bars: &Bars) {
+        let has = |item: Item| bars.look.items().any(|other| other == item);
+        let (all, focused) = (has(Item::Windows), has(Item::Icon));
+        let Some(first) = bars.of_screens.first().filter(|_| all || focused) else {
+            return;
+        };
+        let windows = bars.of_screens.iter().flat_map(|bar| {
+            let windows = bar.windows.iter().filter(|_| all);
+            windows
+                .chain(bar.window.iter().filter(|_| focused))
+                .copied()
+        });
+        let wanted = Wanted {
+            windows: windows.collect(),
+            size: size_of_icons(&bars.look, first.place.h) as usize,
+        };
+        // SAFETY: this only gives a number.
+        let thread = unsafe { GetCurrentThreadId() };
+        let ring = move || {
+            post(thread, ICONS);
+        };
+        if self.icons.is_none() {
+            self.icons = Icons::new(ring);
+        }
+        self.icons
+            .iter()
+            .for_each(|icons| icons.want(wanted.clone()));
+    }
+
+    fn take_icons(&self) {
+        if self.icons.as_ref().is_some_and(Icons::take) {
+            self.strips.iter().for_each(Strip::redraw);
         }
     }
 }
@@ -249,6 +356,7 @@ struct Strip {
     window: HWND,
     /// Nothing as long as nobody can see it.
     picture: Option<Picture>,
+    is_glass: bool,
 }
 
 impl Strip {
@@ -257,9 +365,9 @@ impl Strip {
         if window.is_null() {
             return None;
         }
-        // One at the top of a screen goes from edge to edge.
+        // That of a screen goes from edge to edge.
         let corners = match picture {
-            Picture::Tabs(_) => DWMWCP_ROUNDSMALL,
+            Picture::Tabs(..) => DWMWCP_ROUNDSMALL,
             Picture::Status(..) => DWMWCP_DONOTROUND,
         };
         panel::set(window, DWMWA_WINDOW_CORNER_PREFERENCE, corners as u32);
@@ -267,7 +375,13 @@ impl Strip {
         Some(Self {
             window,
             picture: None,
+            is_glass: false,
         })
+    }
+
+    fn redraw(&self) {
+        // SAFETY: the window belongs to this thread.
+        unsafe { InvalidateRect(self.window, null(), 0) };
     }
 
     fn show(&mut self, picture: Picture, escort: &Escort) {
@@ -280,12 +394,14 @@ impl Strip {
             return;
         }
         SHOWN.with_borrow_mut(|shown| shown.insert(self.window, picture.clone()));
+        if self.is_glass != picture.is_glass() {
+            self.is_glass = picture.is_glass();
+            shine_through(self.window, self.is_glass);
+        }
         let front = picture.front().map_or(0, |window| window.0);
         // SAFETY: the bar belongs to this thread, and the number is ours.
-        unsafe {
-            SetWindowLongPtrW(self.window, GWLP_USERDATA, front);
-            InvalidateRect(self.window, null(), 0);
-        }
+        unsafe { SetWindowLongPtrW(self.window, GWLP_USERDATA, front) };
+        self.redraw();
         self.picture = Some(picture);
     }
 
@@ -318,6 +434,24 @@ impl Drop for Strip {
         SHOWN.with_borrow_mut(|shown| shown.remove(&self.window));
         // SAFETY: the window belongs to this thread, and nobody uses it any more.
         unsafe { DestroyWindow(self.window) };
+    }
+}
+
+/// Has the compositor go by how opaque each pixel of a window is, or not. This also blurs what is
+/// behind a part of it, so that part is empty.
+fn shine_through(window: HWND, is_wanted: bool) {
+    // SAFETY: the window belongs to this thread. Windows only reads the structure, and the region
+    // goes away after that.
+    unsafe {
+        let nothing = CreateRectRgn(0, 0, -1, -1);
+        let how = DWM_BLURBEHIND {
+            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+            fEnable: is_wanted.into(),
+            hRgnBlur: nothing,
+            fTransitionOnMaximized: 0,
+        };
+        DwmEnableBlurBehindWindow(window, &raw const how);
+        DeleteObject(nothing);
     }
 }
 
@@ -374,9 +508,12 @@ fn click(window: HWND, x: f64, click: Click) {
 /// All at once, so that nobody sees it without its texts.
 fn paint(dc: HDC, picture: &Picture) {
     let size = picture.place().size();
+    if picture.is_glass() {
+        return paint_glass(dc, size, |dc, behind| picture.draw(dc, behind));
+    }
     let [.., w, h] = to_pixels(Rect::from_min_size(Vec2::ZERO, size));
     panel::in_memory(dc, size, |memory| {
-        picture.draw(memory);
+        picture.draw(memory, Color::default());
         // SAFETY: both are there, and Windows checks the numbers.
         unsafe { BitBlt(dc, 0, 0, w, h, memory, 0, 0, SRCCOPY) };
     });

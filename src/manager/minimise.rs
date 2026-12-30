@@ -15,8 +15,8 @@ const PATIENCE: f64 = 1.5;
 
 #[derive(Debug, Default)]
 pub(super) struct Minimised {
-    /// The one that was minimised last comes last.
-    windows: Vec<Handle>,
+    /// The one that was minimised last comes last. With the workspace that each of them was on.
+    windows: Vec<(Handle, usize)>,
     /// The one that is to come back, and since when.
     awaited: Option<(Handle, f64)>,
 }
@@ -39,23 +39,42 @@ impl<O: Os> Manager<O> {
     /// Brings back the window that was minimised last. It gets the focus once it is there.
     pub(super) fn restore_last(&mut self) -> Result<()> {
         self.forget_restored();
-        let Some(window) = self.minimised.windows.pop() else {
+        let Some((window, _)) = self.minimised.windows.pop() else {
             bail!("no window has been minimised");
         };
-        self.minimised.awaited = Some((window, self.now));
-        self.os.restore(window);
+        self.restore(window);
         Ok(())
     }
 
-    pub(super) fn remember_minimised(&mut self, window: Handle) {
-        self.minimised.windows.push(window);
+    pub(super) fn restore(&mut self, window: Handle) {
+        self.minimised.awaited = Some((window, self.now));
+        self.os.restore(window);
+    }
+
+    pub(super) fn remember_minimised(&mut self, id: WindowId, window: Handle) {
+        let workspace = self.shell.window(id).map(|it| it.cell().workspace);
+        let workspace = workspace.unwrap_or_else(|| self.shell.active_cell().workspace);
+        self.minimised.windows.push((window, workspace));
+    }
+
+    /// Those that were on this screen, or would be there now.
+    pub(super) fn minimised_on(&self, screen: usize) -> impl Iterator<Item = Handle> {
+        let windows = self.minimised.windows.iter();
+        windows
+            .filter(move |(_, workspace)| self.shell.workspace(*workspace).screen == screen)
+            .map(|(window, _)| *window)
+    }
+
+    pub(super) fn is_minimised(&self, window: Handle) -> bool {
+        let mut windows = self.minimised.windows.iter();
+        windows.any(|(other, _)| *other == window)
     }
 
     /// Some come back in another way, and some are closed meanwhile. Others are hidden by their
     /// program, which then has an icon to bring them back.
     pub(super) fn forget_restored(&mut self) {
         let os = &self.os;
-        let is_waiting = |window: &Handle| {
+        let is_waiting = |(window, _): &(Handle, usize)| {
             let look = os.look(*window);
             look.is_some_and(|look| look.is_minimised && look.is_shown)
         };

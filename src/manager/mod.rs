@@ -246,7 +246,7 @@ impl<O: Os> Manager<O> {
             name, area, usable, ..
         } in self.screens.known()
         {
-            let usable = self.below_bar(*usable);
+            let usable = self.beside_bar(*usable);
             self.shell.update_screen(name, *area, usable);
         }
         if let Some(handle) = self.marked.take() {
@@ -376,7 +376,7 @@ impl<O: Os> Manager<O> {
                 self.shell.add_screen(name.clone(), area);
             }
             self.shell
-                .update_screen(&name, area, self.below_bar(usable));
+                .update_screen(&name, area, self.beside_bar(usable));
         }
         // Windows moves windows around by itself when that happens.
         for app in self.apps.values_mut() {
@@ -400,7 +400,7 @@ impl<O: Os> Manager<O> {
             }
             if look.is_minimised {
                 if !self.bring_back(id) {
-                    self.remember_minimised(handle);
+                    self.remember_minimised(id, handle);
                     self.drop(id, "minimised");
                 }
                 continue;

@@ -74,9 +74,15 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   with tabs in 8 s.
 - What `autostart on` has Windows run starts aura-win, and no console shows up.
 - `start`, `stop`, `do`, `state`, reloading, and mistakes in the configuration.
-- The bar at the top of the screen takes room from the tiles and lies behind them. A click on a
-  number goes to that workspace. It comes and goes with the configuration, and is gone after a
-  crash.
+- The bar of a screen takes room from the tiles and lies behind them, at the top and at the bottom.
+  A click on a number goes to that workspace. It comes and goes with the configuration, and is gone
+  after a crash.
+- A click on the icon of a window in the bar goes to its workspace, and brings a minimised one back.
+  A clock with seconds goes on by itself. One can see through a bar that is to be like that, but not
+  through its boxes.
+- With nine windows, their icons and the time without seconds in the bar, aura-win used 0.23 % of a
+  processor core, as much as with the usual bar. With seconds it was 0.55 %, and about 6 % with 20
+  lines a second from a command.
 - What a command writes is in the bar at once. The command ends with all that it has started when
   the configuration changes, when aura-win ends and after a crash. With a new line from PowerShell
   every 2 s, aura-win used 0.03 s of processor time in 20 s.
@@ -161,8 +167,11 @@ With a desktop that only exists in tests:
   `title-bar = true` leaves them alone.
 - Without Explorer the wallpaper is the same on all monitors, does not change by itself, and does not
   move. A window that goes behind everything is out of sight for up to a second.
-- A floating window that somebody puts there covers the bar at the top of the screen. The bar does
-  not show which part of a workspace one sees, and has no place for what other programs have to say.
+- A floating window that somebody puts there covers the bar of the screen. The bar does not show
+  which part of a workspace one sees, and has no place for what other programs have to say.
+- A bar that one can see through does not blur what is behind it. The colours, the font and the
+  opacity are the same on all screens.
+- The bar has no icons of windows that aura-win leaves alone.
 - Windows that aura-win leaves alone do not know of the bar, because it is not registered with
   Windows. They may open on top of it.
 - A tab gets the new title of its window up to a second later, does not say that a window wants to
@@ -218,8 +227,9 @@ With a desktop that only exists in tests:
 - The overview with several monitors, and with a real mouse. Tests send it clicks as Windows does.
 - Real sleep, a real locked screen, and plugging in real monitors, also with different scales. What
   Windows does to windows then is only known from what others have written about it.
-- The bar at the top of a real screen: whether it stays in sight above the desktop with its icons,
-  also after "show desktop" and when Explorer has restarted.
+- The bar on a real screen: whether it stays in sight above the desktop with its icons, also after
+  "show desktop" and when Explorer has restarted, and what it looks like in front of the wallpaper
+  if one can see through it.
 - The wheel above the bar with a real mouse. Windows only sends it there if "Scroll inactive windows
   when hovering over them" is on in its settings, which is how it comes.
 - The menu of the icon with a real mouse: whether it closes after a click somewhere else, and

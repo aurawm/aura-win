@@ -20,8 +20,8 @@ modifier = "alt"
 # Command for the "terminal" action.
 terminal = "wt"
 
-# Command for the bar at the top of each screen, "" for none. The bar shows the last line that it
-# has written next to the time, and nothing if that is empty. The command can go on and write a
+# Command for the bar of each screen, "" for none. The bar shows the last line that it has written,
+# usually next to the time, and nothing if that is empty. The command can go on and write a
 # line whenever there is something new. If it ends, its line stays, and it runs again 10 s later.
 # If it fails, the line goes. It has no window and the same rights as aura-win, and "reload" starts
 # it from the beginning.
@@ -29,6 +29,11 @@ terminal = "wt"
 # Tabs divide a line into parts. Whenever somebody uses the mouse on one of them, the command can
 # read a line: "2 left" or "2 right" for a click on the second part, "2 up" or "2 down" for the
 # wheel. What comes of that is up to the command.
+#
+# The line may have colours as in a terminal: "ESC[38;2;127;99;249m" is for red, green and blue, and
+# "ESC[39m" goes back. The bar draws the letters from U+2581 to U+2588 as columns, so a command can
+# show how loud the music is. Icons that a font has in the places for private use get the size of
+# icons.
 status-command = ""
 
 # Whether a window gets the focus as soon as the mouse points at it. It does not come to the
@@ -66,9 +71,9 @@ wallpaper = true
 # Space between tiles, and between tiles and the screen edges, in px.
 gap = 10
 margin = 10
-# Each screen has a bar at the top, this many px high. It says which workspaces there are, which
-# one you are on, what the window is called that has the focus, and what time it is. A click on
-# a number goes to that workspace. The letters grow with it. 0 is for no bar.
+# Each screen has a bar, this many px high. It says which workspaces there are, which one you are
+# on, what the window is called that has the focus, and what time it is. A click on a number goes to
+# that workspace. 0 is for no bar. What else it can show, and how it looks, is below.
 bar-height = 26
 # Windows that share a slot have tabs with their titles above them, this many px high. The
 # letters grow with it. A click on a tab shows its window. 0 is for no tabs: then nothing
@@ -83,6 +88,48 @@ fullscreen = "pseudo"
 # the nine screens of a workspace or to another workspace takes as long. 0 has windows jump, and so
 # does the setting "Animation effects" of Windows when it is off.
 glide-time = 200
+
+[bar]
+# At which edge of the screen it is: "top" or "bottom".
+position = "top"
+# What is in it, from the left to the right:
+#
+#   workspaces   the numbers of those with windows
+#   windows      the icons of all windows on this screen, also of those that are minimised. A click
+#                goes to the window, or minimises it if it has the focus already
+#   icon, title  of the window with the focus
+#   status       what the command says, each part as a block of its own. "status 2" is for the second
+#                part only, and "status" for all that are nowhere else
+#   clock
+#
+# "icon + title" puts both of them into the same block. What has nothing to show takes no room.
+left = ["workspaces"]
+middle = ["title"]
+right = ["status", "clock"]
+# How the clock writes the time. "" is as in the settings of Windows. Otherwise it is any text with
+# %a or %A for the day of the week, %d for the day, %b, %B or %m for the month, %y or %Y for the
+# year, %H or %I for the hour, %p for AM and PM, %M for the minute and %S for the second.
+clock = ""
+# How many letters of a title to show at most. 0 shows as many as there is room for.
+longest-title = 0
+# The font and its size in px, also for tabs. 0 has the letters grow with the bar. Icons that the
+# font has get a size of their own, and 0 makes them as large as letters.
+font = "Segoe UI"
+font-size = 0
+icon-size = 0
+# The colour of texts, and what tells the workspace that is shown from the others: a "box" behind its
+# number, or a "line" below it.
+text = "#c0caf5"
+accent = "#7dcfff"
+mark = "box"
+# What is behind all of that. An opacity of 0.0 shows the wallpaper instead, and 1.0 hides it.
+background = "#14151f"
+opacity = 1.0
+# A colour for a box behind each block, "" for none, with this many px around it. The padding is
+# beside each text.
+block = ""
+margin = 0
+padding = 10
 
 # ----------------------------------------------------------------- rules ---
 # How the windows of some programs open. "aura windows" lists what is there
