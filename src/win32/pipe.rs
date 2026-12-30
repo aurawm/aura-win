@@ -9,6 +9,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
+use std::ptr::null_mut;
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::Duration;
@@ -17,7 +18,12 @@ use anyhow::{Context, Result, bail, ensure};
 use tracing::warn;
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError, INVALID_HANDLE_VALUE,
+    LocalFree,
 };
+use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_FIRST_PIPE_INSTANCE, FlushFileBuffers, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
 };
@@ -42,6 +48,9 @@ const MOST_CLIENTS: u32 = 16;
 /// How long an answer may take.
 const PATIENCE: Duration = Duration::from_secs(5);
 const PAUSE: Duration = Duration::from_millis(50);
+/// Windows itself, administrators and whoever has made it may do anything with the pipe, and nobody
+/// else may do anything.
+const RIGHTS: &str = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)";
 pub const OK: &str = "ok";
 pub const ERROR: &str = "error: ";
 
@@ -146,12 +155,47 @@ pub fn listen(sender: Sender<Message>) -> Result<()> {
     Ok(())
 }
 
-/// Only the same user and administrators may write to a pipe that is made without anything
-/// else being said.
+/// Who may do what with something. Windows has made it, and this gives it back.
+struct Descriptor(PSECURITY_DESCRIPTOR);
+
+impl Descriptor {
+    fn new(rights: &str) -> std::io::Result<Self> {
+        let (rights, mut made) = (wide(rights), null_mut());
+        // SAFETY: the text ends with a zero, and Windows writes to a pointer that is ours.
+        let is_made = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                rights.as_ptr(),
+                SDDL_REVISION_1,
+                &raw mut made,
+                null_mut(),
+            )
+        };
+        match is_made {
+            0 => Err(std::io::Error::last_os_error()),
+            _ => Ok(Self(made)),
+        }
+    }
+}
+
+impl Drop for Descriptor {
+    fn drop(&mut self) {
+        // SAFETY: Windows has made it for us, and nobody uses it any more.
+        unsafe { LocalFree(self.0) };
+    }
+}
+
+/// If nobody says who may use a pipe, everybody on this computer may connect to it and read. They
+/// would not get to hear anything, but could take all the room there is for those who ask.
 fn create(path: &str, flags: u32) -> std::io::Result<File> {
-    let path = wide(path);
+    let (path, descriptor) = (wide(path), Descriptor::new(RIGHTS)?);
+    let security = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: descriptor.0,
+        bInheritHandle: 0,
+    };
     let mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
-    // SAFETY: the path ends with a zero. The file takes over a handle that nobody else has.
+    // SAFETY: the path ends with a zero, and Windows copies what is said about security. The file
+    // takes over a handle that nobody else has.
     unsafe {
         let handle = CreateNamedPipeW(
             path.as_ptr(),
@@ -161,7 +205,7 @@ fn create(path: &str, flags: u32) -> std::io::Result<File> {
             BUFFER,
             BUFFER,
             0,
-            std::ptr::null(),
+            &raw const security,
         );
         match handle == INVALID_HANDLE_VALUE {
             true => Err(std::io::Error::last_os_error()),
@@ -174,7 +218,7 @@ fn create(path: &str, flags: u32) -> std::io::Result<File> {
 fn welcome(pipe: File, sender: &Sender<Message>) {
     // SAFETY: the pipe is open, and without a structure Windows waits right here.
     let is_there = unsafe {
-        ConnectNamedPipe(pipe.as_raw_handle().cast(), std::ptr::null_mut()) != 0
+        ConnectNamedPipe(pipe.as_raw_handle().cast(), null_mut()) != 0
             || GetLastError() == ERROR_PIPE_CONNECTED
     };
     if !is_there {
@@ -206,4 +250,61 @@ fn serve(mut pipe: &File, sender: &Sender<Message>) -> Result<()> {
     // SAFETY: the pipe is open. Closing it would throw away what has not been read yet.
     unsafe { FlushFileBuffers(pipe.as_raw_handle().cast()) };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
+    };
+    use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+
+    use super::*;
+
+    /// Who may do what with it, as Windows writes that down.
+    fn rights_of(pipe: &File) -> String {
+        let (mut descriptor, mut text, mut length) = (null_mut(), null_mut(), 0);
+        // SAFETY: the pipe is open, and Windows makes both of these for us. The text is as long as
+        // it says.
+        unsafe {
+            let mistake = GetSecurityInfo(
+                pipe.as_raw_handle().cast(),
+                SE_KERNEL_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                &raw mut descriptor,
+            );
+            assert_eq!(mistake, 0);
+            let descriptor = Descriptor(descriptor);
+            let is_known = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor.0,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &raw mut text,
+                &raw mut length,
+            );
+            assert_ne!(is_known, 0);
+            let rights = narrow(std::slice::from_raw_parts(text, length as usize));
+            LocalFree(text.cast());
+            rights
+        }
+    }
+
+    #[test]
+    fn nobody_else_on_this_computer_can_take_the_room_of_those_who_ask() {
+        let path = format!(r"\\.\pipe\aura-win-test-{}", std::process::id());
+        let pipe = create(&path, FILE_FLAG_FIRST_PIPE_INSTANCE).unwrap();
+        let rights = rights_of(&pipe);
+        let mut who: Vec<_> = (rights.split(')'))
+            .filter_map(|part| part.rsplit_once(';').map(|(_, who)| who))
+            .collect();
+        who.sort_unstable();
+        assert_eq!(who, ["BA", "OW", "SY"], "{rights}");
+        // Whoever has made it can ask, and more of them can listen.
+        assert!(connect(&path).is_ok());
+        assert!(create(&path, 0).is_ok());
+    }
 }
