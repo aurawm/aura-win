@@ -45,6 +45,7 @@ pub use desktop::Win32;
 pub use pipe::ask;
 pub use process::start;
 pub use run::{Options, run};
+pub use screens::{are_dark as are_screens_dark, watch as watch_screens};
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;

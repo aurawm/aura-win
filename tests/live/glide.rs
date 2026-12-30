@@ -11,6 +11,9 @@ use crate::stage::{Photo, Stage, is_close, until, wait};
 /// So slow that there is time for enough photos, even while a game keeps the graphics card busy.
 pub const SLOW: &str = "[layout]\nglide-time = 600";
 const ALL: [&str; 4] = ["app 0", "app 1", "app 2", "app 3"];
+/// No window is that narrow, in px. While the curtain vanishes, a few pixels may have the colour of
+/// one by chance.
+const SMALLEST: f64 = 100.0;
 
 /// Windows with their titles, and what happens to them.
 struct Film {
@@ -54,6 +57,7 @@ fn film(stage: &Stage, count: usize, start: Instant, seconds: f64) -> Film {
         for (number, places) in film.seen.iter_mut().enumerate() {
             photo
                 .find(program::color(number), stage.usable())
+                .filter(|place| place.w > SMALLEST)
                 .into_iter()
                 .for_each(|place| note(places, place));
         }

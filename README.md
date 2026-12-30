@@ -129,8 +129,9 @@ cargo fmt --check
 ```
 
 GitHub checks the format, the lints and the unit tests for every push and pull request. The live
-tests need a desktop, so they only run on your own computer. If one of them fails while you use it,
-run them one after the other with `cargo test --test live -- --test-threads=1`.
+tests need a desktop, so they only run on your own computer, and those that take photos only while
+its screen is on. If one of them fails while you use it, run them one after the other with
+`cargo test --test live -- --test-threads=1`.
 
 ## Documentation
 

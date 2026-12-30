@@ -7,6 +7,7 @@ use std::mem::{size_of, zeroed};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
+use std::sync::Once;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -659,6 +660,10 @@ impl Photo {
     /// Also of what the graphics card alone has put there. Nothing if the window is gone.
     pub fn of(stage: &Stage, window: Handle) -> Option<Self> {
         const EVERYTHING: u32 = 2;
+        static WATCHING: Once = Once::new();
+        WATCHING.call_once(win32::watch_screens);
+        // Windows hardly draws anything then.
+        assert!(!win32::are_screens_dark(), "the screens are off");
         let place = stage.os.look(window)?.outer;
         let (w, h) = (place.w as i32, place.h as i32);
         // SAFETY: everything that this makes is ours, and goes away in the right order. Windows
@@ -696,14 +701,22 @@ impl Photo {
     }
 
     /// The smallest part of `area` with everything in there that has this colour, as Windows
-    /// writes it. Where a picture fades in front of the same one, that is rounded.
+    /// writes it. Where a picture fades in front of the same one, that is rounded, and a little of
+    /// the mirror behind them comes through.
     pub fn find(&self, color: u32, area: Rect) -> Option<Rect> {
-        const ROUNDED: u8 = 2;
+        const ROUNDED: f64 = 2.0;
+        // As much as the test of `win32::fade` allows.
+        const THROUGH: f64 = 0.07;
+        const MIRROR: f64 = 240.0;
         let [r, g, b, _] = color.to_le_bytes();
         let is_same = |pixel: u32| {
             let [_, red, green, blue] = pixel.to_be_bytes();
             let parts = [(red, r), (green, g), (blue, b)];
-            parts.iter().all(|(a, b)| a.abs_diff(*b) <= ROUNDED)
+            parts.iter().all(|(seen, own)| {
+                let (seen, own) = (f64::from(*seen), f64::from(*own));
+                let most = (MIRROR - own).max(0.0) * THROUGH;
+                (-ROUNDED..=most + ROUNDED).contains(&(seen - own))
+            })
         };
         let width = self.place.w as usize;
         let corner = self.place.min();
