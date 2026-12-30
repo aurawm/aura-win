@@ -8,8 +8,8 @@ use aura_win::manager::{Handle, Os};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    PostMessageW, WHEEL_DELTA, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_RBUTTONDOWN,
+    GetLayeredWindowAttributes, LWA_ALPHA, PostMessageW, WHEEL_DELTA, WM_CLOSE, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN,
 };
 
 use crate::glide::SLOW;
@@ -409,4 +409,33 @@ fn a_floating_window_is_not_in_front_of_the_overview_that_goes_away() {
     until("it is on top again", || floating().is_some());
     let took = gone.elapsed().as_secs_f64();
     assert!(took < 0.2, "{took:.3} s");
+}
+
+/// 255 is all of it.
+fn opacity_of(window: Handle) -> Option<u8> {
+    let (mut opacity, mut flags) = (0, 0);
+    let (color, window) = (std::ptr::null_mut(), window.0 as HWND);
+    // SAFETY: Windows checks the handle, and only writes to numbers that are ours.
+    let is_there =
+        unsafe { GetLayeredWindowAttributes(window, color, &raw mut opacity, &raw mut flags) != 0 };
+    (is_there && flags & LWA_ALPHA != 0).then_some(opacity)
+}
+
+/// The same goes for a curtain: windows of glass would shine through it, and one would see them
+/// twice.
+#[test]
+fn it_goes_away_all_at_once() {
+    let stage = stage(QUICK);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        stage.open_overview();
+        wait(0.3);
+        stage.act("overview");
+        while let Some(overview) = stage.overview() {
+            seen.extend(opacity_of(overview));
+            wait(0.002);
+        }
+    }
+    let is_one_or_the_other = seen.iter().all(|opacity| [0, u8::MAX].contains(opacity));
+    assert!(seen.len() > 30 && is_one_or_the_other, "{seen:?}");
 }

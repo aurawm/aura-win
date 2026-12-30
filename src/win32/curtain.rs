@@ -36,9 +36,6 @@ use crate::manager::Handle;
 pub const CURTAIN: &str = "aura-win curtain";
 /// And what is behind everything on it if there is no desktop.
 pub const GROUND: &str = "aura-win ground";
-/// How long the curtain takes to vanish, in seconds. What pictures do not show comes back during
-/// that: shadows, and what is blurred behind a window.
-pub const FADE: f64 = 0.08;
 /// So much wider than needed is a curtain on each side, in px. Bars above windows only say later
 /// that they come along, and then it is large enough for them.
 const MARGIN: f64 = 40.0;
@@ -413,7 +410,6 @@ pub struct Curtain {
     cover: Cover,
     /// What of that the compositor knows.
     cut: Option<Rect>,
-    vanishes_since: Option<f64>,
 }
 
 impl Curtain {
@@ -449,7 +445,6 @@ impl Curtain {
             corner: Vec2::ZERO,
             cover: Cover::default(),
             cut: None,
-            vanishes_since: None,
         })
     }
 
@@ -562,12 +557,8 @@ impl Curtain {
     }
 
     /// Shows everything in the covered part, but the windows in `moving` as they say. All of it can
-    /// be seen from the same picture of the screen on. It may vanish since a time.
-    pub fn show(
-        &mut self,
-        moving: &BTreeMap<Handle, Moved>,
-        vanishes_since: Option<f64>,
-    ) -> Result<()> {
+    /// be seen from the same picture of the screen on.
+    pub fn show(&mut self, moving: &BTreeMap<Handle, Moved>) -> Result<()> {
         let Some(region) = self.cover.whole() else {
             return Ok(());
         };
@@ -587,16 +578,6 @@ impl Curtain {
             let [x, y] = [self.corner.x, self.corner.y].map(|at| Curve::resting(-at));
             self.screens.place(&self.workshop.compositor, &x, &y)?;
             (self.cut, is_new) = (Some(region), true);
-        }
-        if self.vanishes_since != vanishes_since {
-            let vanishing = |since| Curve::straight(since, &[(0.0, 1.0), (FADE, 0.0)]);
-            let opacity = vanishes_since.map_or(Curve::resting(1.0), vanishing);
-            self.root.visual.fade(&self.workshop.compositor, &opacity)?;
-            if vanishes_since.is_none() {
-                // One could see through it until now.
-                self.cover = Cover(vec![(region, 0)]);
-            }
-            (self.vanishes_since, is_new) = (vanishes_since, true);
         }
         if is_new {
             self.workshop.compositor.commit()?;
@@ -637,7 +618,9 @@ impl Curtain {
         Ok(is_new)
     }
 
-    /// Nothing moves any more.
+    /// Nothing moves any more. It goes away all at once: the live picture of a window of glass blurs
+    /// what is behind the curtain. If that got lighter bit by bit, it would be the window itself, and
+    /// one would see its colours twice.
     pub fn close(&mut self) -> Result<()> {
         // SAFETY: the window is ours.
         unsafe { ShowWindow(self.workshop.curtain, SW_HIDE) };
@@ -647,10 +630,7 @@ impl Curtain {
         self.order.clear();
         // The next time there may be a place to look at.
         self.ground.take_if(|ground| !ground.is_known);
-        (self.cover, self.cut, self.vanishes_since) = (Cover::default(), None, None);
-        self.root
-            .visual
-            .fade(&self.workshop.compositor, &Curve::resting(1.0))?;
+        (self.cover, self.cut) = (Cover::default(), None);
         self.workshop.compositor.commit()
     }
 }

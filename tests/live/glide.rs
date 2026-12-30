@@ -11,8 +11,8 @@ use crate::stage::{HOLE, Photo, Stage, is_close, until, wait};
 /// So slow that there is time for enough photos, even while a game keeps the graphics card busy.
 pub const SLOW: &str = "[layout]\nglide-time = 600";
 const ALL: [&str; 4] = ["app 0", "app 1", "app 2", "app 3"];
-/// No window is that narrow, in px. While the curtain vanishes, a few pixels may have the colour of
-/// one by chance.
+/// No window is that narrow, in px. While a still fades, a few pixels may have the colour of one by
+/// chance.
 const SMALLEST: f64 = 100.0;
 
 /// Windows with their titles, and what happens to them.
@@ -149,6 +149,33 @@ fn one_does_not_see_the_windows_themselves_through_the_curtain() {
     }
     println!("there is {seen:06x?}");
     assert!(seen.len() >= 5 && !seen.contains(&HOLE), "{seen:06x?}");
+}
+
+/// The live picture of a window of glass blurs what is behind the curtain. If that got lighter bit by
+/// bit, it would be the window itself, and one would see its colours twice.
+#[test]
+fn a_curtain_goes_away_all_at_once() {
+    let stage = Stage::with("[layout]\nglide-time = 200", 2);
+    two(&stage);
+    let beside = stage.usable().min() + vec2(3.0, 300.0);
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let start = Instant::now();
+        stage.act("toggle-split");
+        while start.elapsed().as_secs_f64() < 0.8 {
+            let front = stage.curtains().first().copied();
+            // It is whole by then.
+            let is_whole = start.elapsed().as_secs_f64() > 0.1;
+            let photo = front.and_then(|curtain| Photo::of(&stage, curtain));
+            // It may have gone while the photo was taken.
+            let is_there = is_whole && stage.curtains().first().copied() == front;
+            seen.extend(photo.filter(|_| is_there).map(|photo| photo.at(beside)));
+            wait(0.001);
+        }
+    }
+    println!("there is {seen:06x?}");
+    let is_same = seen.iter().all(|color| *color == seen[0]);
+    assert!(seen.len() >= 10 && is_same, "{seen:06x?}");
 }
 
 /// Some terminals can be told to be on top of everything. No curtain could cover them there.

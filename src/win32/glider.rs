@@ -27,7 +27,7 @@ use windows_sys::core::BOOL;
 
 use super::bars::tabs_of;
 use super::clock::{clock, wait_for_beat, wait_until_seen};
-use super::curtain::{self, CURTAIN, Curtain, FADE, GROUND, Moved, outer_of};
+use super::curtain::{self, CURTAIN, Curtain, GROUND, Moved, outer_of};
 use super::desktop::{is_in_hand, move_to, place_as_it_is};
 use super::panel;
 use super::still::{STILL, Still};
@@ -204,17 +204,16 @@ impl Shared {
 
     /// Goes on until everything is where it belongs and the curtain is gone.
     fn play(&self, curtain: &mut Curtain, stills: &mut Stills) -> Result<()> {
-        let (start, mut ready, mut quiet_since) = (clock(), None, None);
+        let (start, mut ready) = (clock(), None);
         loop {
             answer_messages();
             self.get_ready(curtain)?;
             let now = clock();
             let places = self.go_on(now, stills);
-            quiet_since = (places.is_empty()).then(|| quiet_since.unwrap_or(now));
-            if quiet_since.is_some_and(|since| now >= since + FADE) || !curtain.is_open() {
+            if places.is_empty() || !curtain.is_open() {
                 break;
             }
-            curtain.show(&places, quiet_since)?;
+            curtain.show(&places)?;
             ready = ready.or_else(|| Some(clock()));
             self.make(stills);
             self.ask(curtain.hides());

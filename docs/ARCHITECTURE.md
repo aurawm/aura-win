@@ -63,11 +63,13 @@ taking off title bars have no such call, so those happen on other threads.
 **Gliding.** Only pictures glide. The manager asks for that with `Os::glide`, and `win32::glider`
 puts a curtain (`win32::curtain`) in front of that part of the screen: a window with live pictures
 of everything behind it. Once it is there, the windows themselves go to their place at once, so a
-program draws its window once at its new size, however slow it is. In the end the curtain fades, and
-what it shows is what is behind it. Clicks go through it. A picture ends where its window really is,
-since some do not want the size that they were asked for. All edges of all windows move alike, so
-tiles stay next to each other, and a bar with tabs goes along with its window. `win32::trips` only
-thinks about all of that, and does not need Windows for its tests.
+program draws its window once at its new size, however slow it is. In the end the curtain shows what
+is behind it, and goes away all at once. If it faded, the live picture of a window of glass would
+blur that window itself behind it, and one would see its colours twice. Clicks go through it. A
+picture ends where its window really is, since some do not want the size that they were asked for.
+All edges of all windows move alike, so tiles stay next to each other, and a bar with tabs goes
+along with its window. `win32::trips` only thinks about all of that, and does not need Windows for
+its tests.
 
 A curtain lies behind everything that is always on top, such as menus and the taskbar, but in front
 of every window that is on its way. Windows does not let it go behind a window of a program with

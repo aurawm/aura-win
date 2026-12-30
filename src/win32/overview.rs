@@ -49,9 +49,10 @@ const SWATCH: &str = "aura-win colour";
 const FLOOR: &str = "aura-win floor";
 /// There is something new to see.
 const SHOW: u32 = WM_APP + 1;
-/// How long the overview takes to vanish once everything is back in its place, in seconds. Shadows
-/// come back during that, and windows whose programs are slow get there.
-const FADE: f64 = 0.08;
+/// How long the overview still stays once everything is back in its place, in seconds. Windows whose
+/// programs are slow get there during that. Then it goes away all at once: if one could see through
+/// it, windows of glass would shine through their own pictures.
+const REST: f64 = 0.08;
 /// More than the height of any bar above a window, in px.
 const BREADTH: f64 = 200.0;
 
@@ -213,6 +214,9 @@ impl Stage {
         if view.go_on(kit) {
             wait_for_beat();
         } else {
+            // Otherwise one could see it without its pictures, which go first.
+            view.canvas.set_opacity(0);
+            wait_until_seen();
             self.view = None;
             self.is_there.store(false, Ordering::SeqCst);
         }
@@ -241,7 +245,7 @@ struct View {
     is_stale: bool,
     /// Where the cursor was in the last picture.
     cursor: Vec2,
-    fades_since: Option<f64>,
+    rests_since: Option<f64>,
     /// How many times it has been drawn since it was at rest last.
     pictures: u32,
     /// How long there was the same picture in that time, in seconds.
@@ -262,7 +266,7 @@ impl View {
             backdrop: backdrop(overview.area),
             is_stale: true,
             cursor: CURSOR.get(),
-            fades_since: None,
+            rests_since: None,
             pictures: 0,
             longest: 0.0,
             drawn_at: 0.0,
@@ -283,8 +287,8 @@ impl View {
         let now = next_picture();
         self.scenery.change(overview, now, CURSOR.get());
         self.is_stale = true;
-        if self.scenery.is_open() && self.fades_since.take().is_some() {
-            self.canvas.set_opacity(OPAQUE);
+        if self.scenery.is_open() {
+            self.rests_since = None;
         }
     }
 
@@ -311,11 +315,7 @@ impl View {
         if self.scenery.is_open() || self.scenery.is_moving() {
             return true;
         }
-        let since = *self.fades_since.get_or_insert(now);
-        let rest = 1.0 - (now - since) / FADE;
-        self.canvas
-            .set_opacity((rest.max(0.0) * f64::from(OPAQUE)) as u8);
-        rest > 0.0
+        now < *self.rests_since.get_or_insert(now) + REST
     }
 
     fn draw(&mut self, kit: &mut Kit) {

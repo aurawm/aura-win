@@ -96,7 +96,7 @@ pub struct Scenery {
     overview: Overview,
     maps: Vec<Map>,
     actors: BTreeMap<What, Actor>,
-    /// What is below the windows. That stays when the overview closes, and only vanishes.
+    /// What is below the windows. That stays until the overview is gone.
     floor: Vec<Stroke>,
     /// How much there is of what only the overview has, from 0 to 1.
     presence: f64,
