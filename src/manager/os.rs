@@ -7,6 +7,7 @@
 use anyhow::Result;
 
 use super::bars::Bars;
+use super::grasp::Arrows;
 use super::overview::Overview;
 use super::slide::{Slide, Way};
 use crate::config::Color;
@@ -134,6 +135,9 @@ pub trait Os {
     /// Somebody carries this window now, or none any more. One sees the window itself then, in
     /// front of everything that glides.
     fn hold(&mut self, window: Option<Handle>);
+    /// Has the pointer look like this wherever it is, or as programs want it again. Meanwhile no
+    /// program hears of the mouse.
+    fn show_arrows(&mut self, arrows: Option<Arrows>);
     /// Whether a window has heard of where it was last asked to go.
     fn has_heard(&self, window: Handle) -> bool;
     /// Moves a window as it is, even if it is maximised.

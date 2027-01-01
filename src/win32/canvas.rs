@@ -141,12 +141,17 @@ fn count_of_same<A, B>(old: &[A], new: &[B], fits: impl Fn(&A, &B) -> bool) -> u
     both.take_while(|(old, new)| fits(old, new)).count()
 }
 
-/// Shows a window at this place, in front of all usual ones but the one in the hand, and behind all
-/// others that are always on top: menus, the taskbar and the like.
-pub fn put_in_front(window: HWND, held: Option<Handle>, place: Rect) {
+/// Has the taskbar stay although a window of aura-win covers the whole screen.
+pub fn tell_no_game(window: HWND) {
     let no_game = wide(NO_GAME);
     // SAFETY: Windows checks the handle, and the name ends with a zero.
     unsafe { SetPropW(window, no_game.as_ptr(), 1 as _) };
+}
+
+/// Shows a window at this place, in front of all usual ones but the one in the hand, and behind all
+/// others that are always on top: menus, the taskbar and the like.
+pub fn put_in_front(window: HWND, held: Option<Handle>, place: Rect) {
+    tell_no_game(window);
     let class = class_of(window);
     let is_other = |other: &HWND| {
         let is_in_front = is_topmost(*other) || held == Some((*other).into());

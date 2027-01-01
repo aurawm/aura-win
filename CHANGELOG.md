@@ -18,6 +18,8 @@ headings that have no entries for a release.
 - With `mod` held down the wheel goes to the screen of the workspace above or below, and with shift
   as well to the one on the left or right. The program does not hear of the wheel then, unless it
   fills the screen or gets all keys. `scroll-with-modifier` turns that off.
+- While you hold a window with `mod` and a button, the mouse pointer shows which way it goes: arrows
+  to all sides when you move it, and along the edges that follow the mouse when you resize it.
 
 ## [0.1.0-alpha.1] - 2026-12-31
 

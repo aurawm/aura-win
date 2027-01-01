@@ -12,7 +12,8 @@ use super::hand::Large;
 use super::{Handle, Manager, Os};
 use crate::geom::{Rect, Vec2};
 use crate::keys::Modifiers;
-use crate::shell::WindowId;
+use crate::layout::Side;
+use crate::shell::{Edges, WindowId};
 
 /// A mouse can say a thousand times a second that it has moved. That is how often windows follow
 /// at most, in seconds.
@@ -23,6 +24,37 @@ const LEAST_PAUSE: f64 = 0.007;
 pub enum Purpose {
     Carry,
     Resize,
+}
+
+/// The arrows that the mouse pointer has while it holds a window, for the ways that this can go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrows {
+    All,
+    Across,
+    UpAndDown,
+    /// From the top left to the bottom right.
+    Falling,
+    /// From the bottom left to the top right.
+    Rising,
+}
+
+impl Arrows {
+    /// Nothing if none of the edges can move.
+    fn of(edges: Edges) -> Option<Self> {
+        match edges {
+            [None, None] => None,
+            [Some(_), None] => Some(Self::Across),
+            [None, Some(_)] => Some(Self::UpAndDown),
+            [Some(across), Some(down)] => {
+                let is_falling = (across == Side::Left) == (down == Side::Top);
+                Some(if is_falling {
+                    Self::Falling
+                } else {
+                    Self::Rising
+                })
+            }
+        }
+    }
 }
 
 /// What the mouse does for aura-win, and not for programs, while this is held.
@@ -192,6 +224,18 @@ impl<O: Os> Manager<O> {
             let Rect { x, y, w, h } = app.look.frame;
             let number = id.number();
             info!("window {number} was let go at {x}, {y} with {w} by {h} px");
+        }
+    }
+
+    /// What the pointer is to look like. Windows sees to that itself unless aura-win holds a window.
+    pub(super) fn arrows(&self) -> Option<Arrows> {
+        let Grasp { id, purpose, .. } = self.grasp?;
+        if !self.is_held(id, purpose) {
+            return None;
+        }
+        match purpose {
+            Purpose::Carry => Some(Arrows::All),
+            Purpose::Resize => Arrows::of(self.shell.edges_in_hand()),
         }
     }
 

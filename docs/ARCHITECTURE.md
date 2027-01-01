@@ -207,6 +207,12 @@ screen is locked meanwhile, or Windows asks whether a program may change somethi
 that the button comes up. So once a second aura-win asks whether it would hear of that, and lets go
 by itself if not.
 
+Windows asks the window below the pointer what that looks like, and here that belongs to a program
+that knows of nothing. So meanwhile `win32::arrows` has an empty window in front of all others, on
+all screens, which answers with the arrows that `manager::grasp` has chosen. It also gets every
+click, so the manager takes it away before anything else, even while monitors come and go. When
+Windows itself moves a window, it sees to the pointer as well, and aura-win does nothing.
+
 **A key and the wheel.** The same hook keeps the wheel from programs while the modifier is held, with
 or without shift. Each whole notch does what the keys for the nine screens do (`Action::Look`), so it
 goes on from the screen that the user is working on, wherever the cursor is.

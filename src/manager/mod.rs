@@ -55,7 +55,7 @@ use upheaval::Retreat;
 
 pub use actions::Request;
 pub use bars::{Bars, ScreenBar, WorkspaceMark};
-pub use grasp::{MouseUse, Purpose};
+pub use grasp::{Arrows, MouseUse, Purpose};
 pub use judge::{Verdict, judge};
 pub use os::{Handle, Look, Monitor, Os, TitleBar, covers, is_same};
 pub use overview::{Overview, Thing, Touch, What};
@@ -170,6 +170,8 @@ pub struct Manager<O> {
     marked: Option<Handle>,
     /// The window that somebody carries.
     held: Option<Handle>,
+    /// What the pointer looks like because of aura-win.
+    arrows: Option<Arrows>,
     /// The time in the simulation, in seconds.
     clock: f64,
     /// Up to when time has passed there as well.
@@ -213,6 +215,7 @@ impl<O: Os> Manager<O> {
             game: None,
             marked: None,
             held: None,
+            arrows: None,
             clock: 0.0,
             ticked_at: 0.0,
             calm_at: f64::NEG_INFINITY,
