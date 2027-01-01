@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::keys::Modifiers;
-use crate::manager::Purpose;
+use crate::manager::{MouseUse, Purpose};
 
 const FLOATS: &str = "[[rule]]\napp-id = \"f\"\nfloating = true";
 
@@ -32,9 +32,9 @@ impl Room {
         self.wait(0.5);
     }
 
-    fn modifier(&self) -> Option<Modifiers> {
+    fn use_of_mouse(&self) -> Option<MouseUse> {
         let gives_all_keys = self.manager.gives_all_keys();
-        self.manager.modifier_for_mouse(gives_all_keys)
+        self.manager.use_of_mouse(gives_all_keys)
     }
 
     /// Two tiles, from the left to the right. The left one has the focus.
@@ -213,7 +213,7 @@ fn a_program_that_fills_the_screen_itself_stays_as_it_is() {
     }
     room.wait(0.3);
     // It hears of its clicks itself.
-    assert_eq!(room.modifier(), None);
+    assert_eq!(room.use_of_mouse(), None);
     room.grasp(a, screen.center(), Purpose::Carry);
     room.pull(vec2(300.0, 300.0));
     assert_eq!(room.frame(a), screen);
@@ -337,21 +337,66 @@ fn the_focus_stays_with_the_window_in_the_hand() {
     assert_eq!(room.desktop().foreground, Some(right));
 }
 
+/// The wheel does this with the same key that holds the window.
+#[test]
+fn another_screen_can_come_while_somebody_holds_a_window() {
+    for purpose in [Purpose::Carry, Purpose::Resize] {
+        let mut room = Room::new();
+        let [left, right] = room.pair();
+        let before = [room.frame(left), room.frame(right)];
+        room.grasp(left, LEFT.center(), purpose);
+        room.act("look down");
+        room.pull(LEFT.center() + vec2(40.0, 40.0));
+        room.ungrasp();
+        room.wait(1.0);
+        assert!(!room.manager.is_in_hand(), "{purpose:?}");
+        let is_carried = purpose == Purpose::Carry;
+        // Only one that somebody carries comes along.
+        assert_eq!(room.is_on_screen(left), is_carried, "{purpose:?}");
+        assert!(!room.is_on_screen(right), "{purpose:?}");
+        room.act("look up");
+        room.wait(1.0);
+        assert!(room.is_on_screen(right), "{purpose:?}");
+        if !is_carried {
+            assert_eq!([room.frame(left), room.frame(right)], before);
+        }
+        assert!(room.requests_in(5.0).is_empty(), "{purpose:?}");
+    }
+}
+
 #[test]
 fn the_mouse_is_left_alone_if_its_user_or_a_program_wants_that() {
-    let alt = Modifiers {
-        alt: true,
-        ..Modifiers::default()
+    let both = MouseUse {
+        modifier: Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+        drags: true,
+        scrolls: true,
     };
     let mut room = Room::new();
     room.open("a");
-    assert_eq!(room.modifier(), Some(alt));
-    // A game gets all keys, and so do its clicks.
+    assert_eq!(room.use_of_mouse(), Some(both));
+    // A game gets all keys, and all that the mouse does as well.
     room.act("take-keys");
-    assert_eq!(room.modifier(), None);
+    assert_eq!(room.use_of_mouse(), None);
     room.act("take-keys");
-    assert_eq!(room.modifier(), Some(alt));
-    let config = without_bar("drag-with-modifier = false");
-    room.manager.reconfigure(config);
-    assert_eq!(room.modifier(), None);
+    assert_eq!(room.use_of_mouse(), Some(both));
+    // One does not need the other.
+    let (drag, scroll) = ("drag-with-modifier = false", "scroll-with-modifier = false");
+    room.manager.reconfigure(without_bar(drag));
+    let only_scrolls = MouseUse {
+        drags: false,
+        ..both
+    };
+    assert_eq!(room.use_of_mouse(), Some(only_scrolls));
+    room.manager.reconfigure(without_bar(scroll));
+    let only_drags = MouseUse {
+        scrolls: false,
+        ..both
+    };
+    assert_eq!(room.use_of_mouse(), Some(only_drags));
+    let neither = format!("{drag}\n{scroll}");
+    room.manager.reconfigure(without_bar(&neither));
+    assert_eq!(room.use_of_mouse(), None);
 }

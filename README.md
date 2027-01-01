@@ -52,6 +52,7 @@ ends that. It starts the program from where it is now, so do that again if you m
 | alt+1 to alt+0 | go to a workspace |
 | alt+shift+1 to alt+shift+0 | send the window there; with `take-to` instead of `send-to` you go along |
 | alt+ctrl+left, down, up, right | go to another of the nine screens of the workspace |
+| alt+scroll, alt+shift+scroll | the same, up and down or left and right |
 | alt+o | see all nine at once |
 | alt+return | open a terminal |
 | alt+ctrl+shift+h, j, k, l | make it a tab of the window on that side |
@@ -85,9 +86,14 @@ program below does not hear of these clicks. If you need them there, turn that o
 
 Where a window still has a title bar or edges, you can drag those as well, and escape puts it back.
 
-Every workspace is three screens wide and three high. alt+o shows all nine at once, with live
-pictures of their windows. Click a window or an empty screen to go there, or drag a window to
-another one. The arrow keys and return choose a screen as well, and escape or alt+o goes back.
+Every workspace is three screens wide and three high. With alt held down, each notch of the wheel
+goes one screen up or down, and with alt and shift one to the left or right. Programs do not hear of
+the wheel then, unless they fill the screen or get all keys. `scroll-with-modifier = false` turns
+that off.
+
+alt+o shows all nine at once, with live pictures of their windows. Click a window or an empty screen
+to go there, or drag a window to another one. The arrow keys and return choose a screen as well, and
+escape or alt+o goes back.
 
 Windows glide to their new place and size when the layout changes. `glide-time` says how long that
 takes, also for the overview, and `glide-time = 0` turns it off. They also jump if "Animation

@@ -444,7 +444,7 @@ fn other_actions_work_there_as_well() {
     let now = room.desktop().now;
     assert!(room.manager.perform(&Action::TakeKeys, now).is_err());
     assert!(!room.manager.gives_all_keys());
-    assert_eq!(room.manager.modifier_for_mouse(false), None);
+    assert_eq!(room.manager.use_of_mouse(false), None);
     room.act("send-to 2");
     assert_eq!(room.cell_of(a), 4);
     assert!(

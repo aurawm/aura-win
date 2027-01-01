@@ -21,8 +21,8 @@ use windows_sys::Win32::Graphics::Dwm::{
 use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HDC, InvalidateRect};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWLP_USERDATA, GetWindowLongPtrW, HWND_BOTTOM, KillTimer, MA_NOACTIVATE, SetTimer,
-    SetWindowLongPtrW, WHEEL_DELTA, WM_APP, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN,
-    WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_TIMER,
+    SetWindowLongPtrW, WM_APP, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
+    WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_TIMER,
 };
 
 use super::background;
@@ -35,6 +35,7 @@ use super::queue::Queue;
 use super::run::Message;
 use super::sheet::paint_glass;
 use super::status::{self, Drawing, Thing};
+use super::wheel::notches;
 use super::{panel, queue, tabs};
 use crate::config::{Bar, Color, Item};
 use crate::geom::{Rect, Vec2};
@@ -443,15 +444,6 @@ fn is_right_behind(bar: HWND, window: HWND) -> bool {
     behind(window).find(|other| *other == bar || covers(*other)) == Some(bar)
 }
 
-/// How many whole notches the wheel has turned by now, and what is left of the next one. Some
-/// wheels and all touchpads send less than one at a time.
-fn notches(before: i32, turned: i32) -> (i32, i32) {
-    let has_turned_back = before.signum() * turned.signum() < 0;
-    let turned = if has_turned_back { 0 } else { before } + turned;
-    let notch = WHEEL_DELTA as i32;
-    (turned / notch, turned % notch)
-}
-
 fn turn_wheel(window: HWND, turned: i32, x: f64) {
     let (count, rest) = notches(TURNED.get(), turned);
     TURNED.set(rest);
@@ -519,21 +511,5 @@ unsafe extern "system" fn procedure(
         // Its size is right already.
         WM_DPICHANGED => 0,
         _ => panel::answer(window, message, wparam, lparam),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_wheel_counts_in_whole_notches() {
-        assert_eq!(notches(0, 120), (1, 0));
-        assert_eq!(notches(0, -360), (-3, 0));
-        assert_eq!(notches(0, 50), (0, 50));
-        assert_eq!(notches(50, 80), (1, 10));
-        assert_eq!(notches(-100, -30), (-1, -10));
-        // Whoever turns it back does not have to make up for what was there before.
-        assert_eq!(notches(110, -120), (-1, 0));
     }
 }

@@ -48,6 +48,11 @@ cursor-follows-focus = true
 # the closest corner. Programs do not hear of these clicks, so set this to false if you need them
 # there. They do hear of them while they fill the screen or get all keys.
 drag-with-modifier = true
+# Whether the wheel takes you to another of the nine screens of a workspace while you hold "mod"
+# down: one up or down for each notch, and with shift as well one to the left or right. Programs do
+# not hear of the wheel then, so set this to false if you need that there, for example to zoom with
+# ctrl if that is "mod". They do hear of it while they fill the screen or get all keys.
+scroll-with-modifier = true
 
 # The border of the window you work in. "" leaves it as Windows draws it. Windows 10
 # does not show it.

@@ -52,6 +52,7 @@ mod tray;
 mod trips;
 mod views;
 mod wallpaper;
+mod wheel;
 
 pub use autostart::{Autostart, Status, command as autostart_command};
 pub use crash::watch_over;

@@ -1,13 +1,13 @@
-//! Hears when somebody takes hold of a window with a button of the mouse, while they hold the
-//! key for that.
+//! Hears when somebody takes hold of a window with a button of the mouse, or turns the wheel to go
+//! to another screen of the workspace, while they hold the key for that.
 //!
-//! The program below the cursor must not hear of such a click, and only a hook can see to that.
+//! The program below the cursor must not hear of either, and only a hook can see to that.
 //! But a hook holds up every movement of the mouse until it is done with it. So there only is
 //! one while the key is held. To know when that is, this asks Windows for a copy of what the
 //! keyboard sends, and looks for nothing but that key. The hook is a new one each time, so it
 //! does not matter if Windows has quietly removed the last one.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,8 +21,8 @@ use windows_sys::Win32::System::StationsAndDesktops::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GA_ROOT, GetAncestor, HC_ACTION, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_APP, WM_INPUT,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP, WindowFromPoint,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP, WindowFromPoint,
 };
 
 use super::home;
@@ -31,20 +31,22 @@ use super::keyboard::{held_modifiers, press_nobodys_key};
 use super::queue::{self, Queue};
 use super::raw::{self, KEYBOARD};
 use super::run::Message;
+use super::wheel::{Wheel, way_of_wheel};
+use crate::config::Action;
 use crate::geom::vec2;
 use crate::keys::{Key, Modifiers};
-use crate::manager::{Handle, Purpose};
+use crate::manager::{Handle, MouseUse, Purpose};
 
-/// What has to be held is in `wparam`.
+/// What the mouse does, and what has to be held for that, is in `wparam`.
 const LISTEN: u32 = WM_APP + 1;
-/// Somebody has taken hold of a window.
-const GRASPED: u32 = WM_APP + 2;
+/// Somebody has used the mouse with the key, and programs have not heard of that.
+const KEPT: u32 = WM_APP + 2;
 /// Nobody holds a button any more that programs have not heard of.
 const FREE: u32 = WM_APP + 3;
 /// How often the hook is put in place again while there is one, in milliseconds.
 const RENEW_EVERY: u32 = 1_000;
 
-/// Tells the thread with the buttons what has to be held.
+/// Tells the thread with the buttons what to listen to.
 pub struct Buttons {
     thread: Queue,
     has_moved: Arc<AtomicBool>,
@@ -66,9 +68,9 @@ impl Buttons {
         Ok(Self { thread, has_moved })
     }
 
-    /// Without a modifier, programs hear of all clicks.
-    pub fn listen(&self, modifier: Option<Modifiers>) {
-        let number = modifier.map_or(0, to_number);
+    /// If there is nothing to do, programs hear of all clicks and of the wheel.
+    pub fn listen(&self, mouse: Option<MouseUse>) {
+        let number = mouse.map_or(0, to_number);
         if !self.thread.post(LISTEN, number) {
             error!("nobody listens to the buttons of the mouse any more");
         }
@@ -81,24 +83,33 @@ impl Buttons {
     }
 }
 
-fn to_number(modifiers: Modifiers) -> usize {
+fn to_number(mouse: MouseUse) -> usize {
+    let MouseUse {
+        modifier,
+        drags,
+        scrolls,
+    } = mouse;
     let Modifiers {
         ctrl,
         alt,
         shift,
         logo,
-    } = modifiers;
-    let all = [ctrl, alt, shift, logo].map(usize::from);
+    } = modifier;
+    let all = [ctrl, alt, shift, logo, drags, scrolls].map(usize::from);
     all.iter().rev().fold(0, |number, bit| number << 1 | bit)
 }
 
-fn from_number(number: usize) -> Option<Modifiers> {
+fn from_number(number: usize) -> Option<MouseUse> {
     let has = |bit: usize| number >> bit & 1 != 0;
-    (number != 0).then(|| Modifiers {
-        ctrl: has(0),
-        alt: has(1),
-        shift: has(2),
-        logo: has(3),
+    (number != 0).then(|| MouseUse {
+        modifier: Modifiers {
+            ctrl: has(0),
+            alt: has(1),
+            shift: has(2),
+            logo: has(3),
+        },
+        drags: has(4),
+        scrolls: has(5),
     })
 }
 
@@ -230,6 +241,10 @@ impl Line {
             News::Moved => Message::Pull,
             News::Released => Message::Release,
         };
+        self.send(message);
+    }
+
+    fn send(&self, message: Message) {
         // If nobody listens any more, aura-win is about to end.
         let _ = self.sender.send(message);
     }
@@ -237,9 +252,10 @@ impl Line {
 
 thread_local! {
     static CATCH: RefCell<Catch> = RefCell::default();
+    static WHEEL: RefCell<Wheel> = RefCell::default();
     static LINE: RefCell<Option<Line>> = const { RefCell::new(None) };
-    /// What has to be held.
-    static MODIFIER: RefCell<Option<Modifiers>> = const { RefCell::new(None) };
+    /// What the mouse does, and what has to be held for that.
+    static USE: Cell<Option<MouseUse>> = const { Cell::new(None) };
 }
 
 fn event_of(message: u32) -> Option<Event> {
@@ -257,8 +273,8 @@ fn event_of(message: u32) -> Option<Event> {
 
 /// The window at a point if aura-win manages it and exactly the right keys are held.
 fn target_at(point: POINT) -> Option<Handle> {
-    let modifier = MODIFIER.with_borrow(|modifier| *modifier)?;
-    if held_modifiers() != modifier {
+    let mouse = USE.get().filter(|mouse| mouse.drags)?;
+    if held_modifiers() != mouse.modifier {
         return None;
     }
     // SAFETY: this only takes numbers and asks for handles. Windows only asks windows of this
@@ -268,11 +284,14 @@ fn target_at(point: POINT) -> Option<Handle> {
 }
 
 unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let event = event_of(wparam as u32).filter(|_| code == HC_ACTION as i32);
-    if let Some(event) = event {
+    if code == HC_ACTION as i32 {
         // SAFETY: for this code Windows passes on such a structure.
-        let at = unsafe { (*(lparam as *const MSLLHOOKSTRUCT)).pt };
-        if on_event(event, at) {
+        let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+        let is_kept = match wparam as u32 {
+            WM_MOUSEWHEEL => on_wheel(i32::from((info.mouseData >> 16) as i16)),
+            message => event_of(message).is_some_and(|event| on_event(event, info.pt)),
+        };
+        if is_kept {
             return 1;
         }
     }
@@ -291,12 +310,27 @@ fn on_event(event: Event, at: POINT) -> bool {
         LINE.with_borrow(|line| line.iter().for_each(|line| line.tell(news, at)));
     }
     let is_grasped = matches!(news, Some(News::Grasped(..)));
-    for (message, is_meant) in [(GRASPED, is_grasped), (FREE, is_free)] {
+    for (message, is_meant) in [(KEPT, is_grasped), (FREE, is_free)] {
         if is_meant {
             Queue::own().post(message, 0);
         }
     }
     is_kept
+}
+
+/// The same for the wheel. It does not matter where the cursor is, as with the keys for this.
+fn on_wheel(turned: i32) -> bool {
+    let way = USE.get().and_then(|it| way_of_wheel(it, held_modifiers()));
+    let Some(is_sideways) = way else {
+        return false;
+    };
+    let sides = WHEEL.with_borrow_mut(|wheel| wheel.turn(is_sideways, turned));
+    LINE.with_borrow(|line| {
+        let Some(line) = line else { return };
+        sides.for_each(|side| line.send(Message::Act(Action::Look(side))));
+    });
+    Queue::own().post(KEPT, 0);
+    true
 }
 
 struct Desk {
@@ -321,25 +355,25 @@ impl Desk {
                     self.on_key(message.lParam);
                     queue::deliver(&message);
                 }
-                GRASPED => hide_modifier(),
+                KEPT => hide_modifier(),
                 FREE | WM_TIMER => self.look(),
                 _ => queue::deliver(&message),
             }
         }
     }
 
-    fn listen(&mut self, modifier: Option<Modifiers>) {
-        MODIFIER.set(modifier);
-        if !raw::listen(self.window, KEYBOARD, modifier.is_some()) && modifier.is_some() {
-            error!("Windows does not say when a key is held, so windows only move by their edges");
+    fn listen(&mut self, mouse: Option<MouseUse>) {
+        USE.set(mouse);
+        if !raw::listen(self.window, KEYBOARD, mouse.is_some()) && mouse.is_some() {
+            error!("Windows does not say when a key is held, so the mouse does nothing with one");
         }
         self.look();
     }
 
     fn on_key(&mut self, input: LPARAM) {
-        let modifier = MODIFIER.with_borrow(|modifier| *modifier);
-        let key = raw::key_of(input).zip(modifier);
-        let Some(((_, is_up), _)) = key.filter(|((key, _), held)| is_part_of(*key, *held)) else {
+        let key = raw::key_of(input).zip(USE.get());
+        let is_meant = |((key, _), mouse): &((Key, _), MouseUse)| is_part_of(*key, mouse.modifier);
+        let Some(((_, is_up), _)) = key.filter(is_meant) else {
             return;
         };
         // Windows sends this before it says itself that the key is held or not.
@@ -348,7 +382,11 @@ impl Desk {
             true => self.hook.remove(),
             // It repeats.
             false if self.hook.is_there() => {}
-            false => self.hook.put_in_place(),
+            false => {
+                // What is left from the last time does not count any more.
+                WHEEL.take();
+                self.hook.put_in_place();
+            }
         }
     }
 
@@ -363,7 +401,9 @@ impl Desk {
                     .for_each(|line| line.tell(news, POINT::default()))
             });
         }
-        let is_held = MODIFIER.with_borrow(|modifier| *modifier == Some(held_modifiers()));
+        // Others may come and go meanwhile, and nobody hears of that here.
+        let held = held_modifiers();
+        let is_held = USE.get().is_some_and(|mouse| held.include(mouse.modifier));
         match is_held || CATCH.with_borrow(Catch::is_busy) {
             true => self.hook.put_in_place(),
             false => self.hook.remove(),
@@ -381,9 +421,9 @@ fn hears_the_mouse() -> bool {
     }
 }
 
-/// Programs have not heard of the click, so they would open a menu when the key comes up.
+/// Programs have not heard of the mouse, so they would open a menu when the key comes up.
 fn hide_modifier() {
-    let modifier = MODIFIER.with_borrow(|modifier| *modifier);
+    let modifier = USE.get().map(|mouse| mouse.modifier);
     if modifier.is_some_and(|modifier| modifier.alt || modifier.logo) {
         press_nobodys_key();
     }
@@ -401,23 +441,34 @@ mod tests {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN,
         MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-        SendInput, VK_MENU,
+        MOUSEEVENTF_WHEEL, SendInput, VK_MENU, VK_SHIFT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
-        SetCursorPos, WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-        WS_VISIBLE,
+        SetCursorPos, WHEEL_DELTA, WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_POPUP, WS_VISIBLE,
     };
 
     use super::Button::{Left, Other, Right};
     use super::Event::{Down, Moved, Up};
     use super::*;
     use crate::geom::Rect;
+    use crate::layout::Side;
     use crate::manager::Look;
 
     const WINDOW: Handle = Handle(7);
     const CARRIED: News = News::Grasped(WINDOW, Purpose::Carry);
     const RESIZED: News = News::Grasped(WINDOW, Purpose::Resize);
+    const BOTH: MouseUse = MouseUse {
+        modifier: Modifiers {
+            ctrl: false,
+            alt: true,
+            shift: false,
+            logo: false,
+        },
+        drags: true,
+        scrolls: true,
+    };
 
     /// While the key is held, or not.
     fn events(catch: &mut Catch, is_meant: bool, events: &[Event]) -> Vec<(Option<News>, bool)> {
@@ -501,16 +552,14 @@ mod tests {
     fn what_has_to_be_held_arrives_at_the_thread() {
         let nothing = Modifiers::default();
         assert_eq!(from_number(0), None);
-        for number in 1..16 {
-            let held = from_number(number).unwrap();
-            assert_ne!(held, nothing);
-            assert_eq!(to_number(held), number);
+        for number in 1..64 {
+            assert_eq!(to_number(from_number(number).unwrap()), number);
         }
         let alt = Modifiers {
             alt: true,
             ..nothing
         };
-        assert_eq!(from_number(to_number(alt)), Some(alt));
+        assert_eq!(from_number(to_number(BOTH)), Some(BOTH));
         assert!(is_part_of(0x12, alt) && is_part_of(0xA5, alt));
         assert!(!is_part_of(0x11, alt) && !is_part_of(0x41, alt));
     }
@@ -519,9 +568,8 @@ mod tests {
     fn it_only_listens_to_the_keyboard_if_somebody_wants_to_know() {
         let (sender, _messages) = channel();
         let buttons = Buttons::new(sender).unwrap();
-        let alt = from_number(2);
         for _ in 0..2 {
-            buttons.listen(alt);
+            buttons.listen(Some(BOTH));
             raw::tests::until_heard(KEYBOARD, true);
             buttons.listen(None);
             raw::tests::until_heard(KEYBOARD, false);
@@ -597,11 +645,15 @@ mod tests {
     }
 
     fn press_alt(is_up: bool) {
+        press(VK_MENU, is_up);
+    }
+
+    fn press(key: Key, is_up: bool) {
         // SAFETY: the input is complete, and Windows gets its size.
         unsafe {
             let mut input: INPUT = zeroed();
             input.r#type = INPUT_KEYBOARD;
-            input.Anonymous.ki.wVk = VK_MENU;
+            input.Anonymous.ki.wVk = key;
             input.Anonymous.ki.dwFlags = if is_up { KEYEVENTF_KEYUP } else { 0 };
             SendInput(1, &raw const input, size_of::<INPUT>() as i32);
         }
@@ -613,6 +665,19 @@ mod tests {
             let mut input: INPUT = zeroed();
             input.r#type = INPUT_MOUSE;
             (input.Anonymous.mi.dx, input.Anonymous.mi.dwFlags) = (by, flags);
+            SendInput(1, &raw const input, size_of::<INPUT>() as i32);
+        }
+    }
+
+    /// Turns the wheel by one notch, away from the user or towards them.
+    fn turn_wheel(is_away: bool) {
+        let notch = WHEEL_DELTA as i32;
+        // SAFETY: as above.
+        unsafe {
+            let mut input: INPUT = zeroed();
+            input.r#type = INPUT_MOUSE;
+            input.Anonymous.mi.mouseData = if is_away { notch } else { -notch } as u32;
+            input.Anonymous.mi.dwFlags = MOUSEEVENTF_WHEEL;
             SendInput(1, &raw const input, size_of::<INPUT>() as i32);
         }
     }
@@ -639,11 +704,59 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "turns the wheel and presses alt and shift on the desktop of whoever runs this"]
+    fn only_the_wheel_with_the_key_goes_to_another_screen() {
+        let (sender, messages) = channel();
+        let buttons = Buttons::new(sender).unwrap();
+        buttons.listen(Some(BOTH));
+        raw::tests::until_heard(KEYBOARD, true);
+        let mut before = POINT { x: 0, y: 0 };
+        // SAFETY: Windows writes to a point that is ours.
+        unsafe { GetCursorPos(&raw mut before) };
+        // Otherwise the program below the cursor would scroll.
+        let target = Target::new();
+        // SAFETY: this only takes numbers.
+        unsafe {
+            let [w, h] = [SM_CXSCREEN, SM_CYSCREEN].map(|it| GetSystemMetrics(it));
+            SetCursorPos(w / 2, h / 2);
+        }
+        target.clicks_in(30);
+        turn_wheel(true);
+        target.clicks_in(50);
+        let is_quiet = messages.try_iter().next().is_none();
+        press_alt(false);
+        target.clicks_in(50);
+        turn_wheel(true);
+        turn_wheel(false);
+        target.clicks_in(50);
+        press(VK_SHIFT, false);
+        // The hook is a new one by then, and has to be there with shift as well.
+        target.clicks_in(u64::from(RENEW_EVERY) + 200);
+        turn_wheel(true);
+        turn_wheel(false);
+        target.clicks_in(50);
+        press(VK_SHIFT, true);
+        press_alt(true);
+        target.clicks_in(100);
+        // SAFETY: this only takes numbers.
+        unsafe { SetCursorPos(before.x, before.y) };
+
+        assert!(is_quiet);
+        let sides = messages.try_iter().filter_map(|message| match message {
+            Message::Act(Action::Look(side)) => Some(side),
+            _ => None,
+        });
+        let sides: Vec<_> = sides.collect();
+        let all = [Side::Top, Side::Bottom, Side::Left, Side::Right];
+        assert_eq!(sides, all);
+    }
+
+    #[test]
     #[ignore = "moves the mouse and presses alt on the desktop of whoever runs this"]
     fn only_a_click_with_the_key_takes_hold_of_a_window() {
         let (sender, messages) = channel();
         let buttons = Buttons::new(sender).unwrap();
-        buttons.listen(from_number(2));
+        buttons.listen(Some(BOTH));
         raw::tests::until_heard(KEYBOARD, true);
         let mut before = POINT { x: 0, y: 0 };
         // SAFETY: Windows writes to a point that is ours.

@@ -37,6 +37,8 @@ pub struct Config {
     pub cursor_follows_focus: bool,
     /// Whether a button takes hold of a window while the modifier is held.
     pub drag_with_modifier: bool,
+    /// Whether the wheel goes to another screen of the workspace while the modifier is held.
+    pub scroll_with_modifier: bool,
     #[serde(deserialize_with = "color_or_nothing")]
     pub border_focused: Option<Color>,
     /// Whether windows keep the title bar that Windows draws for them.
@@ -59,6 +61,7 @@ impl Default for Config {
             focus_follows_mouse: true,
             cursor_follows_focus: true,
             drag_with_modifier: true,
+            scroll_with_modifier: true,
             border_focused: Some(ACCENT),
             title_bars: false,
             wallpaper: true,

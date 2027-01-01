@@ -207,6 +207,10 @@ screen is locked meanwhile, or Windows asks whether a program may change somethi
 that the button comes up. So once a second aura-win asks whether it would hear of that, and lets go
 by itself if not.
 
+**A key and the wheel.** The same hook keeps the wheel from programs while the modifier is held, with
+or without shift. Each whole notch does what the keys for the nine screens do (`Action::Look`), so it
+goes on from the screen that the user is working on, wherever the cursor is.
+
 **Pointing.** `win32::mouse` asks Windows for a copy of what the mouse sends (raw input). That takes
 no hook that could hold up the cursor. As with events, a message only says that somebody should
 look, at most about 60 times a second. `manager::pointing` gives the focus to the window under the
