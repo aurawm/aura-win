@@ -30,8 +30,7 @@ use super::{Autostart, Status, Win32, home, overview, process, show_message, stu
 use crate::config::{ACCENT, Action, Config, explain};
 use crate::geom::Vec2;
 use crate::guide::entries;
-use crate::keys::Modifiers;
-use crate::manager::{Handle, Manager, Purpose, Request, Touch};
+use crate::manager::{Handle, Manager, MouseUse, Purpose, Request, Touch};
 
 /// Something that the manager should know.
 pub enum Message {
@@ -250,8 +249,8 @@ struct State {
     is_locked: bool,
     /// Whether the window with the focus gets the keys that something is bound to.
     gives_all_keys: bool,
-    /// What has to be held for a button to take hold of a window.
-    modifier: Option<Modifiers>,
+    /// What the mouse does while a key is held.
+    mouse_use: Option<MouseUse>,
     /// Only there once somebody has asked for it.
     guide: Option<Guide>,
     background: Background,
@@ -303,7 +302,7 @@ impl State {
             away: Away::new(),
             is_locked: false,
             gives_all_keys: false,
-            modifier: None,
+            mouse_use: None,
             guide: None,
             background: Background::default(),
             leftover: Leftover::default(),
@@ -598,18 +597,18 @@ impl State {
         Ok(())
     }
 
-    /// Leaves the keys, and clicks with one, to the window with the focus, if that is to get
-    /// all of them.
+    /// Leaves the keys, and what the mouse does with one, to the window with the focus, if that is
+    /// to get all of them.
     fn share_keys(&mut self) {
         let gives_all_keys = self.manager.gives_all_keys();
         if self.gives_all_keys != gives_all_keys {
             self.gives_all_keys = gives_all_keys;
             self.bind_keys();
         }
-        let modifier = self.manager.modifier_for_mouse(gives_all_keys);
-        if self.modifier != modifier {
-            self.modifier = modifier;
-            self.buttons.iter().for_each(|it| it.listen(modifier));
+        let mouse_use = self.manager.use_of_mouse(gives_all_keys);
+        if self.mouse_use != mouse_use {
+            self.mouse_use = mouse_use;
+            self.buttons.iter().for_each(|it| it.listen(mouse_use));
         }
     }
 

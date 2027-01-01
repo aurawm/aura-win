@@ -19,6 +19,19 @@ pub struct Modifiers {
     pub logo: bool,
 }
 
+impl Modifiers {
+    /// Whether all of these are held as well.
+    pub fn include(self, others: Self) -> bool {
+        let Self {
+            ctrl,
+            alt,
+            shift,
+            logo,
+        } = others;
+        (self.ctrl || !ctrl) && (self.alt || !alt) && (self.shift || !shift) && (self.logo || !logo)
+    }
+}
+
 /// In front of a key, with a plus after each.
 impl fmt::Display for Modifiers {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -113,6 +126,18 @@ pub fn name_of(key: Key) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modifiers_include_those_that_are_held_among_others() {
+        let nothing = Modifiers::default();
+        let alt = Modifiers {
+            alt: true,
+            ..nothing
+        };
+        let both = Modifiers { ctrl: true, ..alt };
+        assert!(alt.include(alt) && both.include(alt) && alt.include(nothing));
+        assert!(!alt.include(both) && !nothing.include(alt));
+    }
 
     #[test]
     fn keys_have_the_numbers_of_windows() {

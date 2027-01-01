@@ -55,7 +55,7 @@ use upheaval::Retreat;
 
 pub use actions::Request;
 pub use bars::{Bars, ScreenBar, WorkspaceMark};
-pub use grasp::Purpose;
+pub use grasp::{MouseUse, Purpose};
 pub use judge::{Verdict, judge};
 pub use os::{Handle, Look, Monitor, Os, TitleBar, covers, is_same};
 pub use overview::{Overview, Thing, Touch, What};

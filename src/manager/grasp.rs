@@ -25,6 +25,16 @@ pub enum Purpose {
     Resize,
 }
 
+/// What the mouse does for aura-win, and not for programs, while this is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MouseUse {
+    pub modifier: Modifiers,
+    /// A button takes hold of a window.
+    pub drags: bool,
+    /// The wheel goes to another screen of the workspace.
+    pub scrolls: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Grasp {
     id: WindowId,
@@ -38,18 +48,22 @@ pub(super) struct Grasp {
 }
 
 impl<O: Os> Manager<O> {
-    /// What has to be held for a button to take hold of a window. Nothing if programs are to get
-    /// all clicks, as does a window that gets all keys.
-    pub fn modifier_for_mouse(&self, gives_all_keys: bool) -> Option<Modifiers> {
+    /// What the mouse does with a key. Nothing if programs are to hear of all that, as does a
+    /// window that gets all keys.
+    pub fn use_of_mouse(&self, gives_all_keys: bool) -> Option<MouseUse> {
         let fills_screen = |window: Handle| {
             let app = self.ids.get(&window).and_then(|id| self.apps.get(id));
             app.is_some_and(|app| app.large == Large::Covering)
         };
         let is_busy = gives_all_keys || self.os.foreground().is_some_and(fills_screen);
-        // Without a key they can do the same in the overview.
+        // The overview shows all screens, and there windows can be dragged without a key.
         let is_busy = is_busy || self.shell.is_overview();
-        let modifier = self.config.modifier.with(Modifiers::default());
-        (self.config.drag_with_modifier && !is_busy).then_some(modifier)
+        let mouse = MouseUse {
+            modifier: self.config.modifier.with(Modifiers::default()),
+            drags: self.config.drag_with_modifier,
+            scrolls: self.config.scroll_with_modifier,
+        };
+        ((mouse.drags || mouse.scrolls) && !is_busy).then_some(mouse)
     }
 
     /// Somebody has taken hold of a window with the cursor at `at`.

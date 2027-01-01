@@ -13,6 +13,12 @@ headings that have no entries for a release.
 
 ## [Unreleased]
 
+### Added
+
+- With `mod` held down the wheel goes to the screen of the workspace above or below, and with shift
+  as well to the one on the left or right. The program does not hear of the wheel then, unless it
+  fills the screen or gets all keys. `scroll-with-modifier` turns that off.
+
 ## [0.1.0-alpha.1] - 2026-12-31
 
 The first release.

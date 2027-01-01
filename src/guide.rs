@@ -51,6 +51,11 @@ const ANYWHERE: [(&str, &str); 2] = [
     ("left drag", "move the window, wherever you hold it"),
     ("right drag", "resize it at the closest corner"),
 ];
+/// Only if the wheel does this, and after the key for that.
+const WHEEL: [(&str, &str); 2] = [
+    ("scroll", "go to the screen above or below"),
+    ("shift+scroll", "go to the screen on the left or right"),
+];
 /// Only if a bar shows this.
 const BAR: [(Item, &str, &str); 2] = [
     (
@@ -84,12 +89,13 @@ pub fn entries(config: &Config) -> Vec<Entry> {
     });
     let held = config.modifier.with(Modifiers::default());
     let anywhere = ANYWHERE.iter().filter(|_| config.drag_with_modifier);
-    let anywhere = anywhere.map(|(hand, purpose)| Entry {
+    let wheel = WHEEL.iter().filter(|_| config.scroll_with_modifier);
+    let with_key = anywhere.chain(wheel).map(|(hand, purpose)| Entry {
         keys: format!("{held}{hand}"),
         purpose: (*purpose).into(),
     });
     let mut entries = from_keys(&config.bindings(), config.layout.fullscreen);
-    entries.extend(anywhere.chain(mouse));
+    entries.extend(with_key.chain(mouse));
     entries
 }
 
@@ -309,6 +315,11 @@ mod tests {
         assert_eq!(keys("go to the next workspace in use"), "alt+page down");
         assert_eq!(keys("resize a tile and what is next to it"), "drag an edge");
         assert_eq!(keys("resize it at the closest corner"), "alt+right drag");
+        assert_eq!(keys("go to the screen above or below"), "alt+scroll");
+        assert_eq!(
+            keys("go to the screen on the left or right"),
+            "alt+shift+scroll"
+        );
     }
 
     #[test]
@@ -329,6 +340,11 @@ mod tests {
         assert_eq!(keys(anywhere), Some("super+left drag"));
         let page = self::page("drag-with-modifier = false");
         assert_eq!(super::tests::keys(&page, anywhere), None);
+        let above = "go to the screen above or below";
+        assert_eq!(super::tests::keys(&page, above), Some("alt+scroll"));
+        let page = self::page("scroll-with-modifier = false");
+        assert_eq!(super::tests::keys(&page, above), None);
+        assert_eq!(super::tests::keys(&page, anywhere), Some("alt+left drag"));
     }
 
     /// As if every letter was 7 px wide.

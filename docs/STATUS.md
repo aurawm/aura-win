@@ -251,6 +251,9 @@ With a desktop that only exists in tests:
   if one can see through it.
 - The wheel above the bar with a real mouse. Windows only sends it there if "Scroll inactive windows
   when hovering over them" is on in its settings, which is how it comes.
+- The wheel with `mod`, on a real desktop and with a touchpad. `cargo test --lib -- --ignored
+  only_the_wheel` turns it there, and presses alt and shift for a second and a half. Nobody has run
+  that yet. Nor is it known whether a flick on a touchpad goes too far.
 - The menu of the icon with a real mouse: whether it closes after a click somewhere else, and
   whether the window that had the focus gets it back. Windows gives no focus to a desktop that
   nobody sees.
