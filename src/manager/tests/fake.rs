@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Bars, Handle, Look, Monitor, Os, Overview, Slide, TitleBar, Way};
+use crate::manager::{Arrows, Bars, Handle, Look, Monitor, Os, Overview, Slide, TitleBar, Way};
 use crate::rules::Names;
 
 pub const DESKTOP: Handle = Handle(1);
@@ -180,6 +180,8 @@ pub struct Desktop {
     pub ended: usize,
     /// The window that somebody carries, as far as aura-win says.
     pub held: Option<Handle>,
+    /// What the pointer looks like because of aura-win.
+    pub arrows: Option<Arrows>,
     pub commands: Vec<String>,
     pub bars: Bars,
     pub overview: Overview,
@@ -518,6 +520,10 @@ impl Os for FakeOs {
 
     fn hold(&mut self, window: Option<Handle>) {
         self.0.borrow_mut().held = window;
+    }
+
+    fn show_arrows(&mut self, arrows: Option<Arrows>) {
+        self.0.borrow_mut().arrows = arrows;
     }
 
     fn has_heard(&self, window: Handle) -> bool {

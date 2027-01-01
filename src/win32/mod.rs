@@ -4,6 +4,7 @@
 //! windows are only moved with calls that put a request into the queue of their program,
 //! and whatever cannot be done that way happens on a thread of its own.
 
+mod arrows;
 mod autostart;
 mod away;
 mod background;

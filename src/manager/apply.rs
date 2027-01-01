@@ -18,6 +18,8 @@ const OPENING: f64 = 0.25;
 
 impl<O: Os> Manager<O> {
     pub(super) fn apply(&mut self) {
+        // Also while monitors change: what shows the arrows keeps all clicks from programs.
+        self.tell_arrows();
         // While monitors come and go, Windows moves everything around, and so would we.
         if self.is_unsettled {
             return;
@@ -42,6 +44,14 @@ impl<O: Os> Manager<O> {
             self.apply_to(id);
         }
         self.end_slides();
+    }
+
+    fn tell_arrows(&mut self) {
+        let arrows = self.arrows();
+        if arrows != self.arrows {
+            self.arrows = arrows;
+            self.os.show_arrows(arrows);
+        }
     }
 
     /// Before anything makes room for it.

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::keys::Modifiers;
-use crate::manager::{MouseUse, Purpose};
+use crate::manager::{Arrows, MouseUse, Purpose};
 
 const FLOATS: &str = "[[rule]]\napp-id = \"f\"\nfloating = true";
 
@@ -92,6 +92,81 @@ fn windows_hears_which_one_is_carried() {
     room.desktop().window(right).look.is_in_hand = false;
     room.wait(1.0);
     assert_eq!(room.desktop().held, None);
+}
+
+#[test]
+fn the_pointer_says_which_way_a_window_goes() {
+    let mut room = Room::with(FLOATS, |_| {});
+    let f = room.open("f");
+    for (purpose, x, y, arrows) in [
+        (Purpose::Carry, 0.1, 0.1, Arrows::All),
+        (Purpose::Resize, 0.1, 0.1, Arrows::Falling),
+        (Purpose::Resize, 0.9, 0.9, Arrows::Falling),
+        (Purpose::Resize, 0.9, 0.1, Arrows::Rising),
+        (Purpose::Resize, 0.1, 0.9, Arrows::Rising),
+    ] {
+        assert_eq!(room.desktop().arrows, None);
+        let at = room.frame(f).at(vec2(x, y));
+        room.grasp(f, at, purpose);
+        assert_eq!(
+            room.desktop().arrows,
+            Some(arrows),
+            "{purpose:?} at {x}, {y}"
+        );
+        room.pull(at + vec2(30.0, 30.0));
+        assert_eq!(
+            room.desktop().arrows,
+            Some(arrows),
+            "{purpose:?} at {x}, {y}"
+        );
+        room.ungrasp();
+    }
+    assert_eq!(room.desktop().arrows, None);
+}
+
+/// The edges of the screen stay where they are.
+#[test]
+fn the_pointer_only_shows_where_a_tile_can_go() {
+    let mut room = Room::new();
+    let a = room.open("a");
+    room.grasp(a, WHOLE.center(), Purpose::Resize);
+    assert_eq!(room.desktop().arrows, None);
+    room.ungrasp();
+    room.desktop().close(a);
+    room.wait(0.5);
+    let [left, _] = room.pair();
+    room.grasp(left, LEFT.center(), Purpose::Resize);
+    assert_eq!(room.desktop().arrows, Some(Arrows::Across));
+    room.ungrasp();
+    assert_eq!(room.desktop().arrows, None);
+}
+
+/// What shows the arrows would keep all clicks from programs.
+#[test]
+fn the_pointer_is_as_usual_once_nobody_holds_the_window() {
+    let held = || {
+        let mut room = Room::new();
+        let [left, _] = room.pair();
+        room.grasp(left, LEFT.center(), Purpose::Carry);
+        assert_eq!(room.desktop().arrows, Some(Arrows::All));
+        (room, left)
+    };
+    let (mut room, left) = held();
+    room.desktop().close(left);
+    room.wait(0.5);
+    assert_eq!(room.desktop().arrows, None);
+
+    let (mut room, _) = held();
+    room.desktop().has_cursor = false;
+    room.wait(0.1);
+    assert_eq!(room.desktop().arrows, None);
+
+    // Nothing is moved while monitors come and go.
+    let (mut room, _) = held();
+    room.manager.is_unsettled = true;
+    let now = room.desktop().now;
+    room.manager.release(now);
+    assert_eq!(room.desktop().arrows, None);
 }
 
 #[test]

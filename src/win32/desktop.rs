@@ -33,6 +33,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::BOOL;
 
+use super::arrows::ArrowPane;
 use super::background::{self, BACKGROUND};
 use super::bars::{self, BarWindows};
 use super::glider::Glider;
@@ -43,7 +44,7 @@ use super::run::Message;
 use super::{color_ref, home, narrow, process, screens, title_bar, to_pixels, to_rect};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::manager::{Bars, Handle, Look, Monitor, Os, Overview, Slide, TitleBar, Way};
+use crate::manager::{Arrows, Bars, Handle, Look, Monitor, Os, Overview, Slide, TitleBar, Way};
 use crate::rules::Names;
 
 /// Longer titles are cut off. Nobody writes a rule for them.
@@ -70,6 +71,8 @@ pub struct Win32 {
     bars: Option<BarWindows>,
     /// The same.
     overview: Option<OverviewWindow>,
+    /// Nobody holds a window with a key either then.
+    arrows: Option<ArrowPane>,
     /// Who hears that the title bar of a window is gone or back, for which Windows has no event.
     news: Option<Sender<Message>>,
 }
@@ -83,6 +86,7 @@ impl Win32 {
             programs: RefCell::new(HashMap::new()),
             bars: None,
             overview: None,
+            arrows: None,
             news: None,
         }
     }
@@ -96,9 +100,13 @@ impl Win32 {
         let overview = OverviewWindow::new(clicks.clone(), own.hands.clone())
             .inspect_err(|err| error!("nobody can show the overview: {err:#}"))
             .ok();
+        let arrows = ArrowPane::new()
+            .inspect_err(|err| error!("the pointer stays as it is: {err:#}"))
+            .ok();
         Self {
             bars,
             overview,
+            arrows,
             news: Some(clicks),
             ..own
         }
@@ -501,6 +509,10 @@ impl Os for Win32 {
 
     fn hold(&mut self, window: Option<Handle>) {
         self.glider.hold(window);
+    }
+
+    fn show_arrows(&mut self, arrows: Option<Arrows>) {
+        self.arrows.iter().for_each(|pane| pane.show(arrows));
     }
 
     fn has_heard(&self, window: Handle) -> bool {

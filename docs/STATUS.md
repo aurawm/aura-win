@@ -147,6 +147,8 @@ With a desktop that only exists in tests:
   it stays where it was let go. It may hang, disappear or fill the screen, and the screen may be
   locked meanwhile. A mouse that moves 1,000 times a second does not make it move more often than
   about 140 times.
+- The pointer has the arrows for the way that a held window can go, and none once nobody holds it,
+  also if it disappears, the screen is locked, or monitors change.
 - A gliding window that turns, is slow, hangs, wants another size, or that somebody takes meanwhile.
 - Going to another part of a workspace and turning back at once, past others, with a window that
   comes along, with tabs, and with one that fills the screen.
@@ -258,6 +260,10 @@ With a desktop that only exists in tests:
   whether the window that had the focus gets it back. Windows gives no focus to a desktop that
   nobody sees.
 - Clicks on tabs with a real mouse, and whether the bar keeps up with a window that somebody drags.
+- The arrows of the pointer while somebody really holds a window. `cargo test --lib
+  the_pointer_shows_the_arrows -- --ignored` shows all of them on your own desktop, and Windows says
+  that it does, but no hand has held a window meanwhile. Nor is it known whether a click that comes
+  right after letting go can still end up in the window for the arrows.
 - Rules with `follow = true` and real programs. Whether a program that somebody has started gets the
   focus is up to Windows, and it gives none to a desktop that nobody sees.
 - `take-keys` with a real game or remote desktop. Tests only show that Windows gives the keys back.

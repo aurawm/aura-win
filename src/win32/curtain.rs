@@ -17,10 +17,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
+use super::arrows;
 use super::bars::status_bars;
 use super::canvas::{OPAQUE, Piece, put_behind, put_in_front};
 use super::compositor::{Compositor, Picture, Root, Visual};
-use super::desktop::{frame_of, is_cloaked, is_desktop, is_minimised, outer_of, shown_windows};
+use super::desktop::{
+    class_of, frame_of, is_cloaked, is_desktop, is_minimised, outer_of, shown_windows,
+};
 use super::fade::Fade;
 use super::panel;
 use super::swatch::{self, BACKDROP, Swatch, bare_color, main_screen};
@@ -77,7 +80,9 @@ struct Sight {
 /// windows in `moving` are to be seen there instead. These places are with the edges that nobody
 /// sees.
 fn scene(curtain: HWND, region: Rect, moving: &BTreeMap<Handle, Moved>) -> Vec<Sight> {
-    let all: Vec<_> = behind(curtain).collect();
+    // There is nothing to be seen on the one with the arrows.
+    let others = behind(curtain).filter(|window| class_of(*window) != arrows::CLASS);
+    let all: Vec<_> = others.collect();
     let all = all.into_iter().rev().filter_map(|window| {
         let (piece, edges) = piece(window)?;
         let moved = match moving.get(&piece.window) {
