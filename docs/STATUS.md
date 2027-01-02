@@ -52,6 +52,11 @@ With real windows of a test program, on desktops that nobody sees (`cargo test -
   neither then nor in the overview. After going back and forth 40 times, as fast as possible and slower, everything
   was in place and as large as before. A program that hangs for 250 ms does not hold it up. The same
   goes for another workspace, which comes from the left or the right.
+- Going to another workspace that is to fade: photos show one colour turn into the other in the same
+  place. Going back and forth as fast as possible ends in the right place as well.
+- Windows that get less opaque without the focus: Windows itself says that they get there bit by bit.
+  They are as before after a reload, after aura-win has ended and after a crash, and a program that
+  hangs does not hold up the others.
 - A window that Windows has maximised begins where the bar at the top ends, also if its program
   insists on the place that Windows has chosen, as browsers do. It stays maximised. The same goes
   for the next times, and once aura-win has stopped it fills the whole screen again.
@@ -237,6 +242,8 @@ With a desktop that only exists in tests:
 - Dragging or resizing a window at its title bar or edge with a real mouse, and what Windows does
   itself with one that is dropped at an edge of the screen.
 - How windows glide on a screen with more than 60 pictures per second.
+- What the colours of borders look like on their way on a real screen, and what programs that draw with
+  the graphics card do with `opacity-unfocused`. Tests only know that of their own windows.
 - The wallpaper on a real screen: that an empty workspace gets the focus, that a click on it goes to
   that screen, and what one sees while Explorer ends or starts. Tests have a window that says it is
   the shell instead of the real Explorer. Where Explorer cuts off a picture that does not fit is not

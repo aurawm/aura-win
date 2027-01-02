@@ -9,6 +9,7 @@
 mod actions;
 mod apply;
 mod bars;
+mod dress;
 mod errand;
 mod focus;
 mod grasp;
@@ -39,6 +40,7 @@ use crate::config::Config;
 use crate::geom::{Rect, Vec2};
 use crate::rules::{Names, Rule};
 use crate::shell::{CellId, Floating, Shell, Spot, Window, WindowId};
+use dress::Dress;
 use errand::{Errand, Goal};
 use focus::{Focus, Front, Turn};
 use grasp::Grasp;
@@ -102,6 +104,7 @@ struct App {
     hand: Option<Hand>,
     large: Large,
     sizing: Sizing,
+    dress: Dress,
     /// Whether it opened where the user is not looking.
     is_elsewhere: bool,
     /// Whether the user goes there as soon as it has the focus.
@@ -126,6 +129,7 @@ impl App {
             hand: None,
             large: Large::No,
             sizing: Sizing::default(),
+            dress: Dress::default(),
             is_elsewhere: false,
             leads: false,
         }
@@ -251,9 +255,6 @@ impl<O: Os> Manager<O> {
         {
             let usable = self.beside_bar(*usable);
             self.shell.update_screen(name, *area, usable);
-        }
-        if let Some(handle) = self.marked.take() {
-            self.os.set_border(handle, None);
         }
         self.settle();
         self.apply();
@@ -456,10 +457,7 @@ impl<O: Os> Manager<O> {
         };
         info!("window {} ({}) is {why}", id.number(), app.names.app_id);
         self.ids.remove(&app.handle);
-        if self.marked == Some(app.handle) {
-            self.os.set_border(app.handle, None);
-            self.marked = None;
-        }
+        self.undress(&app);
         self.shell.close(id);
         self.settle();
         if self.focus.seen() == Some(app.handle) {

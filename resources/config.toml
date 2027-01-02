@@ -57,6 +57,12 @@ scroll-with-modifier = true
 # The border of the window you work in. "" leaves it as Windows draws it. Windows 10
 # does not show it.
 border-focused = "#7dcfff"
+# The border of all other windows. When the focus moves on, the colours turn into each other. "" leaves
+# it as Windows draws it, and then they change at once.
+border-unfocused = "#3b4261"
+# How opaque windows are that do not have the focus, from 0.1 to 1. Windows that fill the screen always
+# are, and so is one that its program lets you see through itself. 1 changes nothing about any window.
+opacity-unfocused = 1.0
 
 # Whether windows keep the title bar that Windows draws for them. Without it one only sees what the
 # program itself shows. There are no edges to take hold of either, so use "mod" and the mouse as
@@ -93,6 +99,17 @@ fullscreen = "pseudo"
 # the nine screens of a workspace or to another workspace takes as long. 0 has windows jump, and so
 # does the setting "Animation effects" of Windows when it is off.
 glide-time = 200
+
+[animation]
+# How windows glide: "smooth" begins as slowly as it ends, and "spring" is fast at first.
+curve = "smooth"
+# How one workspace gives way to another: "fade" has one turn into the other, and "slide" has both slide
+# past. The nine screens of a workspace always slide. Either takes as long as glide-time.
+workspaces = "fade"
+# How long a border takes to its new colour, and a window to its new opacity, in ms. 0 is at once, and
+# so is the setting "Animation effects" of Windows when it is off.
+border-time = 250
+opacity-time = 200
 
 [bar]
 # At which edge of the screen it is: "top" or "bottom".

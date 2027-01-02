@@ -15,6 +15,15 @@ headings that have no entries for a release.
 
 ### Added
 
+- One workspace turns into another one where it is. `workspaces = "slide"` in the new section
+  `[animation]` has both slide past as before. The nine screens of a workspace always slide.
+- Windows glide as slowly at the beginning as in the end. `curve = "spring"` has them set off fast as
+  before.
+- When the focus moves to another window, the colours of both borders turn into each other.
+  `border-time` says how long that takes.
+- All other windows have a border as well, in the colour `border-unfocused`. `""` leaves it to Windows.
+- `opacity-unfocused` lets one see through windows without the focus. They get there bit by bit, in
+  `opacity-time`. It is off at first, and windows are as before once aura-win ends, also after a crash.
 - With `mod` held down the wheel goes to the screen of the workspace above or below, and with shift
   as well to the one on the left or right. The program does not hear of the wheel then, unless it
   fills the screen or gets all keys. `scroll-with-modifier` turns that off.

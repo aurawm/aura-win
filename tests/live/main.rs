@@ -24,6 +24,7 @@ mod slide;
 mod stage;
 mod status;
 mod tabs;
+mod tint;
 mod title_bar;
 mod tray;
 

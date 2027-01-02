@@ -19,7 +19,7 @@ use windows_sys::core::{BOOL, PCWSTR, w};
 
 use super::desktop::{is_maximised, is_minimised, outer_of, place, put_on_top};
 use super::monitors::Monitors;
-use super::{from_rect, monitors, panel, stubs, title_bar, to_rect};
+use super::{from_rect, monitors, opacity, panel, stubs, title_bar, to_rect};
 use crate::geom::{Rect, vec2};
 use crate::manager::{Handle, Look, Monitor};
 
@@ -219,6 +219,7 @@ fn forget_maximised(hwnd: HWND, home: Home) {
 /// other edges after that.
 fn send_home(hwnd: HWND, home: Home) {
     ask_to_go(hwnd, home);
+    opacity::put_back(hwnd.into());
     if !title_bar::is_as_before(hwnd) {
         let window = Handle::from(hwnd);
         title_bar::put_back(window, move || ask_to_go(window.hwnd(), home));
@@ -256,6 +257,9 @@ fn is_home(hwnd: HWND, home: Home) -> bool {
     if is_maximised && is_moved_maximised(hwnd) || !title_bar::is_as_before(hwnd) {
         return false;
     }
+    if !opacity::is_as_before(hwnd) {
+        return false;
+    }
     let is_close = |place: Rect| (place.min() - home.outer.min()).length() < 3.0;
     match (is_minimised, home.is_maximised) {
         (true, _) => normal_place(hwnd).is_some_and(is_close),
@@ -286,6 +290,7 @@ fn send_all_home(patience: Duration, goes_on: impl Fn() -> bool) -> usize {
     }
     info!("{} windows go back to where they were", left.len());
     title_bar::stop();
+    opacity::stop();
     for (hwnd, home) in &mut left {
         home.outer = within_reach(home.outer, &monitors);
         set_border(*hwnd, None);

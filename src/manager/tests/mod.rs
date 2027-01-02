@@ -632,6 +632,49 @@ fn the_focused_window_has_the_border() {
     assert_eq!(marked(&room), [true, false]);
 }
 
+#[test]
+fn all_other_windows_have_a_border_of_their_own() {
+    let mut room = Room::new();
+    let (a, b) = (room.open("a"), room.open("b"));
+    let config = room.manager.config().clone();
+    let colors = |room: &Room| [a, b].map(|window| room.desktop().window(window).border);
+    let wanted = [config.border_unfocused, config.border_focused];
+    assert_eq!(colors(&room), wanted);
+    room.manager.reconfigure(Config {
+        border_unfocused: None,
+        ..config.clone()
+    });
+    assert_eq!(colors(&room), [None, config.border_focused]);
+    // One that is not managed any more looks as before.
+    room.manager.reconfigure(config);
+    room.desktop().change(a, |look| look.is_minimised = true);
+    room.wait(1.0);
+    assert_eq!(colors(&room)[0], None);
+}
+
+#[test]
+fn windows_without_the_focus_can_be_less_opaque() {
+    let mut room = Room::new();
+    let (a, b) = (room.open("a"), room.open("b"));
+    let shares = |room: &Room| [a, b].map(|window| room.desktop().window(window).opacity);
+    assert_eq!(shares(&room), [None; 2]);
+    let config = room.manager.config().clone();
+    room.manager.reconfigure(Config {
+        opacity_unfocused: 0.9,
+        ..config.clone()
+    });
+    assert_eq!(shares(&room), [Some(0.9), Some(1.0)]);
+    room.desktop().activate(a);
+    room.wait(0.2);
+    assert_eq!(shares(&room), [Some(1.0), Some(0.9)]);
+    // A film is not to get darker because somebody looks at something else.
+    room.act("toggle-fullscreen");
+    room.act("workspace 2");
+    assert_eq!(shares(&room), [Some(1.0), Some(0.9)]);
+    room.manager.reconfigure(config);
+    assert_eq!(shares(&room), [None; 2]);
+}
+
 /// Also without any window or monitor, because one may have to get away from the computer then.
 #[test]
 fn the_screen_can_be_locked_and_switched_off() {

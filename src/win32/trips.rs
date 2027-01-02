@@ -9,11 +9,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::curtain::Moved;
+use super::dissolve::Dissolve;
 use super::fade::{BLEND, Fade};
 use super::in_pixels;
 use super::views::{View, Views};
 use crate::geom::{Rect, Vec2, vec2};
-use crate::glide::Glide;
+use crate::glide::{Glide, Pace};
 use crate::manager::{Handle, Slide, Way, is_same};
 
 /// How long a picture waits at its goal for a window that has not done anything yet, counted from
@@ -147,8 +148,10 @@ pub struct Trip {
     to: Rect,
     /// Whether it goes where nobody sees it. Then it stays as large as it is.
     leaves: bool,
-    /// How long that is to take.
-    time: f64,
+    /// How it gets there.
+    pace: Pace,
+    /// How much of the picture there is to be seen.
+    dissolve: Dissolve,
     /// Whether the picture is on its way already.
     has_started: bool,
     /// Where the window itself was before it was asked to go there, and when that was.
@@ -168,26 +171,26 @@ pub struct Trip {
 impl Trip {
     /// Nothing if there is nothing to follow. `from` is where the window itself is, and `last` how
     /// it was on its way to somewhere else.
-    pub fn new(from: Rect, to: Rect, now: f64, time: f64, last: Option<Self>) -> Option<Self> {
+    pub fn new(from: Rect, to: Rect, now: f64, pace: Pace, last: Option<Self>) -> Option<Self> {
         let glide = match &last {
             // The way may be too short to follow, but one still sees the picture.
-            Some(last) => last.glide.turn(to, now, time).or_else(|| {
+            Some(last) => last.glide.turn(to, now, pace).or_else(|| {
                 let is_needed = !last.has_been_asked() || !last.is_bare();
-                is_needed.then(|| Glide::ended(to, now, time))
+                is_needed.then(|| Glide::ended(to, now, pace))
             }),
-            None => Glide::new(from, to, now, time),
+            None => Glide::new(from, to, now, pace),
         };
-        glide.map(|glide| Self::with(glide, [from, to], now, time, last))
+        glide.map(|glide| Self::with(glide, [from, to], now, pace, last))
     }
 
     /// The same for one that a view shows.
-    fn turn_in(self, view: &View, [from, to]: [Rect; 2], now: f64, time: f64) -> Self {
+    fn turn_in(self, view: &View, [from, to]: [Rect; 2], now: f64, pace: Pace) -> Self {
         let goal = to.translated(view.goal());
-        let glide = self.glide.turn(goal, now, time);
-        let glide = glide.unwrap_or_else(|| Glide::ended(goal, now, time));
+        let glide = self.glide.turn(goal, now, pace);
+        let glide = glide.unwrap_or_else(|| Glide::ended(goal, now, pace));
         Self {
             within: self.within_goal(view),
-            ..Self::with(glide, [from, to], now, time, Some(self))
+            ..Self::with(glide, [from, to], now, pace, Some(self))
         }
     }
 
@@ -200,7 +203,15 @@ impl Trip {
     }
 
     /// For one that comes along with a view.
-    fn along(view: &View, from: Rect, way: Way, now: f64, time: f64, last: Option<Self>) -> Self {
+    fn along(
+        view: &View,
+        from: Rect,
+        way: Way,
+        now: f64,
+        slide: &Slide,
+        last: Option<Self>,
+    ) -> Self {
+        let pace = slide.pace;
         let leaves = way.seen[1] != way.to;
         let to = if leaves {
             from.moved_to(way.to.min())
@@ -216,22 +227,36 @@ impl Trip {
         let glide = match before {
             // It leaves, or only passes by.
             Some(before) if leaves => Some(before),
-            Some(before) => before.turn(goal, now, time),
-            None => Glide::new(seen, goal, now, time),
+            Some(before) => before.turn(goal, now, pace),
+            None => Glide::new(seen, goal, now, pace),
         };
-        let glide = glide.unwrap_or_else(|| Glide::ended(goal, now, time));
+        let glide = glide.unwrap_or_else(|| Glide::ended(goal, now, pace));
         let is_there = from == to && last.is_none_or(|last| !last.has_been_asked());
+        let dissolve = match (slide.dissolves, &last) {
+            // It has been on the screen before, and stays there.
+            (true, None) if !leaves && way.within.is_none() => Dissolve::WHOLE,
+            (true, None) if !leaves => Dissolve::GONE,
+            (_, Some(last)) => last.dissolve,
+            _ => Dissolve::WHOLE,
+        };
+        let dissolve = match slide.dissolves {
+            true => dissolve.turned(!leaves, now, pace.time),
+            // It may have been about to go, and comes back.
+            false if !leaves => dissolve.turned(true, now, pace.time),
+            false => dissolve,
+        };
         let within = way.within.map(|within| within.translated(view.goal()));
         Self {
             screen: Some(view.screen),
             within: within.or_else(|| last.and_then(|last| last.within_goal(view))),
             leaves,
             asked_at: is_there.then_some(now),
-            ..Self::with(glide, [from, to], now, time, last)
+            dissolve,
+            ..Self::with(glide, [from, to], now, pace, last)
         }
     }
 
-    fn with(glide: Glide, [from, to]: [Rect; 2], now: f64, time: f64, last: Option<Self>) -> Self {
+    fn with(glide: Glide, [from, to]: [Rect; 2], now: f64, pace: Pace, last: Option<Self>) -> Self {
         let changes_size = from.size().round() != to.size().round();
         let has_waited = last.filter(|last| !last.has_been_asked());
         let bar = last.and_then(|last| last.bar);
@@ -241,7 +266,8 @@ impl Trip {
             within: None,
             to,
             leaves: false,
-            time,
+            pace,
+            dissolve: last.map_or(Dissolve::WHOLE, |last| last.dissolve),
             has_started: last.is_some_and(|last| last.has_started),
             from,
             asked_at: None,
@@ -292,6 +318,7 @@ impl Trip {
             view: view.map(|view| (view.part, view.glide())),
             within: self.within,
             still: self.front.still(),
+            dissolve: self.dissolve,
         }
     }
 
@@ -333,14 +360,15 @@ impl Trip {
         if real != self.real {
             (self.real, self.since) = (real, now);
         }
-        let is_over = self.glide.is_over(now) && view.is_none_or(|view| view.is_over(now));
+        let is_over = self.glide.is_over(now) && self.dissolve.is_over(now);
+        let is_over = is_over && view.is_none_or(|view| view.is_over(now));
         let end = view.map_or(f64::NEG_INFINITY, View::end);
-        let end = self.glide.end().max(end);
+        let end = self.glide.end().max(self.dissolve.end()).max(end);
         let Some(asked_at) = self.asked_at else {
             self.turn_fronts(false, now);
             return true;
         };
-        if now > asked_at + self.time + LONGEST_WAIT {
+        if now > asked_at + self.pace.time + LONGEST_WAIT {
             return false;
         }
         if is_same(real, self.to) {
@@ -358,8 +386,8 @@ impl Trip {
         let goal = self.glide.goal();
         let (min, max) = (real.min() - self.to.min(), real.max() - self.to.max());
         let goal = Rect::from_min_size(goal.min() + min, goal.size() + max - min);
-        let turned = self.glide.turn(goal, now, self.time);
-        self.glide = turned.unwrap_or_else(|| Glide::ended(goal, now, self.time));
+        let turned = self.glide.turn(goal, now, self.pace);
+        self.glide = turned.unwrap_or_else(|| Glide::ended(goal, now, self.pace));
         self.to = real;
         turned.is_some() || !is_over || !self.is_bare()
     }
@@ -381,12 +409,17 @@ pub struct Trips {
 
 impl Trips {
     /// Has a window glide to `to`. It is at `from` itself. Says whether there is something to see.
-    pub fn send(&mut self, window: Handle, from: Rect, to: Rect, now: f64, time: f64) -> bool {
+    pub fn send(&mut self, window: Handle, from: Rect, to: Rect, now: f64, pace: Pace) -> bool {
         let last = self.all.remove(&window);
+        // It may have been about to go.
+        let last = last.map(|last| Trip {
+            dissolve: last.dissolve.turned(true, now, pace.time),
+            ..last
+        });
         let view = last.and_then(|last| self.views.of(last.screen).copied());
         let trip = match (last, view) {
-            (Some(last), Some(view)) => Some(last.turn_in(&view, [from, to], now, time)),
-            _ => Trip::new(from, to, now, time, last),
+            (Some(last), Some(view)) => Some(last.turn_in(&view, [from, to], now, pace)),
+            _ => Trip::new(from, to, now, pace, last),
         };
         let is_any = trip.is_some();
         self.all.extend(trip.map(|trip| (window, trip)));
@@ -397,7 +430,7 @@ impl Trips {
     pub fn slide(&mut self, window: Handle, from: Rect, way: Way, slide: &Slide, now: f64) {
         let view = self.views.send(slide, now);
         let last = self.all.remove(&window);
-        let trip = Trip::along(&view, from, way, now, slide.time, last);
+        let trip = Trip::along(&view, from, way, now, slide, last);
         self.all.insert(window, trip);
     }
 
@@ -453,6 +486,7 @@ impl Trips {
             let view = views.of(trip.screen);
             if !trip.has_started {
                 (trip.glide, trip.has_started) = (trip.glide.starting(now), true);
+                trip.dissolve = trip.dissolve.starting(now);
             }
             let goes_on = real(*window).is_some_and(|it| trip.step(view, it, now));
             if goes_on {

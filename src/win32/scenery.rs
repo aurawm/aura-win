@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use super::in_pixels;
 use crate::geom::{Rect, Vec2};
-use crate::glide::Glide;
+use crate::glide::{Glide, Pace};
 use crate::manager::{Handle, Overview, Thing, What};
 
 /// How well one sees the parts of a workspace, and how much lighter the one is that somebody has
@@ -108,7 +108,7 @@ impl Scenery {
     pub fn new(overview: Overview, now: f64) -> Self {
         let maps = areas(&overview).into_iter().map(|(near, _)| Map {
             near,
-            glide: Glide::ended(near, now, overview.time),
+            glide: Glide::ended(near, now, Pace::spring(overview.time)),
         });
         let mut scenery = Self {
             maps: maps.collect(),
@@ -129,14 +129,14 @@ impl Scenery {
             // Until now nothing has moved, however long that was.
             self.last = now;
         }
-        let time = overview.time;
+        let pace = Pace::spring(overview.time);
         let maps = areas(&overview).into_iter().enumerate();
         let maps = maps.map(|(screen, (near, place))| {
             let last = self
                 .maps
                 .get(screen)
-                .map(|map| turned(map.glide, place, now, time));
-            let glide = last.unwrap_or_else(|| Glide::ended(place, now, time));
+                .map(|map| turned(map.glide, place, now, pace));
+            let glide = last.unwrap_or_else(|| Glide::ended(place, now, pace));
             Map { near, glide }
         });
         let maps: Vec<_> = maps.collect();
@@ -169,23 +169,23 @@ impl Scenery {
                 }
                 None => (Base::Map(thing.screen), on_map(thing, map)),
             };
-            let time = overview.time;
+            let pace = Pace::spring(overview.time);
             let last = self.actors.get(&thing.what);
             let places = last.map(|last| self.places(last, now, cursor));
             let glide = |index: usize| {
                 let to = goals[index];
-                let ended = || Glide::ended(to, now, time);
+                let ended = || Glide::ended(to, now, pace);
                 let (Some(last), Some(places)) = (last, places) else {
                     return ended();
                 };
                 if last.base == base {
-                    return turned([last.glide, last.seen][index], to, now, time);
+                    return turned([last.glide, last.seen][index], to, now, pace);
                 }
                 let from = match base {
                     Base::Map(_) => map.find(places[index], now),
                     Base::Cursor => places[index].translated(Vec2::ZERO - cursor),
                 };
-                Glide::new(from, to, now, time).unwrap_or_else(ended)
+                Glide::new(from, to, now, pace).unwrap_or_else(ended)
             };
             let (glide, seen) = (glide(0), glide(1));
             Some((thing.what, Actor { glide, seen, base }))
@@ -311,13 +311,13 @@ fn on_map(thing: &Thing, map: &Map) -> [Rect; 2] {
 }
 
 /// Goes on to `to`, if that is somewhere else.
-fn turned(glide: Glide, to: Rect, now: f64, time: f64) -> Glide {
+fn turned(glide: Glide, to: Rect, now: f64, pace: Pace) -> Glide {
     if glide.goal() == to {
         return glide;
     }
     glide
-        .turn(to, now, time)
-        .unwrap_or_else(|| Glide::ended(to, now, time))
+        .turn(to, now, pace)
+        .unwrap_or_else(|| Glide::ended(to, now, pace))
 }
 
 fn stroke(paint: Paint, place: Rect, opacity: f64) -> Stroke {

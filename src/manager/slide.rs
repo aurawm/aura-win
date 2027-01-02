@@ -8,10 +8,15 @@
 //! From one workspace it is as far to any other one, so not all of them can lie side by side. If
 //! somebody goes on before the view has arrived, what comes next may have to be where something
 //! else still is. Then all of that is over, and one only sees the last step.
+//!
+//! If the user wants that, one workspace turns into another one instead. Then both are in the same
+//! place, and the view does not move at all.
 
 use super::errand::Goal;
 use super::{App, Manager, Os};
+use crate::config::Passage;
 use crate::geom::{Rect, Vec2};
+use crate::glide::Pace;
 use crate::shell::{CellId, Window, WindowId};
 
 /// The view of a screen on its way to another part of a workspace, or to another workspace.
@@ -24,8 +29,11 @@ pub struct Slide {
     /// it goes on from where it went last.
     pub from: Vec2,
     pub to: Vec2,
-    /// How long that is to take, in seconds.
-    pub time: f64,
+    /// How it gets there.
+    pub pace: Pace,
+    /// Whether what leaves goes away where it is, and what comes appears there. Then the view stays
+    /// where it is.
+    pub dissolves: bool,
 }
 
 /// What a window does meanwhile, everything with the edges that nobody sees.
@@ -106,6 +114,9 @@ impl<O: Os> Manager<O> {
         if !self.os.is_sliding(screen) {
             self.sliding.seen.retain(|view| view.screen != screen);
         }
+        if self.dissolves(last.cell, cell) {
+            return self.dissolve(last, cell);
+        }
         let usable = self.shell.place_of_cell(cell);
         let far = usable.min() - self.shell.place_of_cell(last.cell).min();
         let others = self.sliding.seen.iter();
@@ -136,6 +147,28 @@ impl<O: Os> Manager<O> {
         to
     }
 
+    /// Whether one workspace turns into another one where it is.
+    fn dissolves(&self, last: CellId, now: CellId) -> bool {
+        last.workspace != now.workspace && self.config.animation.workspaces == Passage::Fade
+    }
+
+    /// Has a view show another workspace in the same place. Says where that is.
+    fn dissolve(&mut self, last: View, cell: CellId) -> Vec2 {
+        let screen = last.screen;
+        // What still slides would have to do both.
+        let mut others = self.sliding.seen.iter();
+        if others.any(|view| view.screen == screen && view.at != last.at) {
+            self.stop(screen);
+        }
+        let slide = self.slide(last, View { cell, ..last });
+        self.sliding.moves.push(Move {
+            last: last.cell,
+            now: cell,
+            slide,
+        });
+        last.at
+    }
+
     /// Has everything that slides on a screen be where it belongs.
     fn stop(&mut self, screen: Rect) {
         self.sliding.seen.retain(|view| view.screen != screen);
@@ -156,7 +189,8 @@ impl<O: Os> Manager<O> {
             part: if sticks_out { now.screen } else { usable },
             from: last.at,
             to: now.at,
-            time: f64::from(self.config.layout.glide_time) / 1000.0,
+            pace: self.config.pace(),
+            dissolves: self.dissolves(last.cell, now.cell),
         }
     }
 

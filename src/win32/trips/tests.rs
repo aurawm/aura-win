@@ -1,6 +1,7 @@
 //! Where pictures are, and when windows hear of their place.
 
 use super::*;
+use crate::glide::Ease;
 
 const WINDOW: Handle = Handle(1);
 const BAR: Handle = Handle(3);
@@ -9,6 +10,10 @@ const FROM: Rect = Rect::new(0.0, 0.0, 500.0, 400.0);
 const TO: Rect = Rect::new(1000.0, 200.0, 800.0, 300.0);
 const SCREEN: Rect = Rect::new(0.0, 0.0, 1920.0, 1080.0);
 const TIME: f64 = 0.2;
+const PACE: Pace = Pace {
+    time: TIME,
+    ease: Ease::Spring,
+};
 const PICTURE: f64 = 1.0 / 60.0;
 
 /// The place of a bar. The window has an invisible edge of 7 px on both sides.
@@ -24,7 +29,7 @@ fn place(moved: &Moved, now: f64) -> Rect {
 }
 
 fn trip(from: Rect, to: Rect, last: Option<Trip>) -> Trip {
-    Trip::new(from, to, 0.0, TIME, last).unwrap()
+    Trip::new(from, to, 0.0, PACE, last).unwrap()
 }
 
 /// One window behind a curtain, which does what it is asked a while later.
@@ -284,7 +289,7 @@ fn a_still_comes_back_before_a_window_changes_again() {
     });
     assert!(half.is_some());
     let last = scene.trips.all.get(&WINDOW).copied();
-    let next = Trip::new(scene.window, FROM, scene.now, TIME, last).unwrap();
+    let next = Trip::new(scene.window, FROM, scene.now, PACE, last).unwrap();
     scene.trips.all.insert(WINDOW, next);
     assert!(scene.trips.without_still().is_empty());
     let mut last = 0.0;
@@ -355,7 +360,7 @@ fn a_still_stays_if_the_goal_changes_a_little() {
     assert!(
         scene
             .trips
-            .send(WINDOW, scene.window, goal, scene.now, TIME)
+            .send(WINDOW, scene.window, goal, scene.now, PACE)
     );
     let mut amounts = Vec::new();
     for _ in 0..30 {
@@ -377,7 +382,7 @@ fn a_window_that_is_sent_again_and_again_does_not_wait_longer() {
     let is_asked = (0..120).any(|count| {
         scene.now += PICTURE;
         let to = TO.translated(vec2(f64::from(count % 5), 0.0));
-        scene.trips.send(WINDOW, FROM, to, scene.now, TIME);
+        scene.trips.send(WINDOW, FROM, to, scene.now, PACE);
         scene.trips.go_on(scene.now, |_| Some(FROM));
         !scene.trips.ask(None, |_| Some(FROM)).is_empty()
     });
@@ -468,7 +473,8 @@ fn slide(from: Vec2, to: Vec2) -> Slide {
         part: PART,
         from,
         to,
-        time: TIME,
+        pace: PACE,
+        dissolves: false,
     }
 }
 
@@ -610,7 +616,7 @@ fn nothing_is_to_be_seen_of_a_window_outside_of_its_own_part() {
     assert_eq!(parts(&views.step(true)), expected);
     // That goes for a new place in there as well.
     let (real, half) = (views.real[&WINDOW], Rect::new(10.0, 40.0, 945.0, 990.0));
-    (views.trips).send(WINDOW, real, half, views.now, TIME);
+    (views.trips).send(WINDOW, real, half, views.now, PACE);
     assert_eq!(parts(&views.step(true)), expected);
     // This one is on its way from one part to another.
     let way = Way {
@@ -704,7 +710,7 @@ fn a_window_that_gets_another_tile_does_so_on_the_way() {
     let half = Rect::new(10.0, 40.0, 945.0, 990.0);
     let before = views.trips.all[&COMES];
     let real = views.real[&COMES];
-    assert!((views.trips).send(COMES, real, half, views.now, TIME));
+    assert!((views.trips).send(COMES, real, half, views.now, PACE));
     views.trips.take_still(COMES, None);
     let after = views.trips.all[&COMES];
     let view = views.trips.views.of(Some(SCREEN));
@@ -772,4 +778,69 @@ fn a_slide_can_end_at_once() {
     // Others go on.
     assert_eq!(views.trips.all.len(), 1);
     assert_eq!(views.trips.jump(), [(Handle(9), TO)]);
+}
+
+// --- workspaces that turn into each other -----------------------------------
+
+/// One that leaves from where it is, and one that comes there.
+fn dissolving(trips: &mut Trips, [goes, comes]: [(Handle, Rect); 2], now: f64) {
+    let slide = Slide {
+        dissolves: true,
+        ..slide(Vec2::ZERO, Vec2::ZERO)
+    };
+    let within = Some(SCREEN);
+    for ((window, real), to) in [(goes, PARKED), (comes, LEFT)] {
+        let way = Way {
+            to,
+            seen: [LEFT; 2],
+            within,
+        };
+        trips.slide(window, real, way, &slide, now);
+    }
+}
+
+#[test]
+fn one_workspace_turns_into_another_where_it_is() {
+    let mut trips = Trips::default();
+    dissolving(&mut trips, [(WINDOW, LEFT), (COMES, PARKED)], 0.0);
+    // Everything begins with the first picture.
+    let (start, mut real) = (1.0, [(WINDOW, LEFT), (COMES, PARKED)].into());
+    let go_on = |trips: &mut Trips, real: &BTreeMap<Handle, Rect>, now| {
+        trips.go_on(now, |window| real.get(&window).copied())
+    };
+    let seen = go_on(&mut trips, &real, start);
+    let shares = |seen: &BTreeMap<Handle, Moved>, now| {
+        [WINDOW, COMES].map(|window| (seen[&window].dissolve.at(now) * 100.0).round())
+    };
+    assert_eq!(shares(&seen, start), [100.0, 0.0]);
+    assert_eq!(shares(&seen, start + TIME / 2.0), [50.0, 50.0]);
+    assert_eq!(shares(&seen, start + TIME), [0.0, 100.0]);
+    for window in [WINDOW, COMES] {
+        for at in [start, start + TIME] {
+            assert_eq!(place(&seen[&window], at), LEFT);
+        }
+    }
+    // Both hear of their place at once, and one sees them until the end.
+    for (window, to) in trips.ask(Some(SCREEN), |window| real.get(&window).copied()) {
+        real.insert(window, to);
+    }
+    assert_eq!(real, [(WINDOW, PARKED), (COMES, LEFT)].into());
+    assert_eq!(go_on(&mut trips, &real, start + TIME * 0.9).len(), 2);
+    assert!(go_on(&mut trips, &real, start + TIME + 0.2).is_empty());
+}
+
+#[test]
+fn whoever_turns_back_sees_the_first_workspace_get_clear_again() {
+    let mut trips = Trips::default();
+    let real = [(WINDOW, LEFT), (COMES, PARKED)];
+    dissolving(&mut trips, real, 0.0);
+    trips.go_on(0.0, |_| Some(LEFT));
+    let half = TIME / 2.0;
+    dissolving(&mut trips, [real[1], real[0]], half);
+    let seen = trips.go_on(half, |_| Some(LEFT));
+    for (window, end) in [(WINDOW, 1.0), (COMES, 0.0)] {
+        let dissolve = seen[&window].dissolve;
+        assert!((dissolve.at(half) - 0.5).abs() < 1e-9);
+        assert_eq!(dissolve.at(half + TIME), end);
+    }
 }

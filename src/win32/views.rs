@@ -26,12 +26,12 @@ pub struct View {
 impl View {
     fn new(slide: &Slide, now: f64) -> Self {
         let to = corner(slide.to - slide.from);
-        let glide = Glide::new(corner(Vec2::ZERO), to, now, slide.time);
+        let glide = Glide::new(corner(Vec2::ZERO), to, now, slide.pace);
         Self {
             screen: slide.screen,
             part: slide.part,
             start: slide.from,
-            glide: glide.unwrap_or_else(|| Glide::ended(to, now, slide.time)),
+            glide: glide.unwrap_or_else(|| Glide::ended(to, now, slide.pace)),
             has_started: false,
         }
     }
@@ -40,8 +40,8 @@ impl View {
     fn turn(&mut self, slide: &Slide, now: f64) {
         let to = corner(slide.to - self.start);
         if self.glide.goal() != to {
-            let turned = self.glide.turn(to, now, slide.time);
-            self.glide = turned.unwrap_or_else(|| Glide::ended(to, now, slide.time));
+            let turned = self.glide.turn(to, now, slide.pace);
+            self.glide = turned.unwrap_or_else(|| Glide::ended(to, now, slide.pace));
         }
         self.part = self.part.around(slide.part);
     }

@@ -18,6 +18,8 @@ const BOTH: [&str; 2] = ["a 0", "b 1"];
 const RIGHT: [&str; 2] = ["look right", "look left"];
 const DOWN: [&str; 2] = ["look down", "look up"];
 const NEXT: [&str; 2] = ["workspace 2", "workspace 1"];
+/// Slow, and workspaces slide past as well.
+const PAST: &str = "[layout]\nglide-time = 600\n[animation]\nworkspaces = \"slide\"";
 /// The tab that is shown.
 const TAB: u32 = 0x0043_3431;
 
@@ -129,9 +131,44 @@ fn one_sees_the_parts_next_to_each_other_slide_past() {
 
 #[test]
 fn one_sees_workspaces_slide_past() {
-    let stage = stage(SLOW, NEXT);
+    let stage = stage(PAST, NEXT);
     check(&stage, "workspace 2", 0, Vec2 { x: 1.0, y: 0.0 });
     check(&stage, "workspace 1", 1, Vec2 { x: -1.0, y: 0.0 });
+}
+
+/// Both are as large and in the same place, so only the colour changes.
+#[test]
+fn one_sees_a_workspace_turn_into_another_one() {
+    let stage = stage(SLOW, NEXT);
+    for (action, goes, comes) in [("workspace 2", 0, 1), ("workspace 1", 1, 0)] {
+        let start = Instant::now();
+        stage.act(action);
+        let mut seen = Vec::new();
+        while start.elapsed().as_secs_f64() < 1.5 {
+            let front = stage.curtains().first().copied();
+            let photo = front.and_then(|curtain| Photo::of(&stage, curtain));
+            let Some(photo) = photo else {
+                wait(0.001);
+                continue;
+            };
+            let middle = stage.usable().center();
+            seen.push(photo.at(middle).to_be_bytes());
+        }
+        seen.dedup();
+        println!("{action}: {seen:02x?}");
+        // A colour that is written as Windows does begins with its red part.
+        let [from, to] = [goes, comes].map(|number| {
+            let [r, g, b, _] = program::color(number).to_le_bytes();
+            [0, r, g, b]
+        });
+        let is = |a: &[u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 4);
+        let between = seen.iter().filter(|it| !is(it, from) && !is(it, to));
+        assert!(between.count() >= 4, "{action}: {seen:02x?}");
+        assert!(is(&seen[seen.len() - 1], to), "{action}: {seen:02x?}");
+        until("the curtain is gone", || stage.curtains().is_empty());
+        assert!(stage.is_settled(&BOTH));
+        assert!(stage.is_on_screen(BOTH[comes]) && !stage.is_on_screen(BOTH[goes]));
+    }
 }
 
 #[test]
@@ -198,7 +235,7 @@ fn one_does_not_see_that_a_program_is_slow_to_leave_or_come() {
 
 #[test]
 fn tabs_slide_with_their_window() {
-    let mut stage = Stage::new(SLOW);
+    let mut stage = Stage::new(PAST);
     stage.open("a", 2);
     stage.start();
     until("they are tiles", || stage.is_settled(&["a 0", "a 1"]));

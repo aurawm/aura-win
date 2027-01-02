@@ -30,7 +30,7 @@ impl<O: Os> Manager<O> {
         }
         self.show_overview();
         self.show_bars();
-        self.mark_focused();
+        self.dress();
     }
 
     fn move_windows(&mut self) {
@@ -225,8 +225,7 @@ impl<O: Os> Manager<O> {
         if !is_maximised && self.slides(id, goal, outer) {
             // Everything there comes along.
         } else if self.glides(id) {
-            let time = f64::from(self.config.layout.glide_time) / 1000.0;
-            self.os.glide(handle, outer, time);
+            self.os.glide(handle, outer, self.config.pace());
         } else {
             self.os.place(handle, outer);
         }
@@ -277,21 +276,5 @@ impl<O: Os> Manager<O> {
             own.map_or(0.0, |screen| screen.area.x),
             bottom.fold(f64::NEG_INFINITY, f64::max) + DEPTH,
         )
-    }
-
-    /// The border says where the keys of aura-win go, so a window that gets all keys has none.
-    fn mark_focused(&mut self) {
-        let focused = self.shell.focused().and_then(|id| self.apps.get(&id));
-        let focused = (focused.map(|app| app.handle)).filter(|window| !self.has_all_keys(*window));
-        if focused == self.marked || self.config.border_focused.is_none() {
-            return;
-        }
-        if let Some(last) = self.marked {
-            self.os.set_border(last, None);
-        }
-        if let Some(handle) = focused {
-            self.os.set_border(handle, self.config.border_focused);
-        }
-        self.marked = focused;
     }
 }

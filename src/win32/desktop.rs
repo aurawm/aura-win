@@ -41,9 +41,11 @@ use super::hands::Hands;
 use super::monitors::Monitors;
 use super::overview::{self, OverviewWindow};
 use super::run::Message;
-use super::{color_ref, home, narrow, process, screens, title_bar, to_pixels, to_rect};
+use super::tint::Tinter;
+use super::{home, narrow, process, screens, title_bar, to_pixels, to_rect};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
+use crate::glide::Pace;
 use crate::manager::{Arrows, Bars, Handle, Look, Monitor, Os, Overview, Slide, TitleBar, Way};
 use crate::rules::Names;
 
@@ -64,6 +66,7 @@ const IN_MENU: u32 = GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE;
 pub struct Win32 {
     hands: Hands,
     glider: Glider,
+    tinter: Tinter,
     monitors: Monitors,
     /// Finding out which program a window belongs to takes longer than all the rest.
     programs: RefCell<HashMap<(Handle, u32), String>>,
@@ -82,6 +85,7 @@ impl Win32 {
         Self {
             hands: Hands::new(),
             glider: Glider::new(),
+            tinter: Tinter::new(),
             monitors: Monitors::default(),
             programs: RefCell::new(HashMap::new()),
             bars: None,
@@ -491,8 +495,8 @@ impl Os for Win32 {
         self.glider.place(window, outer, place_maximised);
     }
 
-    fn glide(&mut self, window: Handle, outer: Rect, time: f64) {
-        self.glider.send(window, outer, time);
+    fn glide(&mut self, window: Handle, outer: Rect, pace: Pace) {
+        self.glider.send(window, outer, pace);
     }
 
     fn slide(&mut self, window: Handle, way: Way, slide: Slide) {
@@ -564,8 +568,12 @@ impl Os for Win32 {
         self.hands.give_focus(window);
     }
 
-    fn set_border(&mut self, window: Handle, color: Option<Color>) {
-        home::set_border(window.hwnd(), color.map(color_ref));
+    fn set_border(&mut self, window: Handle, color: Option<Color>, time: f64) {
+        self.tinter.set_border(window, color, time);
+    }
+
+    fn set_opacity(&mut self, window: Handle, share: Option<f64>, time: f64) {
+        self.tinter.set_opacity(window, share, time);
     }
 
     fn show_bars(&mut self, bars: Bars) {

@@ -24,12 +24,13 @@ use super::compositor::{Compositor, Picture, Root, Visual};
 use super::desktop::{
     class_of, frame_of, is_cloaked, is_desktop, is_minimised, outer_of, shown_windows,
 };
+use super::dissolve::Dissolve;
 use super::fade::Fade;
 use super::panel;
 use super::swatch::{self, BACKDROP, Swatch, bare_color, main_screen};
 use crate::curve::Curve;
 use crate::geom::{Rect, Vec2};
-use crate::glide::Glide;
+use crate::glide::{Glide, Pace};
 use crate::manager::Handle;
 
 /// What Windows calls this kind of window.
@@ -51,15 +52,18 @@ pub struct Moved {
     pub within: Option<Rect>,
     /// What is in front of the live picture.
     pub still: Option<(Handle, Fade)>,
+    /// How much of all that there is to be seen.
+    pub dissolve: Dissolve,
 }
 
 impl Moved {
     fn resting(place: Rect) -> Self {
         Self {
-            glide: Glide::ended(place, 0.0, 0.0),
+            glide: Glide::ended(place, 0.0, Pace::spring(0.0)),
             view: None,
             within: None,
             still: None,
+            dissolve: Dissolve::WHOLE,
         }
     }
 }
@@ -261,6 +265,9 @@ impl Layer {
         }
         if last.is_none_or(|last| last.within != moved.within) {
             self.view.cut(moved.within)?;
+        }
+        if last.is_none_or(|last| last.dissolve != moved.dissolve) {
+            self.window.fade(by, &moved.dissolve.curve())?;
         }
         let has_turned = last.is_none_or(|last| last.glide != moved.glide);
         if has_turned {

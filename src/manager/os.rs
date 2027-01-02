@@ -12,6 +12,7 @@ use super::overview::Overview;
 use super::slide::{Slide, Way};
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
+use crate::glide::Pace;
 use crate::rules::Names;
 
 /// How Windows calls a window.
@@ -121,10 +122,9 @@ pub trait Os {
     /// The same for one that Windows has maximised, and that stays so. Its program would insist on
     /// the place that Windows has chosen, so nobody asks it.
     fn place_maximised(&mut self, window: Handle, outer: Rect);
-    /// The same as `place`, but one can see how it gets there. `time` is how long that takes, in
-    /// seconds. The window itself is there before that, but only hears of it once nobody sees
-    /// what it does.
-    fn glide(&mut self, window: Handle, outer: Rect, time: f64);
+    /// The same as `place`, but one can see how it gets there. The window itself is there before
+    /// that, but only hears of it once nobody sees what it does.
+    fn glide(&mut self, window: Handle, outer: Rect, pace: Pace);
     /// The same while the view goes to another part of a workspace, or to another workspace. All
     /// windows of a `slide` are to be seen where they are there meanwhile.
     fn slide(&mut self, window: Handle, way: Way, slide: Slide);
@@ -156,8 +156,10 @@ pub trait Os {
     fn is_on_its_way(&self, window: Handle) -> bool;
     /// Gives the focus to a window, or to the desktop.
     fn give_focus(&mut self, window: Option<Handle>);
-    /// Nothing for the usual one.
-    fn set_border(&mut self, window: Handle, color: Option<Color>);
+    /// Nothing for the usual one. Another colour takes `time` to get there, in seconds.
+    fn set_border(&mut self, window: Handle, color: Option<Color>, time: f64);
+    /// How opaque a window is, from 0 to 1. Nothing to leave that to its program, as it was before.
+    fn set_opacity(&mut self, window: Handle, share: Option<f64>, time: f64);
     /// These are all there are to be. It costs next to nothing to say the same again.
     fn show_bars(&mut self, bars: Bars);
     /// It takes the focus when it opens. What is new since the last time glides to its place.

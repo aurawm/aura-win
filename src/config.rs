@@ -15,6 +15,7 @@ use std::str::FromStr;
 use anyhow::{Context, Error, Result, bail, ensure};
 use serde::{Deserialize, Deserializer, de};
 
+use crate::glide::{Ease, Pace};
 use crate::keys::{self, Key, Modifiers};
 use crate::layout::Side;
 use crate::rules::{self, Rule};
@@ -41,11 +42,18 @@ pub struct Config {
     pub scroll_with_modifier: bool,
     #[serde(deserialize_with = "color_or_nothing")]
     pub border_focused: Option<Color>,
+    /// That of all other windows. Nothing if it is up to Windows.
+    #[serde(deserialize_with = "color_or_nothing")]
+    pub border_unfocused: Option<Color>,
+    /// How opaque the windows are that do not have the focus.
+    #[serde(deserialize_with = "opacity")]
+    pub opacity_unfocused: f64,
     /// Whether windows keep the title bar that Windows draws for them.
     pub title_bars: bool,
     /// Whether to show the wallpaper of Windows while Explorer does not.
     pub wallpaper: bool,
     pub layout: Layout,
+    pub animation: Animation,
     pub bar: Bar,
     #[serde(deserialize_with = "rules::deserialize")]
     pub rule: Vec<Rule>,
@@ -63,9 +71,12 @@ impl Default for Config {
             drag_with_modifier: true,
             scroll_with_modifier: true,
             border_focused: Some(ACCENT),
+            border_unfocused: Some(QUIET),
+            opacity_unfocused: 1.0,
             title_bars: false,
             wallpaper: true,
             layout: Layout::default(),
+            animation: Animation::default(),
             bar: Bar::default(),
             rule: rules::built_in(),
             binds: Binds::default(),
@@ -88,13 +99,62 @@ pub struct Layout {
     pub glide_time: u16,
 }
 
+/// What one sees while something changes.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Animation {
+    /// How windows and views glide.
+    pub curve: Ease,
+    pub workspaces: Passage,
+    /// How long a border takes to get another colour, in milliseconds.
+    #[serde(deserialize_with = "at_most_a_second")]
+    pub border_time: u16,
+    /// How long a window takes to get as opaque as it is to be, in milliseconds.
+    #[serde(deserialize_with = "at_most_a_second")]
+    pub opacity_time: u16,
+}
+
+impl Default for Animation {
+    fn default() -> Self {
+        Self {
+            curve: Ease::default(),
+            workspaces: Passage::Fade,
+            border_time: 250,
+            opacity_time: 200,
+        }
+    }
+}
+
+/// How one gets from one workspace to another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Passage {
+    /// One turns into the other where it is.
+    Fade,
+    /// Both slide past.
+    Slide,
+}
+
 /// Longer than that, everybody would only wait.
 fn at_most_a_second<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u16, D::Error> {
     let time = u16::deserialize(deserializer)?;
     match time {
         0..=1000 => Ok(time),
-        _ => Err(serde::de::Error::custom(format!(
-            "glide-time is {time} ms, but 1000 is the most"
+        _ => Err(de::Error::custom(format!(
+            "{time} ms is too long, 1000 is the most"
+        ))),
+    }
+}
+
+/// With less than that, nobody would find the window again.
+const LEAST_OPACITY: f64 = 0.1;
+
+fn opacity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    let opacity = f64::deserialize(deserializer)?;
+    match (LEAST_OPACITY..=1.0).contains(&opacity) {
+        true => Ok(opacity),
+        false => Err(de::Error::custom(format!(
+            "an opacity of {opacity} is not from {LEAST_OPACITY} to 1"
         ))),
     }
 }
@@ -124,6 +184,9 @@ pub enum FullscreenKind {
 
 /// The colour of what aura-win itself has to say, unless somebody has chosen another one.
 pub const ACCENT: Color = Color([0x7d, 0xcf, 0xff]);
+
+/// The colour of the borders of windows that do not have the focus.
+const QUIET: Color = Color([0x3b, 0x42, 0x61]);
 
 /// Red, green and blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -505,6 +568,14 @@ impl Config {
         self.binds.all(self.modifier)
     }
 
+    /// How windows and views get to their place.
+    pub fn pace(&self) -> Pace {
+        Pace {
+            time: f64::from(self.layout.glide_time) / 1000.0,
+            ease: self.animation.curve,
+        }
+    }
+
     /// Windows draws borders itself, so they take up no room.
     pub fn settings(&self) -> Settings {
         Settings {
@@ -709,6 +780,10 @@ mod tests {
             (rule("size = [800, 600]"), "rule 1 needs floating"),
             (rule("floating = true\nposition = [2, 0]"), "from 0 to 1"),
             ("[binds]\n\"mod+nokey\" = \"close\"".into(), "nokey"),
+            ("[animation]\nworkspaces = \"jump\"".into(), "slide"),
+            ("[animation]\nborder-time = 1001".into(), "1000 is the most"),
+            ("opacity-unfocused = 0.05".into(), "from 0.1 to 1"),
+            ("opacity-unfocused = nan".into(), "from 0.1 to 1"),
             (bind("explode"), "explode"),
             (bind("workspace 12"), "from 1 to 10"),
             (bind("take-to scratchpad"), "from 1 to 10"),

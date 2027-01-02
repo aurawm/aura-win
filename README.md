@@ -98,7 +98,12 @@ escape or alt+o goes back.
 Windows glide to their new place and size when the layout changes. `glide-time` says how long that
 takes, also for the overview, and `glide-time = 0` turns it off. They also jump if "Animation
 effects" is off in the settings of Windows. If you go to another of the nine screens or to another
-workspace, all windows slide past until you are there.
+workspace, all windows slide past until you are there. Another workspace appears where the last one
+fades. `workspaces = "slide"` has it slide past as well, and `curve = "spring"` has everything set off
+fast.
+
+The colours of borders turn into each other when the focus moves on. With `opacity-unfocused = 0.9`
+all windows but the one with the focus let a bit of what is behind them through.
 
 The bar at the top of each screen shows the workspaces with windows, the title of the focused
 window and the time. A click on a number goes to that workspace. `bar-height = 0` turns it off.

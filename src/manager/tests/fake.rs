@@ -5,8 +5,9 @@ use std::rc::Rc;
 
 use anyhow::Result;
 
-use crate::config::Color;
+use crate::config::{Color, Config};
 use crate::geom::{Rect, Vec2, vec2};
+use crate::glide::Pace;
 use crate::manager::{Arrows, Bars, Handle, Look, Monitor, Os, Overview, Slide, TitleBar, Way};
 use crate::rules::Names;
 
@@ -61,7 +62,10 @@ pub struct FakeWindow {
     pub names: Names,
     pub mood: Mood,
     pub is_elevated: bool,
+    /// That of the window with the focus.
     pub has_border: bool,
+    pub border: Option<Color>,
+    pub opacity: Option<f64>,
     /// Where it was when aura-win has found it.
     pub home: Option<Rect>,
     /// Where it was moved while it was maximised. Windows has it begin there the next time.
@@ -236,6 +240,8 @@ impl Desktop {
             mood: Mood::Obedient,
             is_elevated: false,
             has_border: false,
+            border: None,
+            opacity: None,
             home: None,
             maximised_at: None,
             queue: Vec::new(),
@@ -490,20 +496,20 @@ impl Os for FakeOs {
         (self.0.borrow_mut()).enqueue(window, Order::PlaceMaximised(outer));
     }
 
-    fn glide(&mut self, window: Handle, outer: Rect, time: f64) {
+    fn glide(&mut self, window: Handle, outer: Rect, pace: Pace) {
         let mut desktop = self.0.borrow_mut();
-        desktop.enqueue_for(window, Order::Glide(outer), time);
+        desktop.enqueue_for(window, Order::Glide(outer), pace.time);
     }
 
     fn slide(&mut self, window: Handle, way: Way, slide: Slide) {
         let mut desktop = self.0.borrow_mut();
         desktop.slides.push((window, way, slide));
-        let until = desktop.now + 1.25 * slide.time;
+        let until = desktop.now + 1.25 * slide.pace.time;
         desktop
             .sliding
             .retain(|(screen, _)| *screen != slide.screen);
         desktop.sliding.push((slide.screen, until));
-        desktop.enqueue_for(window, Order::Slide(way.to), slide.time);
+        desktop.enqueue_for(window, Order::Slide(way.to), slide.pace.time);
     }
 
     fn is_sliding(&self, screen: Rect) -> bool {
@@ -593,10 +599,18 @@ impl Os for FakeOs {
         }
     }
 
-    fn set_border(&mut self, window: Handle, color: Option<Color>) {
+    fn set_border(&mut self, window: Handle, color: Option<Color>, _: f64) {
         let mut desktop = self.0.borrow_mut();
         if desktop.has(window) {
-            desktop.window(window).has_border = color.is_some();
+            desktop.window(window).has_border = color == Config::default().border_focused;
+            desktop.window(window).border = color;
+        }
+    }
+
+    fn set_opacity(&mut self, window: Handle, share: Option<f64>, _: f64) {
+        let mut desktop = self.0.borrow_mut();
+        if desktop.has(window) {
+            desktop.window(window).opacity = share;
         }
     }
 

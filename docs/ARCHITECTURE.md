@@ -25,6 +25,7 @@
 | `curve` | How a number changes over time, as the compositor of Windows wants to hear it. |
 | `guide` | What the page about the keys says, and where on it. |
 | `manager` | Compares what there is with what should be, and closes the gap. |
+| `manager::dress` | What tells the window with the focus from others: borders and opacity. |
 | `manager::os` | The trait `Os`: all that the manager can see and do. |
 | `win32` | The only place with system calls. |
 | `main` | The command line. |
@@ -150,6 +151,19 @@ there, so that is black, and it would lie over what is in the next part of the w
 pictures also end where the screen does while it shows the part that their window is in
 (`Shell::screen_of_cell`). That moves along with the view, and it is the same in the overview. One
 that goes from one part to another itself is whole on the way, as is one in the hand.
+
+**Turning into each other.** From one workspace to another the view does not move, unless the user
+wants that (`Slide::dissolves`). What leaves and what comes are both where they belong, and
+`win32::dissolve` says how much there is to be seen of each picture. Everything else is as when they
+slide. If something still slides, that is over at once, because it would have to do both.
+
+**Borders and opacity.** `manager::dress` tells `Os` only what is new about a window. Windows can only
+change both at once, so `win32::tint` has a thread that says the next step for every picture of the
+screen, and sleeps while nothing changes. Nobody can see through a window without the style
+`WS_EX_LAYERED`. Windows asks the program before it changes a style, so `win32::opacity` does that on a
+thread for each window, leaves a note on it as with title bars, and takes the style away again in the
+end. A window whose program has that style already is left alone. When windows open, aura-win does not
+fade them in: Windows does so itself, and a style that comes and goes would have them flicker.
 
 **Stills.** Explorer and many others that draw with the processor begin with an empty window when
 its size changes, and then draw piece by piece. A live picture shows all of that. So a window that

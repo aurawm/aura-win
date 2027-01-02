@@ -1,6 +1,7 @@
 //! What one sees when the view goes to another part of a workspace, or to another workspace.
 
 use super::*;
+use crate::config::Passage;
 use crate::layout::Side;
 use crate::manager::{Slide, Touch, Way};
 
@@ -12,6 +13,14 @@ const USABLE: Rect = Rect::new(0.0, 0.0, 1920.0, 1040.0);
 
 fn sliding(more: &str) -> Room {
     let mut config = without_bar(more);
+    config.layout.glide_time = 150;
+    config.animation.workspaces = Passage::Slide;
+    Room::with_config(config, |_| {})
+}
+
+/// One workspace turns into another one.
+fn fading() -> Room {
+    let mut config = without_bar("");
     config.layout.glide_time = 150;
     Room::with_config(config, |_| {})
 }
@@ -91,7 +100,7 @@ fn everything_slides_past_when_somebody_goes_to_another_part() {
     let slide = slides[0].2;
     assert!(slides.iter().all(|it| it.2 == slide));
     assert_eq!(
-        (slide.screen, slide.part, slide.time),
+        (slide.screen, slide.part, slide.pace.time),
         (SCREEN, USABLE, 0.15)
     );
     // A bit further than the screen is wide, and not up or down.
@@ -146,7 +155,7 @@ fn everything_slides_past_when_somebody_goes_to_another_workspace() {
     let slide = slides[0].2;
     assert!(slides.iter().all(|it| it.2 == slide));
     assert_eq!(
-        (slide.screen, slide.part, slide.time),
+        (slide.screen, slide.part, slide.pace.time),
         (SCREEN, USABLE, 0.15)
     );
     // They are next to each other in the order of their numbers, whatever is in between.
@@ -462,4 +471,58 @@ fn tabs_come_along() {
     room.act("workspace 1");
     room.wait(ALL);
     assert_eq!(bar(&room), shown);
+}
+
+#[test]
+fn a_workspace_can_turn_into_another_one_where_it_is() {
+    let mut room = fading();
+    let a = room.open("a");
+    room.act("workspace 2");
+    let b = room.open("b");
+    room.wait(ALL);
+    for (action, goes, comes) in [("workspace 1", b, a), ("workspace 2", a, b)] {
+        let before = room.outer(goes);
+        let slides = room.slides_after(action);
+        assert_eq!(slides.len(), 2, "{action}");
+        assert!(slides.iter().all(|(.., slide)| slide.dissolves));
+        assert!(slides.iter().all(|(.., slide)| slide.from == slide.to));
+        assert_eq!(way_of(&slides, goes).seen, [before; 2]);
+        assert_eq!(way_of(&slides, comes).seen, [room.outer(comes); 2]);
+        assert!(room.is_on_screen(comes) && !room.is_on_screen(goes));
+    }
+}
+
+#[test]
+fn the_parts_of_a_workspace_always_slide() {
+    let mut room = fading();
+    room.open("a");
+    let slides = room.slides_after("look right");
+    assert!(!slides.is_empty());
+    assert!(slides.iter().all(|(.., slide)| !slide.dissolves));
+    assert!(slides.iter().all(|(.., slide)| slide.from != slide.to));
+}
+
+#[test]
+fn what_still_slides_is_over_before_a_workspace_turns_into_another_one() {
+    let mut room = fading();
+    let a = room.open("a");
+    for actions in [
+        &["look right", "workspace 2", "workspace 1", "look left"][..],
+        &[
+            "workspace 2",
+            "look right",
+            "workspace 1",
+            "workspace 2",
+            "workspace 1",
+        ],
+    ] {
+        room.hurry(&actions[..1]);
+        for action in &actions[1..] {
+            let now = room.desktop().now;
+            room.manager.perform(&action.parse().unwrap(), now).unwrap();
+            room.wait(0.02);
+        }
+        room.wait(ALL);
+        assert!(room.is_on_screen(a), "{actions:?}");
+    }
 }

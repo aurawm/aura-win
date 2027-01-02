@@ -31,6 +31,7 @@ use super::still::{STILL, Still};
 use super::trips::{Order, Trip, Trips};
 use super::{panel, queue};
 use crate::geom::{Rect, Vec2};
+use crate::glide::Pace;
 use crate::manager::{Handle, Slide, Way};
 
 /// There is a window that is to glide.
@@ -296,12 +297,12 @@ impl Glider {
     }
 
     /// Has a window glide to a place.
-    pub fn send(&self, window: Handle, to: Rect, time: f64) {
+    pub fn send(&self, window: Handle, to: Rect, pace: Pace) {
         let to = to.round();
         let mut trips = self.shared.lock();
         let now = clock().max(trips.last);
         let from = self.start_of(window);
-        if !from.is_some_and(|from| trips.send(window, from, to, now, time)) {
+        if !from.is_some_and(|from| trips.send(window, from, to, now, pace)) {
             trips.all.remove(&window);
             place_as_it_is(window.hwnd(), to);
         }
